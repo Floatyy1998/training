@@ -33,17 +33,18 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:12px
 @media (max-width:640px){header{padding:10px 16px} #msg{margin:0 16px 10px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 [data-state=on] #verbinden{background:var(--flat);color:var(--fg)}
-#held{flex:1;min-height:300px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:center;gap:8px 40px;padding:20px 24px}
+#held{flex:1;min-height:260px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:center;gap:8px 40px;padding:20px 24px}
 #held section{position:relative}
 #huegel{position:absolute;left:0;right:0;bottom:0;height:0;background:#15171a26;clip-path:polygon(0 100%,100% 0,100% 100%);transition:height 1s}
 #tempo{font-size:min(27vw,48vh)} #steig{font-size:min(17vw,34vh)}
 .einheit{font-size:22px;font-weight:600;margin-top:12px}
 #alle{background:transparent;text-decoration:underline;font-weight:500;padding:0 6px}
-#klein{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;padding:22px 24px}
-#klein h2{margin:0;font-size:19px;font-weight:600;color:var(--dim)} #klein .zahl{font-size:min(9vw,60px);line-height:1.05}
+#klein{display:grid;grid-template-columns:repeat(5,auto);justify-content:space-between;gap:16px;padding:20px 24px 12px}
+#eich{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:8px 24px 20px;color:var(--dim)} #eich button{color:var(--fg)} #laenge{width:68px;height:46px;text-align:center;font-weight:750;color:var(--fg);background:var(--bg);border:2px solid var(--flat);border-radius:10px}
+#klein h2{margin:0;font-size:19px;font-weight:600;color:var(--dim)} #klein .zahl{font-size:min(5vw,56px);line-height:1.05}
 #klein small{font-size:20px;font-weight:600;letter-spacing:0;color:var(--dim)}
 #diag{padding:0 24px 24px} #diag h2{font-size:24px;margin:0} #diag pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,Consolas,monospace;background:var(--flat);padding:14px;border-radius:10px}
-@media (max-width:640px){#held{grid-template-columns:1fr;padding:16px} #tempo{font-size:min(42vw,26vh)} #steig{font-size:min(30vw,18vh)} #klein,#diag{padding-left:16px;padding-right:16px} #klein small{display:block;line-height:1} header button{flex:1}}
+@media (max-width:640px){#held{grid-template-columns:1fr;padding:16px} #tempo{font-size:min(42vw,26vh)} #steig{font-size:min(30vw,18vh)} #klein,#diag{padding-left:16px;padding-right:16px} #eich{padding:8px 16px 20px} #klein{grid-template-columns:repeat(3,auto)} #klein .zahl{font-size:min(10vw,44px)} #klein small{display:block;line-height:1} #status{flex-basis:100%} header button{flex:1 0 auto} #alle{order:3}}
 </style>
 </head>
 <body data-state="off">
@@ -61,8 +62,12 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:12px
 <div id="klein">
   <section><h2>Zeit</h2><div class="zahl"><span id="zeit">–</span></div></section>
   <section><h2>Strecke</h2><div class="zahl"><span id="weg">–</span> <small>km</small></div></section>
+  <section><h2>Schritte ca.</h2><div class="zahl"><span id="schritte">–</span></div></section>
+  <section><h2>Bergauf</h2><div class="zahl"><span id="hoehe">–</span> <small>Hm</small></div></section>
   <section><h2>Energie</h2><div class="zahl"><span id="kcal">–</span> <small>kcal</small></div></section>
 </div>
+<section id="eich"><label for="laenge">Schrittlänge</label><input id="laenge" type="text" inputmode="decimal" maxlength="5" autocomplete="off"> cm
+  <button id="eichen">Mit 100 Schritten messen</button><span id="eichtext" role="status"></span></section>
 <section id="diag" hidden><h2>Diagnose</h2><pre id="diagtext"></pre><button id="kopieren">Diagnose kopieren</button></section>
 
 <script>
@@ -83,6 +88,30 @@ const $ = id => document.getElementById(id);
 let device = null, verbunden = false, gewollt = false, wakeLock = null, diag = [];
 const mess = {};
 
+/* Schritte und Höhenmeter sendet das Band nicht: aus Tempo, Strecke und Steigung gerechnet */
+let schrittCm = 80, strecke = null, roh = 0, hoehe = 0, letzte = 0, tempoAlt = 0, wegAlt = 0, messStart = null;
+try { const s = parseFloat(localStorage.getItem('schritt')); if (s >= 20 && s <= 150) schrittCm = s; } catch {}
+function laufe(v) {
+  const t = Date.now(), dt = letzte ? Math.min(5000, t - letzte) / 1000 : 0, m = (v + tempoAlt) / 7.2 * dt;
+  letzte = t; tempoAlt = v; roh += m; strecke = (strecke || 0) + m; hoehe += m * Math.max(0, mess.steig ? mess.steig.v : 0) / 100;
+}
+function gleicheAb(w) {
+  if (w < wegAlt - 5) { hoehe = 0; strecke = w; }               // Band hat neu begonnen
+  if (strecke === null || !wegAlt || Math.abs(w - strecke) > 30) strecke = w;
+  wegAlt = w;
+}
+function setzeSchritt(cm) {
+  if (!(cm >= 20 && cm <= 150)) { $('laenge').value = Math.round(schrittCm); return false; }
+  schrittCm = cm; $('laenge').value = Math.round(cm); try { localStorage.setItem('schritt', cm); } catch {} return true;
+}
+function eiche() {
+  if (messStart === null) {
+    if (!verbunden || !(tempoAlt > 0)) { $('eichtext').textContent = 'Verbinde das Laufband und geh mit gleichmäßigem Tempo los, dann hier drücken.'; return; }
+    messStart = roh; $('eichen').textContent = '100 Schritte geschafft'; $('eichtext').textContent = 'Zähl ab jetzt jeden Schritt, links und rechts. Drück beim hundertsten.'; return;
+  }
+  const cm = roh - messStart + tempoAlt / 3.6 * Math.min(5, (Date.now() - letzte) / 1000); messStart = null; $('eichen').textContent = 'Mit 100 Schritten messen';
+  $('eichtext').textContent = setzeSchritt(cm) ? `Gemessen: ${Math.round(cm)} cm pro Schritt. Ist gespeichert.` : 'Das Ergebnis ist unplausibel, bitte noch einmal messen.';
+}
 const setze = (k, v) => { mess[k] = { v, t: Date.now() }; };
 function treadmillData(d) {
   const f = d.getUint16(0, true); let i = 2;
@@ -91,9 +120,9 @@ function treadmillData(d) {
   const rest = 2 + (f & 1 ? 0 : 2) + (f & 2 ? 2 : 0) + (f & 4 ? 3 : 0) + (f & 8 ? 4 : 0) + (f & 16 ? 4 : 0)
     + (f & 128 ? 5 : 0) + (f & 256 ? 1 : 0) + (f & 512 ? 1 : 0) + (f & 1024 ? 2 : 0) + (f & 2048 ? 2 : 0) + (f & 4096 ? 4 : 0);
   const paceBytes = d.byteLength >= rest + 2 * pace ? 2 : 1;
-  if (!(f & 1)) { setze('tempo', d.getUint16(i, true) / 100); i += 2; }
+  if (!(f & 1)) { const v = d.getUint16(i, true) / 100; laufe(v); setze('tempo', v); i += 2; }
   if (f & 2) i += 2;                                             // Ø Tempo
-  if (f & 4) { setze('weg', d.getUint16(i, true) + (d.getUint8(i + 2) << 16)); i += 3; }
+  if (f & 4) { const w = d.getUint16(i, true) + (d.getUint8(i + 2) << 16); setze('weg', w); gleicheAb(w); i += 3; }
   if (f & 8) { const s = d.getInt16(i, true); if (s !== 0x7FFF) setze('steig', s / 10); i += 4; }
   if (f & 16) i += 4;                                            // Höhenmeter
   i += pace * paceBytes;
@@ -116,6 +145,9 @@ function zeige() {
   const de = n => v => v.toLocaleString('de-DE', { minimumFractionDigits: n, maximumFractionDigits: n });
   z('tempo', 'tempo', de(1)); z('steig', 'steig', de(Number.isInteger(mess.steig?.v) ? 0 : 1));
   z('weg', 'weg', v => de(2)(v / 1000)); z('kcal', 'kcal', v => v);
+  const da = verbunden && strecke !== null;
+  $('schritte').textContent = da ? Math.round(strecke * 100 / schrittCm).toLocaleString('de-DE') : '–';
+  $('hoehe').textContent = da ? Math.round(hoehe) : '–';
   z('zeit', 'zeit', s => {
     const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), p = n => String(n).padStart(2, '0');
     return (h ? h + ':' + p(m) : m) + ':' + p(s % 60);
@@ -256,6 +288,8 @@ async function wach() { try { wakeLock = await navigator.wakeLock.request('scree
 document.addEventListener('visibilitychange', () => { if (!document.hidden && verbunden) wach(); });
 
 $('verbinden').onclick = () => verbinde(false);
+$('eichen').onclick = eiche; $('laenge').value = Math.round(schrittCm);
+$('laenge').onchange = () => { if (setzeSchritt(+$('laenge').value.replace(',', '.'))) $('eichtext').textContent = 'Gespeichert.'; else $('eichtext').textContent = 'Bitte 20 bis 150 cm eingeben.'; };
 $('alle').onclick = () => verbinde(true);
 $('kopieren').onclick = async () => {
   try { await navigator.clipboard.writeText(diag.join('\n')); $('kopieren').textContent = 'Kopiert'; }
