@@ -3,6 +3,7 @@ import { account } from '../lib/data';
 import { useStore } from '../lib/store';
 import { hours, km, num, time } from '../lib/format';
 import { ActivityCard } from '../components/ActivityCard';
+import { Credits } from '../components/Aerial';
 import { Avatar, Fig, Note, useLoad } from '../components/ui';
 import { Relation } from './Friends';
 const PEAKS: [string, number][] = [['Brocken', 1141], ['Feldberg', 1493], ['Zugspitze', 2962], ['Großglockner', 3798], ['Mont Blanc', 4806], ['Kilimandscharo', 5895], ['Aconcagua', 6961], ['Mount Everest', 8849]];
@@ -21,6 +22,6 @@ export function Athlete() {
       <div className="cols"><section><h2>Trainings</h2>{l.slice(0, 40).map(x => <ActivityCard key={x.id} a={x} hideWho />)}{acts.v && !l.length && <div className="empty"><p>{mine ? 'Hier landen deine Trainings.' : 'Noch keine Trainings.'}</p>{mine && <Link to="/fahren" className="btn main">Losfahren</Link>}</div>}<Note bad>{acts.e?.message}</Note></section>
         {curve.length > 0 && <aside><section><h2>Beste Leistung</h2><ul className="curve">{curve.map(c => <li key={c.k}><Link to={`/sportler/${uid}/${c.a.id}`}><span>{c.n}</span><i style={{ width: c.a.best[c.k] / top * 100 + '%' }} /><b>{c.a.best[c.k]} W</b></Link></li>)}</ul>
           {mine && best('1200') && <p className="dim">Deine besten 20 Minuten sprechen für eine FTP von etwa {Math.round(best('1200').best['1200'] * .95)} Watt.</p>}</section>
-          {l.length > 0 && <section><h2>Längstes Training</h2><p>{(() => { const x = l.reduce((m, y) => y.dur > m.dur ? y : m); return <Link to={`/sportler/${uid}/${x.id}`}>{x.name}, {time(x.dur)}</Link>; })()}</p></section>}</aside>}</div></>}
+          {l.length > 0 && <section><h2>Längstes Training</h2><p>{(() => { const x = l.reduce((m, y) => y.dur > m.dur ? y : m); return <Link to={`/sportler/${uid}/${x.id}`}>{x.name}, {time(x.dur)}</Link>; })()}</p></section>}</aside>}</div><Credits /></>}
   </main>;
 }

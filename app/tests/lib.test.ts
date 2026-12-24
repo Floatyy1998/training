@@ -28,7 +28,7 @@ test('Ersatzkachel ist wirklich durchsichtig', async () => {
   const b = Buffer.from(CLEAR), i = b.indexOf('IDAT'); assert.deepEqual([...inflateSync(b.subarray(i + 4, i + 4 + b.readUInt32BE(i - 4)))], [0, 0, 0, 0, 0]);
 });
 test('Schritte für Apple Health', async () => {
-  const { autoUrl, handUrl, iso, missing, split } = await import('../src/lib/health.ts');
+  const { autoUrl, distUrl, handUrl, iso, missing, split } = await import('../src/lib/health.ts');
   assert.equal(missing(5234, 1200), 4034); assert.equal(missing(500, 900), 0); assert.equal(missing(500, NaN), 500); assert.equal(handUrl(4034), 'shortcuts://run-shortcut?name=Rampe%20Schritte&input=text&text=4034');
   const { moving } = await import('../src/lib/parts.ts'), a = Date.UTC(2026, 11, 24, 13, 5, 7); let parts: import('../src/lib/parts.ts').Part[] = [];
   // 5 min gehen, 20 s stehen, 5 min gehen, 15 min Pause, 5 min gehen
@@ -36,6 +36,7 @@ test('Schritte für Apple Health', async () => {
   walk(300); t += 20000; walk(300); const end1 = t; t += 9e5; const from2 = t + 1000; walk(300);
   assert.equal(parts.length, 2); assert.equal(parts[0].bis, end1); assert.equal(parts[1].von, from2);
   const q = JSON.parse(new URL(autoUrl(1000, parts)).searchParams.get('text')!).Abschnitte; assert.deepEqual(q.map((x: { Schritte: number }) => x.Schritte), [667, 333]);
+  const w = JSON.parse(new URL(distUrl(2500, parts)).searchParams.get('text')!).Abschnitte; assert.deepEqual(w.map((x: { Schritte: number }) => x.Schritte), [1.667, .833]); assert.equal(w[1].Bis, q[1].Bis);
   assert.match(q[0].Von, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/); assert.equal(Date.parse(q[0].Bis), end1); assert.equal(iso(from2), q[1].Von); assert.equal(split(7, [1, 1, 1].map(m => ({ von: a, bis: a, m }))).reduce((s, p) => s + p.Schritte, 0), 7);
 });
 test('Laufband: Befehle und Tempo am Berg', async () => {

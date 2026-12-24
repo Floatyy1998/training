@@ -14,9 +14,3 @@ export function Line({ title, unit, xs, ys, color, fmt, hover, setHover, xfmt, z
       {hover != null && xs[hover] !== undefined && <><i className="cross" style={{ left: xs[hover] / g.x1 * 100 + '%' }} /><i className="pt" style={{ left: xs[hover] / g.x1 * 100 + '%', top: g.y(g.sm[hover]) + '%', background: color }} /></>}
     </div></figure>;
 }
-export function Bars({ items, fmt, label }: { items: { k: string; v: number; now?: boolean }[]; fmt: (v: number) => string; label: string }) {
-  const hi = Math.max(...items.map(i => i.v), 1e-6);
-  return <div className="bars" role="img" aria-label={`${label}: ${items.map(i => `${i.k} ${fmt(i.v)}`).join(', ')}`}>
-    {items.map((i, n) => <div key={n} className={i.now ? 'now' : ''} title={`${i.k}: ${fmt(i.v)}`}><span>{(i.now || i.v === hi) && i.v > 0 ? fmt(i.v) : ''}</span><i style={{ height: Math.max(i.v > 0 ? 3 : 1, i.v / hi * 100) + '%' }} /><em>{i.k}</em></div>)}
-  </div>;
-}

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { num } from '../lib/format';
-import { activeKcal, autoUrl, HAND, handUrl, isIphone, kcalUrl, missing } from '../lib/health';
+import { km, num } from '../lib/format';
+import { activeKcal, autoUrl, distUrl, HAND, handUrl, isIphone, kcalUrl, missing } from '../lib/health';
 import type { Part } from '../lib/parts';
 import { session } from '../lib/session';
 import { load, save } from '../lib/store';
@@ -9,14 +9,14 @@ import { Seg } from './ui';
 
 type Way = 'auto' | 'hand';
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-const Setup = ({ tab }: { tab: 'kcal' | 'steps' }) => <Link to="/kurzbefehle" state={{ from: useLocation().pathname, tab }}>Beim ersten Mal: Kurzbefehl einrichten</Link>;
+const Setup = ({ tab }: { tab: 'kcal' | 'steps' | 'dist' }) => <Link to="/kurzbefehle" state={{ from: useLocation().pathname, tab }}>Beim ersten Mal: Kurzbefehl einrichten</Link>;
 /** Schritte eines Trainings an Apple Health übergeben */
 export function Health({ id, steps, parts }: { id: string; steps: number; parts: Part[] }) {
   const [way, setWay] = useState<Way>(() => load<Way>('healthweg', 'auto')), [counted, setCounted] = useState(''), [sent, setSent] = useState(() => load<string[]>('health', []).includes(id));
   const auto = way === 'auto', n = missing(steps, +counted), today = new Date(parts[0].von).toDateString() === new Date().toDateString();
   const hand = () => { save('health', [...load<string[]>('health', []).filter(x => x !== id), id].slice(-300)); setSent(true); };
   if (/Android/.test(navigator.userAgent)) return null;
-  return <section className="health"><h2>Schritte in Apple Health</h2>
+  return <section className="health steps"><h2>Schritte in Apple Health</h2>
     {!isIphone() ? <p>Öffne dieses Training auf deinem iPhone. Dort trägst du die Schritte mit einem Knopf in Health ein.</p> : <>
       <Seg<Way> label="Schon gezählte Schritte" value={way} set={w => { setWay(w); save('healthweg', w); }} items={[['auto', 'Automatisch abziehen'], ['hand', 'Selbst abziehen']]} />
       {auto ? <p>{num(steps)} Schritte, gegangen {parts.map(p => `${clock(p.von)} bis ${clock(p.bis)}`).join(', ')} Uhr. Der Kurzbefehl zieht ab, was iPhone und Watch in dieser Zeit gezählt haben, und trägt nur den Rest ein.{parts.length > 1 && ' Schritte aus deinen Pausen bleiben, wie sie sind.'}</p>
@@ -32,6 +32,19 @@ export function Health({ id, steps, parts }: { id: string; steps: number; parts:
         <li>Wähle als Art „Schritte“ und als Wert die Variable „Kurzbefehleingabe“.</li>
         <li>Nenne den Kurzbefehl genau „{HAND}“.</li></ol>
         <p>Komm danach hierher zurück und tippe auf den Knopf. Beim ersten Mal fragt das iPhone nach der Erlaubnis.</p></details>}</>}
+  </section>;
+}
+/** Gelaufene Strecke an Apple Health übergeben. Der Kurzbefehl zieht ab, was iPhone und Watch schon gemessen haben */
+export function Distance({ id, dist, parts }: { id: string; dist: number; parts: Part[] }) {
+  const [sent, setSent] = useState(() => load<string[]>('healthkm', []).includes(id));
+  const hand = () => { save('healthkm', [...load<string[]>('healthkm', []).filter(x => x !== id), id].slice(-300)); setSent(true); };
+  if (/Android/.test(navigator.userAgent)) return null;
+  return <section className="health dist"><h2>Strecke in Apple Health</h2>
+    {!isIphone() ? <p>Öffne dieses Training auf deinem iPhone. Dort trägst du die Kilometer mit einem Knopf in Health ein.</p> : <>
+      <p>{km(dist, 2)} km. Der Kurzbefehl zieht ab, was iPhone und Watch in dieser Zeit schon gemessen haben, und trägt nur den Rest ein.</p>
+      <a className={'btn big' + (sent ? '' : ' main')} href={distUrl(dist, parts)} onClick={hand}>Fehlende Strecke {sent ? 'noch einmal ' : ''}eintragen</a>
+      {sent && <p role="status">An den Kurzbefehl übergeben. Schau in Health nach, ob die Kilometer da sind.</p>}
+      <Setup tab="dist" /></>}
   </section>;
 }
 /** Verbrannte Kalorien an Apple Health übergeben, von dort liest sie zum Beispiel Yazio */
