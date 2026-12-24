@@ -18,7 +18,7 @@ function Upload() {
       if (file.size > 40e6) throw new Error('Die Datei ist größer als 40 MB.');
       const g = parseGpx(await file.text()); let pts = g.pts; const filled = pts.filter(p => p[2] !== null).length < pts.length / 2;
       if (filled) { setBusy('Ergänzt die Höhen aus dem Geländemodell'); pts = await fillElevation(pts); }
-      const track = buildTrack(pts); if (length(track) < 200) throw new Error('Die Strecke ist kürzer als 200 Meter.'); if (length(track) > 400000) throw new Error('Die Strecke ist länger als 400 Kilometer.');
+      const track = buildTrack(pts, 10000, filled ? 60 : undefined); if (length(track) < 200) throw new Error('Die Strecke ist kürzer als 200 Meter.'); if (length(track) > 400000) throw new Error('Die Strecke ist länger als 400 Kilometer.');
       setF({ track, name: (g.name || file.name.replace(/\.[^.]+$/, '')).slice(0, 80), sport: session.sport, vis: 'private', filled });
     } catch (e) { setErr((e as Error).message); }
     setBusy(''); if (input.current) input.current.value = '';
@@ -27,7 +27,7 @@ function Upload() {
   const once = () => { if (!f) return; session.setSport(f.sport); session.setRoute({ key: 'local', name: f.name || 'Meine Strecke', track: f.track, vis: 'private', poly: sketch(f.track) }); nav('/fahren'); };
   return <section className={'drop' + (over ? ' over' : '')} onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={e => { e.preventDefault(); setOver(false); read(e.dataTransfer.files[0]); }}>
     {!f ? <><div><h2>Eigene Strecke fahren</h2><p>Zieh eine GPX-Datei hierher. Du bekommst sie bei Komoot, Strava, Garmin und den meisten Radcomputern. Fehlen die Höhen, ergänzt Rampe sie.</p></div><button className="btn main big" disabled={!!busy} onClick={() => input.current!.click()}>{busy || 'GPX-Datei wählen'}</button></>
-      : <div className="form full"><Profile track={f.track} className="mid" /><p><b>{km(length(f.track))} km</b> mit <b>{num(ascent(f.track.ele))} Höhenmetern</b>, höchster Punkt {num(Math.max(...f.track.ele))} m.{f.filled && ' Die Höhen stammen aus dem Geländemodell.'}</p>
+      : <div className="form full"><Profile track={f.track} className="mid" /><p><b>{km(length(f.track))} km</b> mit <b>{num(ascent(f.track.ele))} Höhenmetern</b>, höchster Punkt {num(f.track.ele.reduce((m, e) => Math.max(m, e)))} m, steilste Stelle <b>{num(f.track.g.reduce((m, g) => Math.max(m, g)), 1)} %</b>.{f.filled && ' Die Höhen stammen aus dem Geländemodell.'}</p>
         <label>Name<input value={f.name} maxLength={80} onChange={e => setF({ ...f, name: e.target.value })} /></label>
         <Seg<Sport> label="Sportart" value={f.sport} set={sport => setF({ ...f, sport })} items={[['bike', <><Icon n="bike" />Rad</>], ['run', <><Icon n="run" />Laufen</>]]} />
         {a.user && <><Seg label="Wer sieht die Strecke?" value={f.vis} set={vis => setF({ ...f, vis })} items={[['private', 'Nur ich'], ['friends', 'Freunde'], ['public', 'Alle']]} />{f.vis !== 'private' && <Note>Beginnt die Strecke vor deiner Haustür? Dann sehen andere, wo du wohnst.</Note>}</>}

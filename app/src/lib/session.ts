@@ -135,7 +135,7 @@ class Session extends Store {
     const w = this.target;
     // Bergab nur halb weitergeben, sonst tritt man auf der Rolle ins Leere
     if (w !== null) trainer.want({ kind: 'erg', value: w });
-    else { const g = Math.max(-6, Math.min(20, (this.grade < 0 ? this.grade / 2 : this.grade) * (this.route ? this.settings.feel / 100 : 1))); trainer.want({ kind: 'sim', value: Math.round(g * 10) / 10 }); }
+    else { const g = Math.max(-6, Math.min(trainer.maxG, (this.grade < 0 ? this.grade / 2 : this.grade) * (this.route ? this.settings.feel / 100 : 1))); trainer.want({ kind: 'sim', value: Math.round(g * 10) / 10 }); }
   }
 
   private tick() {

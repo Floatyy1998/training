@@ -13,7 +13,7 @@ test('konstante 8 % kommen als 8 % heraus', () => { const t = buildTrack(line(60
 test('Kodierung ist umkehrbar', () => { const t = buildTrack(line(200, i => i % 40 < 20 ? 6 : -4)), u = decode(encode(t)); assert.equal(u.d.length, t.d.length); assert.ok(Math.abs(length(u) - length(t)) < 15); assert.ok(Math.abs(ascent(u.ele) - ascent(t.ele)) < 2); assert.ok(Math.abs(at(u, 5000).g - at(t, 5000).g) < 1); });
 test('doppelte und kaputte Punkte stören nicht', () => { const p = line(30, () => 3); p.splice(5, 0, p[5], [NaN, 8, 0]); assert.ok(buildTrack(p).d.every(Number.isFinite)); assert.throws(() => buildTrack([[47, 8, 1]])); });
 test('Höhenlücken werden gefüllt', () => { const p = line(40, () => 5).map((q, i) => [q[0], q[1], i % 3 ? null : q[2]] as [number, number, number | null]); assert.ok(Math.abs(at(buildTrack(p), 2000).g - 5) < .5); });
-test('mitgelieferte Pässe sind plausibel', () => { for (const r of JSON.parse(readFileSync(new URL('../src/lib/classics.json', import.meta.url), 'utf8'))) { const t = decode(r.pts); assert.ok(Math.abs(length(t) - r.len) < r.len * .01, r.name); assert.ok(t.g.every(g => Math.abs(g) <= 25)); } });
+test('mitgelieferte Pässe sind plausibel', () => { for (const r of JSON.parse(readFileSync(new URL('../src/lib/classics.json', import.meta.url), 'utf8'))) { const t = decode(r.pts); assert.ok(Math.abs(length(t) - r.len) < r.len * .01, r.name); const most = r.group === 'Wandern und Trail' ? 40 : 25; assert.ok(t.g.every(g => Math.abs(g) <= most), r.name); } });
 test('Physik: 250 W', () => { const run = (g: number, w = 250) => { let v = 0; for (let i = 0; i < 600; i++) v = rideStep(v, w, g, 84, 1); return v * 3.6; }; assert.ok(run(0) > 34 && run(0) < 40, String(run(0))); assert.ok(run(8) > 11 && run(8) < 13.5, String(run(8))); assert.ok(run(-6, 0) > 35); assert.equal(run(5, 0), 0); });
 test('KICKR-Paket', () => { const r = indoorBike(dv(0x44, 0, 0x10, 0x0e, 0xb4, 0, 0xfa, 0)); assert.equal(r.w, 250); assert.equal(r.cad, 90); assert.equal(r.v, 10); });
 test('Laufband-Paket mit Steigung und Energie', () => { const r = treadmill(dv(0x8c, 0x04, 0xe8, 0x03, 0xd0, 0x07, 0, 0x28, 0, 0, 0, 0x64, 0, 0, 0, 0, 0x2c, 1)); assert.ok(Math.abs(r.v! * 3.6 - 10) < 1e-9); assert.equal(r.dist, 2000); assert.equal(r.incline, 4); assert.equal(r.kcal, 100); assert.equal(r.time, 300); });
@@ -48,4 +48,13 @@ test('Laufband: Befehle und Tempo am Berg', async () => {
 test('Kalorien für Apple Health ohne Ruheverbrauch', async () => {
   const { activeKcal, kcalUrl } = await import('../src/lib/health.ts');
   assert.equal(activeKcal(229, 3600, 75), 150); assert.equal(activeKcal(5, 3600, 75), 0); assert.equal(kcalUrl(150), 'shortcuts://run-shortcut?name=Rampe%20Kalorien&input=text&text=150');
+});
+test('Steile Rampen bleiben steil, Rauschen wird keine Rampe', () => {
+  const max = (t: { g: number[] }) => t.g.reduce((m, g) => Math.max(m, g), 0), deg = 1 / 111195;
+  // Alle 10 m ein Punkt: 1 km mit 5 %, dann 120 m mit 24 %, dann wieder 5 %
+  const ramp = (every: number, noise: number) => { let e = 100; return Array.from({ length: Math.round(2000 / every) + 1 }, (_, i) => { const d = i * every; if (i) e += (d > 1000 && d <= 1120 ? .24 : .05) * every; return [47 + d * deg, 8, e + noise * Math.sin(i * 12.9898) * Math.cos(i * 78.233)] as [number, number, number]; }); };
+  assert.ok(max(buildTrack(ramp(10, 0))) > 23, String(max(buildTrack(ramp(10, 0))))); assert.ok(max(buildTrack(ramp(20, .1))) > 21, String(max(buildTrack(ramp(20, .1)))));
+  const flat = Array.from({ length: 401 }, (_, i) => [47 + i * 5 * deg, 8, 100 + 2 * Math.sin(i * 12.9898) * Math.cos(i * 78.233)] as [number, number, number]); assert.ok(max(buildTrack(flat)) < 6, String(max(buildTrack(flat))));
+  // Lange Strecken behalten 10 m Abstand, auch nach dem Speichern
+  const long = Array.from({ length: 4001 }, (_, i) => { const d = i * 20; return [47 + d * deg, 8, 100 + Math.max(0, Math.min(120, d - 40000)) * .24] as [number, number, number]; }), t = decode(encode(buildTrack(long))); assert.ok(max(t) > 20, String(max(t))); assert.ok(encode(buildTrack(long)).length < 90000);
 });

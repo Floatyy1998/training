@@ -112,7 +112,7 @@ function Cockpit() {
   const near = win === 'near' && t && s.total > 3000, from = near ? Math.max(0, Math.min(s.total - 3000, s.dist - 700)) : 0, to = near ? from + 3000 : undefined;
   const wide = useWide();
   const st = s.steps[s.step], nx = s.steps[s.step + 1];
-  const wantInc = !bike && t ? Math.round(Math.max(0, Math.min(15, s.grade)) * 2) / 2 : null, setInc = belt.incline;
+  const most = bike ? trainer.maxG : belt.canIncline ? belt.maxInc : Infinity, over = !!t && !s.demo && dev.state === 'on' && s.grade > most + .5 && !(bike && target !== null), wantInc = !bike && t ? Math.round(Math.max(0, Math.min(most, s.grade)) * 2) / 2 : null, setInc = belt.incline;
   useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.target as HTMLElement).closest('input,select,textarea,button')) return; if (e.key === ' ') { e.preventDefault(); s.status === 'paused' ? s.resume() : s.pause(); } if (bike && s.mode === 'erg' && !s.steps.length && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); s.setErg(s.erg + (e.key === 'ArrowUp' ? 5 : -5)); } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, [bike]);
   const manual = <>
       {bike && !st && <div className="manual">{(!t || s.mode === 'erg') && <Seg label="Widerstand" value={s.mode} set={v => s.setMode(v)} items={[['grade', t ? 'Strecke' : 'Steigung'], ['erg', 'Feste Watt']]} />}{t && s.mode === 'grade' && <button className="btn small" onClick={() => s.setMode('erg')}>Feste Watt halten</button>}
@@ -129,6 +129,7 @@ function Cockpit() {
       <div className="lead"><h2>{bike ? 'Watt' : 'Tempo'}</h2><strong>{bike ? w ?? '–' : belt.speed !== null ? num(s.v * 3.6, 1) : '–'}</strong>{bike ? target !== null && <p>Ziel {target} Watt</p> : <p>{pace(s.v)} pro Kilometer</p>}</div>
       <div className="trio"><div><h2>Steigung</h2><b>{num(s.grade, 1)} %</b></div>{bike ? <><div><h2>Trittfrequenz</h2><b>{c === null ? '–' : Math.round(c)}</b></div><div><h2>km/h</h2><b>{num(s.v * 3.6, 1)}</b></div></> : <div><h2>Schritte ca.</h2><b>{num(s.stepCount)}</b></div>}{s.hr !== null && <div><h2>Puls</h2><b>{s.hr}</b></div>}</div>
       {wantInc !== null && !belt.auto && setInc !== null && Math.abs(wantInc - setInc) >= .5 && <p className="todo">Stell das Band auf <b>{num(wantInc, 1)} %</b></p>}
+      {over && <p className="todo">{bike ? 'Dein Trainer' : 'Dein Band'} schafft höchstens {num(most)} %</p>}
     </section>
     {t && <Suspense fallback={<div className="map" />}><MapView track={t} pins={pins} inset={wide ? 380 : 0} follow={{ d: s.dist, v: s.status === 'running' && !s.autoPaused && dev.state === 'on' ? s.v * (s.demo ? DEMO_SPEED : 1) : 0 }} /></Suspense>}
     <section className="under">

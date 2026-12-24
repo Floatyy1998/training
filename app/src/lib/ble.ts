@@ -151,7 +151,7 @@ export type Target = { kind: 'erg' | 'sim'; value: number } | null;
 const same = (a: Target, b: Target) => a === b || (!!a && !!b && a.kind === b.kind && a.value === b.value);
 
 export class Trainer extends Device {
-  label = 'Radtrainer'; min = 0; max = 1800; confirmed: Target = null; taken = false;
+  label = 'Radtrainer'; min = 0; max = 1800; maxG = 20; confirmed: Target = null; taken = false;
   private desired: Target = null; private ctl: Control | null = null; private crank: Crank = null; private busy = false; private lastTry = 0;
   options(all: boolean): RequestDeviceOptions {
     const optionalServices = [FTMS, CPS];
@@ -167,6 +167,8 @@ export class Trainer extends Device {
       const b = await (await s.getCharacteristic(uuid(0x2AD8))).readValue(), lo = b.getInt16(0, true), hi = b.getInt16(2, true);
       if (hi > lo && hi > 0) { this.min = Math.max(0, lo); this.max = hi; }
     } catch { /* optional */ }
+    // Die meisten Trainer, auch der KICKR, bilden höchstens 20 % nach. Nennt einer mehr, bekommt er es
+    this.maxG = 20; try { const hi = (await (await s.getCharacteristic(uuid(0x2AD5))).readValue()).getInt16(2, true) / 10; if (hi > 20 && hi <= 60) this.maxG = hi; } catch { /* optional */ }
     this.crank = null;
     try { await this.sub(await g.getPrimaryService(CPS), 0x2A63, d => { const r = cyclingPower(d, this.crank, Date.now()); this.crank = r.crank; this.put('wC', r.w); this.put('cadC', r.cad); }); } catch { /* optional */ }
     this.ctl = ctl; this.confirmed = null; this.pump();
@@ -234,7 +236,7 @@ export class Treadmill extends Device {
     if (this.ctl)
     try {
       const r = await (await s.getCharacteristic(uuid(0x2AD5))).readValue(), lo = r.getInt16(0, true) / 10, hi = r.getInt16(2, true) / 10;
-      if (hi > lo) { this.minInc = Math.max(0, lo); this.maxInc = Math.min(15, hi); this.canIncline = true; }
+      if (hi > lo) { this.minInc = Math.max(0, lo); this.maxInc = hi; this.canIncline = true; }
     } catch { if (!g.connected) throw new Error('Verbindung abgebrochen.'); }
     this.confirmedInc = null; this.fails = this.vFails = this.ignored = 0;
   }

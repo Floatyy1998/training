@@ -22,8 +22,18 @@ export function interp(xs: number[], ys: number[], x: number) {
   return w > 0 ? ys[i] + (ys[i + 1] - ys[i]) * (x - xs[i]) / w : ys[i];
 }
 
-/** Rohpunkte in eine gleichmäßig abgetastete, geglättete Strecke umrechnen */
-export function buildTrack(pts: [number, number, number | null][]): Track {
+/** Steiler als 40 % ist kein Weg, sondern ein Fehler in den Höhendaten */
+const MAX_G = 40;
+/** Wie weit in Metern muss man mitteln? Nur so viel, dass Rauschen die Steigung höchstens um etwa 2 % verfälscht. Saubere Daten behalten ihre steilen Rampen */
+export function smoothing(x: number[], e: number[]) {
+  let sum = 0, n = 0;
+  for (let i = 1; i < x.length - 1; i++) { const w = (x[i] - x[i - 1]) / (x[i + 1] - x[i - 1]); sum += Math.min(5, Math.abs(e[i] - e[i - 1] - (e[i + 1] - e[i - 1]) * w)); n++; }
+  if (!n) return 15;
+  const noise = sum / n * 1.5, gap = (x[x.length - 1] - x[0]) / (x.length - 1);
+  return [15, 20, 30, 40, 50].find(h => noise / Math.sqrt(Math.max(1, h / gap)) / h * 100 <= 2) ?? 60;
+}
+/** Rohpunkte in eine gleichmäßig abgetastete Strecke umrechnen. Geglättet wird nur, was die Höhendaten nötig machen */
+export function buildTrack(pts: [number, number, number | null][], most = 10000, mean?: number): Track {
   const p: [number, number, number | null][] = [], raw: number[] = [];
   for (const q of pts) {
     if (!Number.isFinite(q[0]) || !Number.isFinite(q[1]) || Math.abs(q[0]) > 90 || Math.abs(q[1]) > 180) continue;
@@ -38,7 +48,7 @@ export function buildTrack(pts: [number, number, number | null][]): Track {
   // Höhenlücken auffüllen
   const known = p.map((q, i) => [raw[i], q[2]] as const).filter(k => k[1] !== null && Number.isFinite(k[1]));
   const kx = known.map(k => k[0]), ky = known.map(k => k[1] as number);
-  const step = Math.max(10, total / 2500), n = Math.max(2, Math.round(total / step) + 1);
+  const step = Math.max(10, total / most), n = Math.max(2, Math.round(total / step) + 1);
   const lat = p.map(q => q[0]), lon = p.map(q => q[1]);
   const t: Track = { lat: [], lon: [], ele: [], d: [], g: [] };
   const eraw: number[] = [];
@@ -47,8 +57,9 @@ export function buildTrack(pts: [number, number, number | null][]): Track {
     t.d.push(x); t.lat.push(interp(raw, lat, x)); t.lon.push(interp(raw, lon, x)); eraw.push(interp(kx, ky, x));
   }
   const spacing = total / (n - 1);
-  t.ele = smooth(smooth(eraw, 60 / spacing), 40 / spacing);
-  t.g = grades(t.d, t.ele, 40);
+  const half = mean ?? (kx.length > 2 ? smoothing(kx, ky) : 0);
+  t.ele = smooth(smooth(eraw, half / spacing), half * 2 / 3 / spacing);
+  t.g = grades(t.d, t.ele);
   return t;
 }
 
@@ -58,12 +69,13 @@ function smooth(v: number[], half: number) {
   return v.map((_, i) => { const r = Math.min(h, i, v.length - 1 - i); return (sum[i + r + 1] - sum[i - r]) / (2 * r + 1); });
 }
 
-export function grades(d: number[], ele: number[], half: number) {
+/** Steigung in Prozent über 40 m, bei weiter auseinanderliegenden Punkten über den Abstand zum nächsten */
+export function grades(d: number[], ele: number[], half = 20) {
   const total = d[d.length - 1];
   return d.map(x => {
     const a = Math.max(0, x - half), b = Math.min(total, x + half);
     const g = b > a ? (interp(d, ele, b) - interp(d, ele, a)) / (b - a) * 100 : 0;
-    return Math.max(-25, Math.min(25, g));
+    return Math.max(-MAX_G, Math.min(MAX_G, g));
   });
 }
 
@@ -133,7 +145,7 @@ export function decode(s: string): Track {
     t.d.push(n ? t.d[n - 1] + Math.max(.01, haversine(t.lat[n - 1], t.lon[n - 1], la, lo)) : 0);
     t.lat.push(la); t.lon.push(lo); t.ele.push(cur[2] / 10);
   }
-  t.g = grades(t.d, t.ele, 40);
+  t.g = grades(t.d, t.ele);
   return t;
 }
 
@@ -147,7 +159,10 @@ export function sketch(t: Track, n = 60) {
 
 /** Fehlende Höhen aus freien Geländekacheln (Terrarium) */
 export async function fillElevation(pts: [number, number, number | null][]) {
-  const z = 12, n = 2 ** z, tiles = new Map<string, Promise<ImageData>>();
+  const step = Math.max(1, Math.floor(pts.length / 8000)), picked = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+  // So genau wie möglich: erst bei langen Strecken gröbere Kacheln
+  let z = 14, n = 2 ** z; const tiles = new Map<string, Promise<ImageData>>(), count = () => new Set(picked.map(p => pos(p).key)).size;
+  while (z > 12 && count() > 120) n = 2 ** --z;
   const load = (x: number, y: number) => {
     const key = x + '/' + y;
     if (!tiles.has(key)) tiles.set(key, (async () => {
@@ -158,16 +173,15 @@ export async function fillElevation(pts: [number, number, number | null][]) {
     })());
     return tiles.get(key)!;
   };
-  const step = Math.max(1, Math.floor(pts.length / 3000));
-  const picked = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
-  const need = new Set(picked.map(p => pos(p).key));
-  if (need.size > 150) throw new Error('Die Strecke ist zu lang, um Höhen zu ergänzen. Exportiere sie bitte mit Höhendaten.');
+  if (count() > 150) throw new Error('Die Strecke ist zu lang, um Höhen zu ergänzen. Exportiere sie bitte mit Höhendaten.');
   function pos(p: [number, number, number | null]) {
     const fx = (p[1] + 180) / 360 * n, fy = (1 - Math.asinh(Math.tan(p[0] * rad)) / Math.PI) / 2 * n, x = Math.floor(fx), y = Math.floor(fy);
-    return { x, y, px: Math.min(255, Math.floor((fx - x) * 256)), py: Math.min(255, Math.floor((fy - y) * 256)), key: x + '/' + y };
+    return { x, y, px: Math.max(0, Math.min(255, (fx - x) * 256 - .5)), py: Math.max(0, Math.min(255, (fy - y) * 256 - .5)), key: x + '/' + y };
   }
   return Promise.all(picked.map(async p => {
-    const q = pos(p), d = (await load(q.x, q.y)).data, i = (q.py * 256 + q.px) * 4;
-    return [p[0], p[1], d[i] * 256 + d[i + 1] + d[i + 2] / 256 - 32768] as [number, number, number];
+    const q = pos(p), d = (await load(q.x, q.y)).data, x = Math.floor(q.px), y = Math.floor(q.py), u = q.px - x, w = q.py - y;
+    const e = (x: number, y: number) => { const i = (Math.min(255, y) * 256 + Math.min(255, x)) * 4; return d[i] * 256 + d[i + 1] + d[i + 2] / 256 - 32768; };
+    // Zwischen den vier Nachbarpunkten mitteln, sonst entstehen Treppen
+    return [p[0], p[1], (e(x, y) * (1 - u) + e(x + 1, y) * u) * (1 - w) + (e(x, y + 1) * (1 - u) + e(x + 1, y + 1) * u) * w] as [number, number, number];
   }));
 }

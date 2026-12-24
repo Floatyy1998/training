@@ -86,12 +86,12 @@ const LAND = Object.fromEntries(Object.entries({
   Norwegen: 'trollstigen preikestolen', Großbritannien: 'hydepark themse', Griechenland: 'marathon', USA: 'maunakea centralpark goldengate brooklyn diamondhead', Kanada: 'stanleypark', Brasilien: 'rio', Japan: 'kyoto tokio', Australien: 'bondi',
 }).flatMap(([l, ids]) => ids.split(' ').map(id => [id, l])));
 // Steilster glaubhafter Wert. Das Geländemodell kennt keine Tunnel und legt die Straße dort über den Berg: solche Zacken kappen
-const CAP: Record<string, number> = { zoncolan: 22, angliru: 23.5, mortirolo: 18, kitzhorn: 22, dreizinnen: 19, maunakea: 20, gavia: 16, goldengate: 7, tokio: 3, rio: 2, partnachklamm: 9, philosophenweg: 18, prag: 13, kyoto: 8, marathon: 13, formentor: 10, feldberg: 10, tourmalet: 13, centralpark: 8 };
+const CAP: Record<string, number> = { muur: 20, zoncolan: 22, angliru: 23.5, mortirolo: 18, kitzhorn: 22, dreizinnen: 19, maunakea: 20, gavia: 16, goldengate: 7, tokio: 3, rio: 2, partnachklamm: 9, philosophenweg: 18, prag: 13, kyoto: 8, marathon: 13, formentor: 10, feldberg: 10, tourmalet: 13, centralpark: 8 };
 function tame(t: ReturnType<typeof buildTrack>, cap: number) {
   const e = t.ele, k = cap / 100;
   for (let i = 1; i < e.length; i++) e[i] = Math.min(e[i], e[i - 1] + k * (t.d[i] - t.d[i - 1]));
   for (let i = e.length - 2; i >= 0; i--) e[i] = Math.min(e[i], e[i + 1] + k * (t.d[i + 1] - t.d[i]));
-  t.g = grades(t.d, e, 40); return t;
+  t.g = grades(t.d, e); return t;
 }
 type P = number[];
 const gap = (a: P, b: P) => Math.hypot((a[0] - b[0]) * Math.cos(a[1] * Math.PI / 180), a[1] - b[1]) * 111320;
@@ -109,7 +109,7 @@ const out = META.map(([id, name, sport, place, group]) => {
   if (!LAND[id]) throw new Error('Land fehlt: ' + id);
   const raw: P[] = JSON.parse(readFileSync(`${process.argv[2]}/${id}.json`, 'utf8')).features[0].geometry.coordinates, c = sport === 'run' ? despur(raw) : raw;
   // Tokio: Gräben und Lücken im Geländemodell unter dem Meeresspiegel zählen als fehlend
-  const t = tame(buildTrack(c.map((p: number[]) => [p[1], p[0], id === 'tokio' && p[2] < 2 ? null : p[2] ?? null])), CAP[id] ?? (group === T ? 32 : sport === 'run' ? 6 : 13));
+  const t = tame(buildTrack(c.map((p: number[]) => [p[1], p[0], id === 'tokio' && p[2] < 2 ? null : p[2] ?? null]), 2500, id === 'muur' ? undefined : 60), CAP[id] ?? (group === T ? 32 : sport === 'run' ? 6 : 13));
   // Länge und Höhenmeter so, wie die App sie nach dem Entpacken zählt
   const pts = encode(t), u = decode(pts), r = { id, name, sport, place, land: LAND[id], group, len: Math.round(length(u)), up: Math.round(ascent(u.ele)), top: Math.round(Math.max(...t.ele)), poly: sketch(t), pts };
   console.log(name, r.len, r.up, 'max', Math.max(...t.g).toFixed(1) + '%', climbs(t).map(k => `${(k.from / 1000).toFixed(1)}-${(k.to / 1000).toFixed(1)} ${k.avg.toFixed(1)}%`).join(' | '), r.pts.length);
