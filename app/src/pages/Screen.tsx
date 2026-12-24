@@ -1,0 +1,46 @@
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { account, toInfo, type Mirror } from '../lib/data';
+import { at, length, type Track } from '../lib/geo';
+import { km, num, pace, time } from '../lib/format';
+import { gradeColor, zoneColor } from '../lib/metrics';
+import { DEMO_SPEED, session } from '../lib/session';
+import { Profile } from '../components/Profile';
+import { Fig } from '../components/ui';
+const MapView = lazy(() => import('../components/MapView'));
+
+/** Zweiter Bildschirm: zeigt das Training, das auf einem anderen Gerät mit demselben Konto läuft */
+export function Screen() {
+  const [got, setGot] = useState<{ m: Mirror; t: number } | null>(null), [ended, setEnded] = useState(false), [, tick] = useState(0), [track, setTrack] = useState<{ key: string; track: Track | null } | null>(null);
+  useEffect(() => account.watchMirror(m => { setGot(was => { if (was && !m) setEnded(true); return m && { m, t: performance.now() }; }); if (m) setEnded(false); }), []);
+  const key = got?.m.routeKey ?? null, on = !!got;
+  useEffect(() => { if (!key) return; let go = true; account.route(key).then(r => go && setTrack({ key, track: r ? toInfo(r).track : null }), () => go && setTrack({ key, track: null })); return () => { go = false; }; }, [key]);
+  useEffect(() => { if (!on) return; const i = setInterval(() => tick(x => x + 1), 250); return () => clearInterval(i); }, [on]);
+  // Der Bildschirm soll beim Training nicht ausgehen
+  useEffect(() => { if (!on) return; let lock: WakeLockSentinel | null = null, live = true; const get = () => { if (!document.hidden) navigator.wakeLock?.request('screen').then(l => { if (live) lock = l; else l.release(); }, () => {}); }; get(); document.addEventListener('visibilitychange', get); return () => { live = false; document.removeEventListener('visibilitychange', get); lock?.release().catch(() => {}); }; }, [on]);
+  const [wide, setWide] = useState(() => innerWidth > 900); useEffect(() => { const f = () => setWide(innerWidth > 900); addEventListener('resize', f); return () => removeEventListener('resize', f); }, []);
+  if (!got) return <main className="page mid"><h1>{ended ? 'Training beendet' : 'Zweiter Bildschirm'}</h1>
+    {ended && <p>Speichere es auf dem Handy. Startest du dort ein neues, erscheint es hier von selbst.</p>}
+    <p>Das Handy verbindet sich mit Laufband, Trainer und Pulsgurt. Dieser Bildschirm zeigt Karte und Werte.</p>
+    <ol className="steps"><li>Öffne auf dem Handy <b>{location.host}</b>, am iPhone in der App Bluefy, unter Android in Chrome.</li><li>Melde dich dort mit demselben Konto an wie hier.</li><li>Wähl auf dem Handy die Strecke, verbinde die Geräte und starte.</li><li>Lass den Bildschirm am Handy an und die Seite im Vordergrund.</li></ol>
+    <p role="status"><b>Wartet auf dein Handy.</b> Sobald du startest, erscheint hier die Karte.</p><Link to="/fahren">Doch an diesem Gerät starten</Link></main>;
+  const { m, t: since } = got, age = (performance.now() - since) / 1000, bike = m.sport === 'bike', moving = m.status === 'running' && m.rolling && m.linked, lost = age > 15;
+  const v = moving && !lost ? m.v * (m.demo ? DEMO_SPEED : 1) : 0, t = track && track.key === key ? track.track : null, total = t ? length(t) : 0, d = Math.min(t ? total : Infinity, m.dist + v * Math.min(6, age));
+  const color = m.target !== null ? zoneColor(m.target, session.settings.ftp) : gradeColor(m.grade), near = !!t && total > 3000, from = near ? Math.max(0, Math.min(total - 3000, d - 700)) : 0;
+  return <main className={'cockpit mirror' + (t ? '' : ' nomap')}>
+    <section className="field-main" style={{ background: color }}><div className="wedge" style={{ height: Math.min(60, Math.max(0, m.grade) * 4) + '%' }} aria-hidden="true" />
+      <div className="lead"><h2>{bike ? 'Watt' : 'Tempo'}</h2><strong>{bike ? m.w ?? '–' : num(m.v * 3.6, 1)}</strong>{bike ? m.target !== null && <p>Ziel {m.target} Watt</p> : <p>{pace(m.v)} pro Kilometer</p>}</div>
+      <div className="trio"><div><h2>Steigung</h2><b>{num(m.grade, 1)} %</b></div>{bike ? <><div><h2>Trittfrequenz</h2><b>{m.cad ?? '–'}</b></div><div><h2>km/h</h2><b>{num(m.v * 3.6, 1)}</b></div></> : <div><h2>Schritte ca.</h2><b>{num(m.steps)}</b></div>}{m.hr !== null && <div><h2>Puls</h2><b>{m.hr}</b></div>}</div></section>
+    {t && <Suspense fallback={<div className="map" />}><MapView track={t} pins={[{ id: 'me', ...at(t, d), color: '#ffd12e', name: 'Du', me: true, icon: m.sport }]} inset={wide ? 380 : 0} follow={{ d, v }} /></Suspense>}
+    <section className="under">
+      {(lost || !m.linked || m.status === 'paused' || !m.rolling || m.demo || (key && track?.key === key && !t)) && <div className="notes">
+        {lost && <span className="bad">Vom Handy kommt nichts mehr an. Lass dort den Bildschirm an und die Seite offen.</span>}
+        {!lost && !m.linked && <span className="bad">Das Handy hat die Verbindung zum Gerät verloren.</span>}
+        {m.status === 'paused' ? <span>Pause</span> : !m.rolling && <span>{bike ? 'Tritt los, dann läuft die Zeit.' : 'Sobald das Band läuft, läuft die Zeit.'}</span>}
+        {m.demo && <span>Vorführung, {DEMO_SPEED}-mal so schnell. Wird nicht gespeichert.</span>}
+        {key && track?.key === key && !t && <span>Diese Strecke liegt nur auf dem Handy. Speichere sie dort unter Strecken, dann erscheint hier die Karte.</span>}</div>}
+      {t && <div className="profwrap"><Profile track={t} pos={d} from={from} to={near ? from + 3000 : undefined} className="ride" minSpan={near ? 80 : 60} /></div>}
+      <div className="bottom"><dl className="figs"><Fig k="Zeit" v={time(m.elapsed + (moving ? Math.min(6, age) * (m.demo ? DEMO_SPEED : 1) : 0))} /><Fig k="Strecke" v={km(d, 2)} u={t ? `von ${km(total)} km` : 'km'} /><Fig k="Bergauf" v={num(m.up)} u="m" /><Fig k="Energie" v={num(m.kcal)} u="kcal" /></dl>
+        <p className="dim">Pause und Beenden drückst du am Handy.</p><Link className="btn big" to="/">Schließen</Link></div>
+    </section></main>;
+}

@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { ascent, at, buildTrack, climbs, decode, encode, length } from '../src/lib/geo.ts';
+import { cmdGrade, cmdIncline, cmdPower, cyclingPower, heartRate, indoorBike, treadmill } from '../src/lib/ftms.ts';
+import { bestAvg, normalized, rideStep, tss } from '../src/lib/metrics.ts';
+import { parseTime, STARTER, totalTime, unfold } from '../src/lib/workouts.ts';
+import { tcx } from '../src/lib/tcx.ts';
+const dv = (...b: number[]) => new DataView(Uint8Array.from(b).buffer);
+const line = (n: number, g: (i: number) => number) => { let e = 100; return Array.from({ length: n }, (_, i) => { if (i) e += 111.195 * g(i) / 100; return [47 + i * .001, 8, e] as [number, number, number]; }); };
+
+test('konstante 8 % kommen als 8 % heraus', () => { const t = buildTrack(line(60, () => 8)); assert.ok(Math.abs(at(t, 3000).g - 8) < .1); assert.ok(Math.abs(length(t) - 59 * 111.195) < 5); const c = climbs(t); assert.equal(c.length, 1); assert.ok(Math.abs(c[0].avg - 8) < .3); });
+test('Kodierung ist umkehrbar', () => { const t = buildTrack(line(200, i => i % 40 < 20 ? 6 : -4)), u = decode(encode(t)); assert.equal(u.d.length, t.d.length); assert.ok(Math.abs(length(u) - length(t)) < 15); assert.ok(Math.abs(ascent(u.ele) - ascent(t.ele)) < 2); assert.ok(Math.abs(at(u, 5000).g - at(t, 5000).g) < 1); });
+test('doppelte und kaputte Punkte stören nicht', () => { const p = line(30, () => 3); p.splice(5, 0, p[5], [NaN, 8, 0]); assert.ok(buildTrack(p).d.every(Number.isFinite)); assert.throws(() => buildTrack([[47, 8, 1]])); });
+test('Höhenlücken werden gefüllt', () => { const p = line(40, () => 5).map((q, i) => [q[0], q[1], i % 3 ? null : q[2]] as [number, number, number | null]); assert.ok(Math.abs(at(buildTrack(p), 2000).g - 5) < .5); });
+test('mitgelieferte Pässe sind plausibel', () => { for (const r of JSON.parse(readFileSync(new URL('../src/lib/classics.json', import.meta.url), 'utf8'))) { const t = decode(r.pts); assert.ok(Math.abs(length(t) - r.len) < r.len * .01, r.name); assert.ok(t.g.every(g => Math.abs(g) <= 25)); } });
+test('Physik: 250 W', () => { const run = (g: number, w = 250) => { let v = 0; for (let i = 0; i < 600; i++) v = rideStep(v, w, g, 84, 1); return v * 3.6; }; assert.ok(run(0) > 34 && run(0) < 40, String(run(0))); assert.ok(run(8) > 11 && run(8) < 13.5, String(run(8))); assert.ok(run(-6, 0) > 35); assert.equal(run(5, 0), 0); });
+test('KICKR-Paket', () => { const r = indoorBike(dv(0x44, 0, 0x10, 0x0e, 0xb4, 0, 0xfa, 0)); assert.equal(r.w, 250); assert.equal(r.cad, 90); assert.equal(r.v, 10); });
+test('Laufband-Paket mit Steigung und Energie', () => { const r = treadmill(dv(0x8c, 0x04, 0xe8, 0x03, 0xd0, 0x07, 0, 0x28, 0, 0, 0, 0x64, 0, 0, 0, 0, 0x2c, 1)); assert.ok(Math.abs(r.v! * 3.6 - 10) < 1e-9); assert.equal(r.dist, 2000); assert.equal(r.incline, 4); assert.equal(r.kcal, 100); assert.equal(r.time, 300); });
+test('Trittfrequenz mit Zählerüberlauf', () => { const a = cyclingPower(dv(0x20, 0, 200, 0, 0xff, 0xff, 0, 0xfe), null, 0), b = cyclingPower(dv(0x20, 0, 200, 0, 0, 0, 0xab, 0), a.crank, 700); assert.equal(b.w, 200); assert.ok(b.cad! > 80 && b.cad! < 100, String(b.cad)); });
+test('Puls 8 und 16 Bit', () => { assert.equal(heartRate(dv(0, 142)), 142); assert.equal(heartRate(dv(1, 142, 0)), 142); });
+test('Steuerbefehle', () => { assert.deepEqual(cmdPower(300), [5, 44, 1]); assert.deepEqual(cmdGrade(8.5), [0x11, 0, 0, 82, 3, 40, 51]); assert.deepEqual(cmdGrade(-2), [0x11, 0, 0, 56, 255, 40, 51]); assert.deepEqual(cmdIncline(4.5), [3, 45, 0]); });
+test('Leistungswerte', () => { const w = Array(3600).fill(200); assert.equal(Math.round(normalized(w)), 200); assert.equal(Math.round(tss(3600, 200, 200)), 100); assert.equal(bestAvg([...Array(60).fill(100), ...Array(60).fill(300)], 60), 300); });
+test('Trainings', () => { assert.equal(totalTime(unfold(STARTER[0].b)), 600 + 5 * 300 + 300); assert.equal(parseTime('1:30'), 90); assert.equal(parseTime('5'), 300); assert.equal(parseTime('2,5'), 150); assert.equal(parseTime('x'), null); });
+test('TCX maskiert Namen', () => assert.ok(tcx({ sport: 'bike', name: 'A<b>&', start: 0, dur: 1, dist: 1, kcal: 1 }, { t: [0], d: [0], v: [1], w: [1], c: [1], g: [0] }, null, null).includes('A&#60;b&#62;&#38;')));
+test('Ersatzkachel ist wirklich durchsichtig', async () => {
+  const { inflateSync } = await import('node:zlib'), { CLEAR } = await import('../src/lib/imagery.ts');
+  const b = Buffer.from(CLEAR), i = b.indexOf('IDAT'); assert.deepEqual([...inflateSync(b.subarray(i + 4, i + 4 + b.readUInt32BE(i - 4)))], [0, 0, 0, 0, 0]);
+});
+test('Schritte für Apple Health', async () => {
+  const { autoUrl, handUrl, iso, missing, split } = await import('../src/lib/health.ts');
+  assert.equal(missing(5234, 1200), 4034); assert.equal(missing(500, 900), 0); assert.equal(missing(500, NaN), 500); assert.equal(handUrl(4034), 'shortcuts://run-shortcut?name=Rampe%20Schritte&input=text&text=4034');
+  const { moving } = await import('../src/lib/parts.ts'), a = Date.UTC(2026, 11, 24, 13, 5, 7); let parts: import('../src/lib/parts.ts').Part[] = [];
+  // 5 min gehen, 20 s stehen, 5 min gehen, 15 min Pause, 5 min gehen
+  let t = a; const walk = (s: number) => { for (let i = 0; i < s; i++) parts = moving(parts, t += 1000, 1); };
+  walk(300); t += 20000; walk(300); const end1 = t; t += 9e5; const from2 = t + 1000; walk(300);
+  assert.equal(parts.length, 2); assert.equal(parts[0].bis, end1); assert.equal(parts[1].von, from2);
+  const q = JSON.parse(new URL(autoUrl(1000, parts)).searchParams.get('text')!).Abschnitte; assert.deepEqual(q.map((x: { Schritte: number }) => x.Schritte), [667, 333]);
+  assert.match(q[0].Von, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/); assert.equal(Date.parse(q[0].Bis), end1); assert.equal(iso(from2), q[1].Von); assert.equal(split(7, [1, 1, 1].map(m => ({ von: a, bis: a, m }))).reduce((s, p) => s + p.Schritte, 0), 7);
+});
+test('Laufband: Befehle und Tempo am Berg', async () => {
+  const { cmdPause, cmdSpeed, cmdStart, cmdStop } = await import('../src/lib/ftms.ts'), { easing, paceStep } = await import('../src/lib/pace.ts');
+  assert.deepEqual([cmdStart, cmdStop, cmdPause, cmdSpeed(3.5), cmdSpeed(12)], [[7], [8, 1], [8, 2], [2, 94, 1], [2, 176, 4]]);
+  assert.equal(easing(5, 4), .8); assert.equal(easing(-8, 4), 1); assert.equal(easing(30, 6), .5); assert.equal(easing(10, 0), 1);
+  // Beschleunigt in Stufen, schießt nie über das Ziel hinaus und kommt genau an
+  for (const quick of [true, false]) for (const [from, goal] of [[1, 10], [5, 3.2], [3, 3.1]]) { let v = from; for (let i = 0; i < 60; i++) { const n = paceStep(v, goal, quick); assert.ok(n - v <= 1.001 && Math.max(from, goal) >= n && Math.min(from, goal) <= n); v = n; } assert.equal(v, goal); }
+});

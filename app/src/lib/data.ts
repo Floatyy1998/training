@@ -1,0 +1,276 @@
+import { createUserWithEmailAndPassword, deleteUser, EmailAuthProvider, onAuthStateChanged, reauthenticateWithCredential, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
+import { addDoc, arrayRemove, arrayUnion, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, startAt, endAt, updateDoc, where, writeBatch, type DocumentData, type Timestamp } from 'firebase/firestore';
+import { auth, db } from './firebase';
+import { Store } from './store';
+import { session, DEFAULTS, type Result, type RouteInfo, type Settings, type Sport } from './session';
+import { decode, encode, length, sketch, ascent, type Track } from './geo';
+import type { Series } from './tcx';
+import { blockOk, STARTER, type Workout } from './workouts';
+import type { Part } from './parts';
+import classicsRaw from './classics.json';
+
+export type Profile = { uid: string; name: string; handle: string; color: string; bio: string };
+export type Friendship = { id: string; other: string; incoming: boolean; ok: boolean };
+export type Activity = {
+  id: string; uid: string; sport: Sport; name: string; start: number; parts?: Part[]; dur: number; dist: number; up: number; kcal: number; avgW: number; np: number; maxW: number; avgCad: number; avgV: number; tss: number;
+  best: Record<string, number>; steps: number; vis: 'friends' | 'private'; hrShared: boolean; kudos: string[]; done: boolean; doneKey: string | null;
+  route: { key: string; name: string; poly: string } | null; workoutName: string | null;
+};
+export type HrData = { avg: number; max: number; hr: number[] };
+export type RouteDoc = { key: string; id: string; uid: string | null; name: string; sport: Sport; place: string; len: number; up: number; top: number; poly: string; pts: string; vis: RouteInfo['vis']; group?: string; land?: string };
+export type Live = { uid: string; sport: Sport; at: number; start: number; dist: number; elapsed: number; v: number; w: number; grade: number; routeKey: string | null; routeName: string | null; lat: number | null; lon: number | null };
+/** Was das Handy an den zweiten Bildschirm schickt */
+export type Mirror = { sport: Sport; status: 'running' | 'paused'; rolling: boolean; linked: boolean; demo: boolean; dist: number; elapsed: number; up: number; kcal: number; v: number; grade: number; w: number | null; cad: number | null; hr: number | null; target: number | null; steps: number; routeKey: string | null; routeName: string | null };
+export const COLORS = ['#ffd12e', '#ff9838', '#ff6a5e', '#ff8fc7', '#b79bff', '#62b2ff', '#4fd1c5', '#4fd18a'];
+
+export const classics: RouteDoc[] = (classicsRaw as { id: string; name: string; sport: string; place: string; len: number; up: number; top: number; poly: string; pts: string; group: string; land: string }[])
+  .map(r => ({ ...r, sport: r.sport as Sport, key: 'c.' + r.id, uid: null, vis: 'public' as const }));
+
+export const GROUPS = [...new Set(classics.map(c => c.group!))];
+
+const activity = (uid: string, id: string, d: DocumentData) => ({ ...d, uid, id }) as Activity;
+const routeDoc = (d: DocumentData, id: string) => ({ ...d, id, key: `${d.uid}.${id}` }) as RouteDoc;
+const failText = (e: unknown) => {
+  const c = (e as { code?: string }).code ?? '';
+  const m: Record<string, string> = {
+    'auth/email-already-in-use': 'Zu dieser E-Mail gibt es schon ein Konto. Melde dich an.', 'auth/invalid-email': 'Die E-Mail-Adresse stimmt so nicht.',
+    'auth/weak-password': 'Das Passwort ist zu kurz. Nimm mindestens 8 Zeichen.', 'auth/invalid-credential': 'E-Mail oder Passwort stimmt nicht.', 'auth/wrong-password': 'Das Passwort stimmt nicht.',
+    'auth/too-many-requests': 'Zu viele Versuche. Warte ein paar Minuten.', 'auth/network-request-failed': 'Keine Internetverbindung.', 'unavailable': 'Keine Internetverbindung.',
+    'permission-denied': 'Dafür fehlt dir die Berechtigung.', 'resource-exhausted': 'Das Tageskontingent der Datenbank ist aufgebraucht. Morgen geht es weiter.',
+  };
+  return m[c] ?? (e as Error).message;
+};
+export { failText };
+
+class Account extends Store {
+  ready = false; user: User | null = null; profile: Profile | null = null; friendships: Friendship[] = []; people = new Map<string, Profile>(); live = new Map<string, Live>(); workouts: Workout[] = local();
+  private stops: (() => void)[] = []; private liveStops = new Map<string, () => void>(); private lastLive = 0; private liveOn = false; creating = false;
+  constructor() {
+    super();
+    onAuthStateChanged(auth, u => { if (!this.creating) this.enter(u); });
+    session.subscribe(() => { this.pushLive(); this.pushMirror(); });
+    setInterval(() => { if (this.live.size) this.emit(); this.pushMirror(); }, 5000);
+    addEventListener('pagehide', () => { if (this.liveOn && this.user) deleteDoc(doc(db, 'live', this.user.uid)).catch(() => {}); });
+  }
+  private async enter(u: User | null) {
+    this.stops.forEach(f => f()); this.stops = []; this.liveStops.forEach(f => f()); this.liveStops.clear();
+    this.user = u; this.profile = null; this.friendships = []; this.live.clear(); this.people.clear();
+    if (!u) { this.workouts = local(); this.ready = true; this.emit(); return; }
+    try {
+      this.profile = await this.person(u.uid);
+      const s = await getDoc(doc(db, 'users', u.uid, 'private', 'settings'));
+      if (s.exists()) session.setSettings({ ...DEFAULTS, ...s.data() });
+    } catch { /* offline: Profil kommt später */ }
+    if (this.user !== u) return;
+    this.ready = true; this.emit();
+    this.stops.push(onSnapshot(query(collection(db, 'friendships'), where('members', 'array-contains', u.uid)), async snap => {
+      const list = snap.docs.map(d => { const x = d.data(); return { id: d.id, other: (x.members as string[]).find(m => m !== u.uid)!, incoming: x.from !== u.uid, ok: x.status === 'ok' }; });
+      await Promise.all(list.map(f => this.person(f.other).catch(() => null)));
+      if (this.user !== u) return;
+      this.friendships = list; this.watchLive(); this.emit();
+    }, () => {}));
+    this.stops.push(onSnapshot(collection(db, 'users', u.uid, 'workouts'), snap => {
+      this.workouts = snap.docs.map(d => ({ id: d.id, ...d.data() }) as { id: string; name: string; b: string }).map(w => ({ id: w.id, name: w.name, b: safeBlocks(w.b) })).sort((a, b) => a.name.localeCompare(b.name, 'de')); this.emit();
+    }, () => {}));
+  }
+  get uid() { return this.user?.uid ?? null; }
+  get friends() { return this.friendships.filter(f => f.ok).map(f => this.people.get(f.other)).filter((p): p is Profile => !!p); }
+  get requests() { return this.friendships.filter(f => !f.ok && f.incoming); }
+  relation(uid: string) { return this.friendships.find(f => f.other === uid) ?? null; }
+  who(uid: string): Profile { return (uid === this.uid ? this.profile : null) ?? this.people.get(uid) ?? { uid, name: 'Gelöschtes Konto', handle: '', color: '#a9b0dc', bio: '' }; }
+  async person(uid: string): Promise<Profile | null> {
+    const hit = this.people.get(uid); if (hit) return hit;
+    const s = await getDoc(doc(db, 'users', uid)); if (!s.exists()) return null;
+    const p = { uid, ...s.data() } as Profile; this.people.set(uid, p); return p;
+  }
+
+  async signUp(email: string, password: string, name: string, handle: string) {
+    this.creating = true;
+    try {
+      const { user } = await createUserWithEmailAndPassword(auth, email, password);
+      try { await this.createProfile(user.uid, name, handle); }
+      catch (e) { await deleteUser(user).catch(() => {}); throw (e as { code?: string }).code === 'permission-denied' ? new Error('Dieser Benutzername ist schon vergeben.') : e; }
+      this.creating = false; await this.enter(user);
+    } finally { this.creating = false; }
+  }
+  async createProfile(uid: string, name: string, handle: string) {
+    if ((await getDoc(doc(db, 'handles', handle))).exists()) throw new Error('Dieser Benutzername ist schon vergeben.');
+    const b = writeBatch(db);
+    b.set(doc(db, 'handles', handle), { uid });
+    b.set(doc(db, 'users', uid), { name, handle, color: COLORS[Math.floor(Math.random() * COLORS.length)], bio: '', createdAt: serverTimestamp() });
+    // Eigene Trainings vom Gerät mitnehmen, sonst die Startauswahl
+    local().forEach(w => b.set(doc(db, 'users', uid, 'workouts', w.id), { name: w.name, b: JSON.stringify(w.b) }));
+    await b.commit();
+  }
+  signIn = (email: string, password: string) => signInWithEmailAndPassword(auth, email, password);
+  async signOut() { await this.stopLive(); await signOut(auth); }
+  async updateProfile(p: Partial<Pick<Profile, 'name' | 'color' | 'bio'>>) { await updateDoc(doc(db, 'users', this.uid!), p); this.profile = { ...this.profile!, ...p }; this.people.set(this.uid!, this.profile); this.emit(); }
+  async saveSettings(s: Partial<Settings>) { session.setSettings(s); if (this.uid) await setDoc(doc(db, 'users', this.uid, 'private', 'settings'), session.settings); if (s.live === false) await this.stopLive(); }
+
+  async search(text: string) {
+    const q = text.trim().toLowerCase().replace(/^@/, ''); if (q.length < 2) return [];
+    const s = await getDocs(query(collection(db, 'users'), orderBy('handle'), startAt(q), endAt(q + '\uf8ff'), limit(10)));
+    const r = s.docs.map(d => ({ uid: d.id, ...d.data() }) as Profile).filter(p => p.uid !== this.uid);
+    r.forEach(p => this.people.set(p.uid, p)); return r;
+  }
+  async befriend(uid: string) {
+    const members = [this.uid!, uid].sort();
+    await setDoc(doc(db, 'friendships', members.join('_')), { members, from: this.uid, status: 'pending', at: serverTimestamp() });
+  }
+  accept = (f: Friendship) => updateDoc(doc(db, 'friendships', f.id), { status: 'ok' });
+  unfriend = (f: Friendship) => deleteDoc(doc(db, 'friendships', f.id));
+
+  // Trainings (Watt-Pläne)
+  async saveWorkout(w: Workout) {
+    if (this.uid) await setDoc(doc(db, 'users', this.uid, 'workouts', w.id), { name: w.name, b: JSON.stringify(w.b) });
+    else { this.workouts = [...this.workouts.filter(x => x.id !== w.id), w].sort((a, b) => a.name.localeCompare(b.name, 'de')); try { localStorage.setItem('workouts', JSON.stringify(this.workouts)); } catch { /* egal */ } this.emit(); }
+  }
+  async deleteWorkout(id: string) {
+    if (this.uid) await deleteDoc(doc(db, 'users', this.uid, 'workouts', id));
+    else { this.workouts = this.workouts.filter(x => x.id !== id); try { localStorage.setItem('workouts', JSON.stringify(this.workouts)); } catch { /* egal */ } this.emit(); }
+  }
+
+  // Aktivitäten
+  async saveActivity(r: Result, name: string, vis: 'friends' | 'private') {
+    const u = this.uid!, ref = doc(collection(db, 'users', u, 'activities')), hidden = !!r.route && r.route.vis === 'private', s = session.settings;
+    const route = r.route && { key: r.route.key, name: r.route.name, poly: r.route.poly };
+    const { series, hr, avgHr, maxHr, demo: _d, route: _r, ...rest } = r;
+    const b = writeBatch(db);
+    b.set(ref, { ...rest, name: hidden && name === r.route!.name ? (r.sport === 'bike' ? 'Private Strecke' : 'Privater Lauf') : name, vis, hrShared: s.shareHr, kudos: [], route: hidden ? null : route, doneKey: r.done && route && !hidden ? `${r.sport}:${route.key}` : null });
+    b.set(doc(ref, 'data', 'series'), series);
+    if (hr) b.set(doc(ref, 'data', 'hr'), { avg: avgHr, max: maxHr, hr });
+    if (hidden) b.set(doc(ref, 'data', 'own'), { route, name });
+    await b.commit(); return ref.id;
+  }
+  async activities(uid: string, n = 30, since?: number) {
+    const c = collection(db, 'users', uid, 'activities'), mine = uid === this.uid;
+    const s = await getDocs(query(c, ...(mine ? [] : [where('vis', '==', 'friends')]), ...(since ? [where('start', '>=', since)] : []), orderBy('start', 'desc'), limit(n)));
+    return s.docs.map(d => activity(uid, d.id, d.data()));
+  }
+  async feed() {
+    const ids = [this.uid!, ...this.friends.map(f => f.uid)];
+    const all = await Promise.all(ids.map(id => this.activities(id, 12).catch(() => [] as Activity[])));
+    return all.flat().sort((a, b) => b.start - a.start).slice(0, 40);
+  }
+  async activity(uid: string, id: string) {
+    const ref = doc(db, 'users', uid, 'activities', id), s = await getDoc(ref); if (!s.exists()) return null;
+    const a = activity(uid, id, s.data()), mine = uid === this.uid;
+    const [ser, hr, own] = await Promise.all([getDoc(doc(ref, 'data', 'series')), mine || a.hrShared ? getDoc(doc(ref, 'data', 'hr')).catch(() => null) : null, mine ? getDoc(doc(ref, 'data', 'own')) : null]);
+    if (own?.exists()) { a.route = own.data().route; a.name = own.data().name; }
+    return { a, series: (ser.data() ?? null) as Series | null, hr: (hr?.data() ?? null) as HrData | null };
+  }
+  async kudos(a: Activity, on: boolean) { await updateDoc(doc(db, 'users', a.uid, 'activities', a.id), { kudos: on ? arrayUnion(this.uid) : arrayRemove(this.uid) }); }
+  setVis = (a: Activity, vis: 'friends' | 'private') => updateDoc(doc(db, 'users', a.uid, 'activities', a.id), { vis });
+  async deleteActivity(a: Activity) {
+    const ref = doc(db, 'users', a.uid, 'activities', a.id), c = await getDocs(collection(ref, 'comments')), b = writeBatch(db);
+    c.docs.forEach(d => b.delete(d.ref)); ['series', 'hr', 'own'].forEach(k => b.delete(doc(ref, 'data', k))); b.delete(ref); await b.commit();
+  }
+  comments(a: { uid: string; id: string }, fn: (c: { id: string; uid: string; text: string; at: number }[]) => void) {
+    return onSnapshot(query(collection(db, 'users', a.uid, 'activities', a.id, 'comments'), orderBy('at'), limit(100)), async s => {
+      const l = s.docs.map(d => ({ id: d.id, uid: d.data().uid as string, text: d.data().text as string, at: (d.data().at as Timestamp | null)?.toMillis() ?? Date.now() }));
+      await Promise.all(l.map(c => this.person(c.uid).catch(() => null))); fn(l);
+    }, () => {});
+  }
+  comment = (a: Activity, text: string) => addDoc(collection(db, 'users', a.uid, 'activities', a.id, 'comments'), { uid: this.uid, text, at: serverTimestamp() });
+  uncomment = (a: Activity, id: string) => deleteDoc(doc(db, 'users', a.uid, 'activities', a.id, 'comments', id));
+
+  /** Bestzeiten auf einer Strecke: du und deine Freunde, je Person die schnellste */
+  async times(key: string, sport: Sport) {
+    const k = `${sport}:${key}`, ids = [this.uid!, ...this.friends.map(f => f.uid)];
+    const r = await Promise.all(ids.map(id => getDocs(query(collection(db, 'users', id, 'activities'), where('doneKey', '==', k), ...(id === this.uid ? [] : [where('vis', '==', 'friends')]), orderBy('dur'), limit(1))).then(s => s.docs.map(d => activity(id, d.id, d.data())), () => [])));
+    return r.flat().sort((a, b) => a.dur - b.dur);
+  }
+
+  // Strecken
+  async myRoutes(uid = this.uid!) {
+    const c = collection(db, 'users', uid, 'routes');
+    const s = await Promise.all(uid === this.uid ? [getDocs(c)] : [getDocs(query(c, where('vis', '==', 'friends')))]);
+    return s.flatMap(x => x.docs.map(d => routeDoc(d.data(), d.id))).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  }
+  async friendRoutes() { return (await Promise.all(this.friends.map(f => this.myRoutes(f.uid).catch(() => [])))).flat(); }
+  async publicRoutes() { const s = await getDocs(query(collectionGroup(db, 'routes'), where('vis', '==', 'public'), limit(60))); return s.docs.map(d => routeDoc(d.data(), d.id)).filter(r => r.uid !== this.uid); }
+  async route(key: string): Promise<RouteDoc | null> {
+    if (key.startsWith('c.')) return classics.find(c => c.key === key) ?? null;
+    const [uid, id] = key.split('.'); if (!uid || !id || !this.uid) return null;
+    const s = await getDoc(doc(db, 'users', uid, 'routes', id)); return s.exists() ? routeDoc(s.data(), id) : null;
+  }
+  async addRoute(name: string, sport: Sport, vis: RouteInfo['vis'], t: Track) {
+    const ref = doc(collection(db, 'users', this.uid!, 'routes'));
+    await setDoc(ref, { uid: this.uid, name, sport, vis, place: '', len: Math.round(length(t)), up: Math.round(ascent(t.ele)), top: Math.round(Math.max(...t.ele)), poly: sketch(t), pts: encode(t) });
+    return `${this.uid}.${ref.id}`;
+  }
+  updateRoute = (r: RouteDoc, p: Partial<Pick<RouteDoc, 'name' | 'vis' | 'sport'>>) => updateDoc(doc(db, 'users', r.uid!, 'routes', r.id), p);
+  deleteRoute = (r: RouteDoc) => deleteDoc(doc(db, 'users', r.uid!, 'routes', r.id));
+
+  // Live
+  private watchLive() {
+    const want = new Set(this.friends.map(f => f.uid));
+    for (const [id, stop] of this.liveStops) if (!want.has(id)) { stop(); this.liveStops.delete(id); this.live.delete(id); }
+    for (const id of want) if (!this.liveStops.has(id)) this.liveStops.set(id, onSnapshot(doc(db, 'live', id), s => {
+      if (s.exists()) this.live.set(id, { ...s.data({ serverTimestamps: 'estimate' }), uid: id, at: (s.data({ serverTimestamps: 'estimate' }).at as Timestamp).toMillis() } as Live); else this.live.delete(id);
+      this.emit();
+    }, () => { this.liveStops.delete(id); this.live.delete(id); setTimeout(() => { if (this.user) this.watchLive(); }, 5000); })); // abgelehnte Abfrage später neu versuchen
+  }
+  get liveNow() { return [...this.live.values()].filter(l => Date.now() - l.at < 45000); }
+  private pushLive() {
+    const s = session, on = s.status === 'running' && !s.demo && s.settings.live && !!this.uid && !!this.profile;
+    if (!on) { if (this.liveOn && s.status !== 'running') this.stopLive(); return; }
+    if (Date.now() - this.lastLive < 10000 || s.autoPaused) return;
+    this.lastLive = Date.now(); this.liveOn = true;
+    // Private Strecken verraten nie ihren Ort
+    const open = s.route && s.route.vis !== 'private' ? s.route : null, p = open ? { lat: at5(open.track, s.dist, 'lat'), lon: at5(open.track, s.dist, 'lon') } : { lat: null, lon: null };
+    setDoc(doc(db, 'live', this.uid!), { sport: s.sport, at: serverTimestamp(), start: s.start, dist: Math.round(s.dist), elapsed: Math.round(s.elapsed), v: Math.round(s.v * 100) / 100, w: Math.round(s.power ?? 0), grade: Math.round(s.grade * 10) / 10, routeKey: open?.key ?? null, routeName: open?.name ?? null, ...p }).catch(() => {});
+  }
+  private async stopLive() { if (!this.liveOn || !this.uid) return; this.liveOn = false; this.lastLive = 0; await deleteDoc(doc(db, 'live', this.uid)).catch(() => {}); }
+
+  // Zweiter Bildschirm: Das Gerät mit Bluetooth schickt nur, solange anderswo jemand mit demselben Konto zuschaut
+  private viewers: (() => void) | null = null; private wanted = 0; private mirrored = 0; private sending = false;
+  private pushMirror() {
+    const s = session, uid = this.uid;
+    if (!uid || !this.profile || s.status === 'idle') {
+      if (this.viewers) { this.viewers(); this.viewers = null; this.wanted = 0; if (this.mirrored && uid) deleteDoc(doc(db, 'users', uid, 'private', 'screen')).catch(() => {}); this.mirrored = 0; }
+      return;
+    }
+    this.viewers ??= onSnapshot(doc(db, 'users', uid, 'private', 'viewer'), d => {
+      const at = (d.data({ serverTimestamps: 'estimate' })?.at as Timestamp | undefined)?.toMillis() ?? 0; this.wanted = Date.now() - at < 120000 ? Date.now() + 90000 : 0; this.pushMirror();
+    }, () => { this.viewers = null; });
+    // Ohne Netz nichts aufstauen: erst wieder schicken, wenn das Letzte angekommen ist
+    if (Date.now() > this.wanted || this.sending || Date.now() - this.mirrored < 2000) return;
+    this.mirrored = Date.now(); this.sending = true;
+    const m: Mirror = { sport: s.sport, status: s.status === 'paused' ? 'paused' : 'running', rolling: !s.autoPaused, linked: s.device.state === 'on', demo: s.demo, dist: Math.round(s.dist * 10) / 10, elapsed: Math.round(s.elapsed), up: Math.round(s.up), kcal: Math.round(s.kcal), v: Math.round(s.v * 100) / 100, grade: Math.round(s.grade * 10) / 10, w: s.power, cad: s.cadence === null ? null : Math.round(s.cadence), hr: s.hr, target: s.target, steps: s.sport === 'run' ? s.stepCount : 0, routeKey: s.route?.key ?? null, routeName: s.route?.name ?? null };
+    setDoc(doc(db, 'users', uid, 'private', 'screen'), { ...m, at: serverTimestamp() }).catch(() => {}).finally(() => { this.sending = false; });
+  }
+  /** Am großen Bildschirm zuschauen. null: gerade läuft nichts */
+  watchMirror(fn: (m: Mirror | null) => void) {
+    const uid = this.uid!, me = doc(db, 'users', uid, 'private', 'viewer'), here = () => { setDoc(me, { at: serverTimestamp() }).catch(() => {}); }; here();
+    const beat = setInterval(here, 40000), bye = () => { deleteDoc(me).catch(() => {}); }; addEventListener('pagehide', bye);
+    const stop = onSnapshot(doc(db, 'users', uid, 'private', 'screen'), d => {
+      const x = d.data({ serverTimestamps: 'estimate' }), old = !x || Date.now() - (x.at as Timestamp).toMillis() > 90000; fn(old ? null : x as Mirror);
+    }, () => fn(null));
+    return () => { clearInterval(beat); removeEventListener('pagehide', bye); stop(); bye(); };
+  }
+
+  /** Konto samt allen Daten löschen */
+  async deleteAccount(password: string) {
+    const u = this.user!, uid = u.uid, handle = this.profile?.handle;
+    await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email!, password));
+    const friendships = this.friendships; this.stops.forEach(f => f()); this.stops = []; this.liveStops.forEach(f => f()); this.liveStops.clear();
+    const acts = await getDocs(collection(db, 'users', uid, 'activities'));
+    for (const d of acts.docs) await this.deleteActivity(activity(uid, d.id, d.data()));
+    for (const c of ['routes', 'workouts', 'private']) for (const d of (await getDocs(collection(db, 'users', uid, c))).docs) await deleteDoc(d.ref);
+    // Hat der andere die Freundschaft schon gelöscht, lehnen die Regeln ab: dann ist nichts mehr zu tun
+    for (const f of friendships) await deleteDoc(doc(db, 'friendships', f.id)).catch(e => { if (e.code !== 'permission-denied') throw e; });
+    await deleteDoc(doc(db, 'live', uid));
+    if (handle) { const b = writeBatch(db); b.delete(doc(db, 'handles', handle)); b.delete(doc(db, 'users', uid)); await b.commit(); }
+    localStorage.clear(); await deleteUser(u);
+  }
+}
+const at5 = (t: Track, d: number, k: 'lat' | 'lon') => { let i = 0; while (i < t.d.length - 1 && t.d[i] < d) i++; return Math.round(t[k][i] * 1e5) / 1e5; };
+const safeBlocks = (s: string) => { try { const b = JSON.parse(s); return Array.isArray(b) ? b.filter(blockOk) : []; } catch { return []; } };
+function local(): Workout[] {
+  try { const l = JSON.parse(localStorage.getItem('workouts') ?? ''); if (Array.isArray(l) && l.length) return l.filter(w => w?.id && typeof w.name === 'string' && Array.isArray(w.b) && w.b.every(blockOk)); } catch { /* Startauswahl */ }
+  return STARTER.map((w, i) => ({ id: 'start' + i, ...w }));
+}
+const cache = new Map<string, Track>();
+export function toInfo(r: RouteDoc): RouteInfo { let t = cache.get(r.pts); if (!t) { t = decode(r.pts); cache.set(r.pts, t); } return { key: r.key, name: r.name, vis: r.vis, poly: r.poly, track: t }; }
+export const account = new Account();

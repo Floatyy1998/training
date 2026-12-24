@@ -1,0 +1,171 @@
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { belt, hasBluetooth, strap, trainer } from '../lib/ble';
+import { account, classics, failText, GROUPS, toInfo, type RouteDoc } from '../lib/data';
+import { at, interp } from '../lib/geo';
+import { easing } from '../lib/pace';
+import { km, num, pace, time } from '../lib/format';
+import { gradeColor, zoneColor } from '../lib/metrics';
+import { DEMO_SPEED, session, type Sport } from '../lib/session';
+import { load, save, useStore } from '../lib/store';
+import { totalTime, unfold } from '../lib/workouts';
+import { Profile, type Runner } from '../components/Profile';
+import { Plan } from '../components/Plan';
+import { Confirm, Fig, Icon, Note, Seg, useLoad } from '../components/ui';
+import type { Pin } from '../components/MapView';
+const MapView = lazy(() => import('../components/MapView'));
+
+export function Ride() {
+  const s = useStore(session);
+  if (s.result && s.status === 'idle') return <Summary />;
+  return s.status === 'idle' ? <Setup /> : <Cockpit />;
+}
+
+function DeviceRow({ d, name, hint, other }: { d: typeof trainer | typeof belt | typeof strap; name: string; hint: string; other?: boolean }) {
+  useStore(d as typeof trainer); const [copied, setCopied] = useState(false);
+  return <li className="device" data-state={d.state}><div className="devrow"><i /><div><b>{name}</b><small>{d.state === 'off' ? hint : d.text}</small></div>
+    {d.state === 'off' ? <button className="btn main" disabled={!hasBluetooth()} onClick={() => d.connect()}>Verbinden</button> : <button className="btn" disabled={d.state === 'busy'} onClick={() => d.disconnect()}>Trennen</button>}</div>
+    {d.state === 'off' && other && hasBluetooth() && <button className="link" onClick={() => d.connect(true)}>Nicht in der Liste? Alle Geräte zeigen</button>}
+    <Note bad>{d.error}</Note>
+    {d.error && d.log.length > 2 && <details><summary>Protokoll für die Fehlersuche</summary><pre>{d.log.join('\n')}</pre><button className="btn small" onClick={() => navigator.clipboard.writeText(d.log.join('\n')).then(() => setCopied(true), () => {})}>{copied ? 'Kopiert' : 'Protokoll kopieren'}</button></details>}</li>;
+}
+
+/** Hinweis, wenn das Band nicht gehorcht, und ein Knopf zum Anhalten, solange es ohne Training läuft */
+function BeltStop() {
+  useStore(belt);
+  return <>{belt.warn && <Note bad>{belt.warn}</Note>}{belt.state === 'on' && belt.canDrive && belt.rolling && <button className="btn big danger" onClick={() => belt.halt()}>Laufband anhalten</button>}</>;
+}
+const EASE = [['0', 'Aus'], ['2', 'Leicht'], ['4', 'Mittel'], ['6', 'Stark']] as [string, string][];
+function BeltSetup() {
+  const s = useStore(session), p = s.settings.pace, set = (v: number) => s.setSettings({ pace: Math.round(Math.min(belt.maxV, Math.max(belt.minV, v)) * 10) / 10 }); useStore(belt);
+  return <div className="beltset">
+    {belt.canSpeed && <><div className="field">Tempo nach dem Start<Stepper v={`${num(p, 1)} km/h`} name="km/h" steps={[-.5, -.1, .1, .5]} go={x => set(p + x)} /></div>
+      <div className="field">Bergauf langsamer<Seg label="Bergauf langsamer" value={String(s.settings.ease)} set={v => s.setSettings({ ease: +v })} items={EASE} /><small>{s.settings.ease ? `Bei 5 % Steigung werden aus ${num(p, 1)} dann ${num(Math.max(belt.minV, p * easing(5, s.settings.ease)), 1)} km/h. Danach geht es zurück auf dein Tempo.` : 'Das Tempo bleibt am Berg gleich.'}</small></div></>}
+    <p className="dim">{belt.canDrive ? (belt.ownTimer ? 'Beim Loslaufen startet Rampe das Band, es zählt selbst herunter.' : 'Beim Loslaufen zählt Rampe von drei herunter und startet das Band.') + ' Pause und Beenden halten es an. Trag den Sicherheitsclip.' : 'Starten und anhalten musst du dieses Laufband am Gerät.'}</p>
+    <BeltStop /></div>;
+}
+
+function Setup() {
+  const s = useStore(session), a = useStore(account), [params, setParams] = useSearchParams(), bike = s.sport === 'bike', dev = bike ? trainer : belt;
+  useStore(dev as typeof trainer);
+  const wanted = params.get('strecke'), plan = params.get('training'), [err, setErr] = useState('');
+  const own = useLoad(async () => a.uid ? [...await account.myRoutes(), ...await account.friendRoutes()] : [], [a.uid, a.friends.length]);
+  useEffect(() => {
+    if (!wanted) return; let on = true;
+    account.route(wanted).then(r => { if (!on) return; if (r) { if (r.sport !== session.sport) session.setSport(r.sport); session.setRoute(toInfo(r)); } else setErr(a.uid ? 'Diese Strecke gibt es nicht mehr.' : 'Melde dich an, um diese Strecke zu öffnen.'); setParams({}, { replace: true }); }, e => on && setErr(failText(e)));
+    return () => { on = false; };
+  }, [wanted]);
+  useEffect(() => { if (!plan) return; const w = a.workouts.find(x => x.id === plan); if (w) { session.setSport('bike'); session.setWorkout(w); setParams({}, { replace: true }); } }, [plan, a.workouts]);
+  const all: RouteDoc[] = [...(own.v ?? []), ...classics.filter(c => c.sport === s.sport)], key = s.route?.key;
+  const pick = (k: string) => { const r = all.find(x => x.key === k); s.setRoute(r ? toInfo(r) : null); };
+  const times = useLoad(() => a.uid && key ? account.times(key, s.sport) : Promise.resolve([]), [a.uid, key, s.sport, a.friends.length]);
+  const [ghostId, setGhostId] = useState(''); useEffect(() => setGhostId(''), [key, s.sport]);
+  const ghost = async (id: string) => {
+    setGhostId(id); const t = times.v?.find(x => x.id === id); if (!t) return s.setGhost(null);
+    const d = await account.activity(t.uid, t.id).catch(() => null), p = a.who(t.uid);
+    if (d?.series) s.setGhost({ name: t.uid === a.uid ? 'Deine Bestzeit' : p.name, color: p.color, t: d.series.t, d: d.series.d, dur: t.dur });
+  };
+  return <main className="page setup"><h1>Losfahren</h1>
+    <Seg<Sport> label="Sportart" value={s.sport} set={v => { s.setSport(v); s.setRoute(null); }} items={[['bike', <><Icon n="bike" />Rad</>], ['run', <><Icon n="run" />Laufen</>]]} />
+    <div className="setupgrid">
+      <section><h2>Geräte</h2>
+        {!hasBluetooth() && <Note>Dieser Browser kann kein Bluetooth. Öffne die Seite am Computer oder auf Android in Chrome oder Edge, am iPhone in der App Bluefy. Die Vorführung funktioniert überall.</Note>}
+        <Link to="/bildschirm" className="bridge"><b>PC ohne Bluetooth?</b> Das Handy verbindet die Geräte, der PC zeigt die Karte.</Link>
+        <ul className="devices">{bike ? <DeviceRow key="t" d={trainer} name="Radtrainer" hint="KICKR und andere mit FTMS" other /> : <DeviceRow key="b" d={belt} name="Laufband" hint="Merach und andere mit FTMS" other />}<DeviceRow key="h" d={strap} name="Pulsgurt" hint="Gurt, Armband oder Apple Watch" other /></ul>
+        <details><summary>Apple Watch als Pulsgurt nutzen</summary><ol><li>Lade auf iPhone und Watch eine App, die den Puls weitersendet, zum Beispiel HeartCast.</li><li>Starte sie auf beiden und beginne dort das Senden.</li><li>Tippe am Computer oder an einem anderen Handy bei „Pulsgurt“ auf „Verbinden“ und wähle dein iPhone aus.</li></ol><p className="dim">Auf demselben iPhone geht das nicht, denn es kann sich nicht mit sich selbst verbinden. Dort brauchst du einen Pulsgurt oder ein Armband mit Bluetooth.</p></details>
+        {!bike && belt.state === 'on' && <label className="check"><input type="checkbox" checked={belt.auto} disabled={!belt.canIncline || belt.demo} onChange={e => belt.setAuto(e.target.checked)} /><span><b>Neigung automatisch nachführen</b><small>{belt.canIncline ? `Das Band hebt und senkt sich von ${num(belt.minInc)} bis ${num(belt.maxInc)} %. ` : 'Die Neigung lässt sich bei deinem Laufband nicht steuern. Rampe zeigt dir an, welche Steigung du einstellen sollst.'}</small></span></label>}
+        {!bike && belt.state === 'on' && !belt.demo && <BeltSetup />}
+        <p className="dim">Schließ vorher Zwift, die Wahoo-App und andere Tabs. Ein Gerät kann nur mit einer App verbunden sein.</p>
+      </section>
+      <section><h2>Strecke</h2>
+        <label className="field">Strecke wählen<select value={key ?? ''} onChange={e => pick(e.target.value)}><option value="">Ohne Strecke</option>
+          {key && !all.some(r => r.key === key) && <option value={key}>{s.route!.name}</option>}
+          {!!own.v?.length && <optgroup label="Von dir und deinen Freunden">{own.v.map(r => <option key={r.key} value={r.key}>{r.name}, {km(r.len)} km</option>)}</optgroup>}
+          {GROUPS.map(g => ({ g, l: classics.filter(c => c.sport === s.sport && c.group === g) })).filter(x => x.l.length).map(x => <optgroup key={x.g} label={x.g}>{x.l.map(r => <option key={r.key} value={r.key}>{r.name}, {km(r.len)} km</option>)}</optgroup>)}</select></label>
+        <Note bad>{err}</Note>
+        {s.route && <Profile track={s.route.track} className="mid" />}
+        <Link to="/strecken">GPX hochladen oder Strecken ansehen</Link>
+        {s.route && !!times.v?.length && <label className="field">Gegen wen?<select value={ghostId} onChange={e => ghost(e.target.value)}><option value="">Ohne Gegner</option>{times.v.map(t => <option key={t.id} value={t.id}>{t.uid === a.uid ? 'Deine Bestzeit' : a.who(t.uid).name}, {time(t.dur)}</option>)}</select></label>}
+        {s.route && bike && <label className="field">Steigung am Trainer: {s.settings.feel} %<input type="range" min="0" max="100" step="10" value={s.settings.feel} onChange={e => s.setSettings({ feel: +e.target.value })} /><small>Weniger heißt leichter treten. Dein Tempo auf der Strecke bleibt echt.</small></label>}
+      </section>
+      {bike && <section><h2>Training</h2>
+        <label className="field">Watt-Plan<select value={s.workout?.id ?? ''} onChange={e => s.setWorkout(a.workouts.find(w => w.id === e.target.value) ?? null)}><option value="">Ohne Plan</option>{a.workouts.filter(w => w.b.length).map(w => <option key={w.id} value={w.id}>{w.name}, {time(totalTime(unfold(w.b)))}</option>)}</select></label>
+        {s.workout && <><Plan steps={unfold(s.workout.b)} ftp={s.settings.ftp} /><p className="dim">Der Trainer hält die Watt des Plans. {s.route && 'Die Steigung bestimmt dann nur dein Tempo, nicht den Widerstand.'}</p></>}
+        <Link to="/trainings">Trainings bearbeiten</Link></section>}
+    </div>
+    <div className="startbar"><button className="btn main huge" disabled={dev.state !== 'on' || !!wanted} onClick={() => s.begin()}>{bike ? 'Losfahren' : 'Loslaufen'}</button>
+      <button className="btn huge" onClick={() => s.begin(true)} disabled={dev.state === 'on' || !!wanted}>Vorführung starten</button>
+      <p className="dim">{wanted ? 'Die Strecke lädt noch.' : dev.state === 'on' ? 'Alles bereit.' : `Zum Start fehlt noch ${bike ? 'der Radtrainer' : 'das Laufband'}. Die Vorführung zeigt alles ohne Gerät, ${DEMO_SPEED}-mal so schnell.`}</p></div>
+  </main>;
+}
+
+/** Breiter Bildschirm: Werte liegen als Tafel über der Karte */
+function useWide() { const q = '(min-width: 901px)', [on, set] = useState(() => matchMedia(q).matches); useEffect(() => { const m = matchMedia(q), f = () => set(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []); return on; }
+function Cockpit() {
+  const s = useStore(session), a = useStore(account), nav = useNavigate(); useStore(trainer); useStore(belt);
+  const [win, setWin] = useState<'all' | 'near'>(() => load('win', 'near')), [msg, setMsg] = useState('');
+  const bike = s.sport === 'bike', dev = bike ? trainer : belt, w = s.power, c = s.cadence, target = s.target, t = s.route?.track, now = Date.now();
+  const color = target !== null ? zoneColor(target, s.settings.ftp) : gradeColor(s.grade), gap = s.ghostGap, climb = t ? s.climb : null;
+  const mates = a.liveNow.filter(l => s.route && l.routeKey === s.route.key && l.sport === s.sport).map(l => ({ d: Math.min(s.total, l.dist + l.v * Math.min(30, (now - l.at) / 1000)), p: a.who(l.uid) }));
+  const runners: Runner[] = [...(s.ghost ? [{ d: s.ghostDist, color: s.ghost.color, name: s.ghost.name }] : []), ...mates.map(m => ({ d: m.d, color: m.p.color, name: m.p.name }))];
+  const pins: Pin[] = t ? [...(s.ghost ? [{ id: 'ghost', ...at(t, s.ghostDist), color: s.ghost.color, name: s.ghost.name, ghost: true }] : []), ...mates.map(m => ({ id: m.p.uid, ...at(t, m.d), color: m.p.color, name: m.p.name })), { id: 'me', ...at(t, s.dist), color: '#ffd12e', name: 'Du', me: true, icon: s.sport }] : [];
+  const near = win === 'near' && t && s.total > 3000, from = near ? Math.max(0, Math.min(s.total - 3000, s.dist - 700)) : 0, to = near ? from + 3000 : undefined;
+  const wide = useWide();
+  const st = s.steps[s.step], nx = s.steps[s.step + 1];
+  const wantInc = !bike && t ? Math.round(Math.max(0, Math.min(15, s.grade)) * 2) / 2 : null, setInc = belt.incline;
+  useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.target as HTMLElement).closest('input,select,textarea,button')) return; if (e.key === ' ') { e.preventDefault(); s.status === 'paused' ? s.resume() : s.pause(); } if (bike && s.mode === 'erg' && !s.steps.length && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); s.setErg(s.erg + (e.key === 'ArrowUp' ? 5 : -5)); } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, [bike]);
+  const manual = <>
+      {bike && !st && <div className="manual">{(!t || s.mode === 'erg') && <Seg label="Widerstand" value={s.mode} set={v => s.setMode(v)} items={[['grade', t ? 'Strecke' : 'Steigung'], ['erg', 'Feste Watt']]} />}{t && s.mode === 'grade' && <button className="btn small" onClick={() => s.setMode('erg')}>Feste Watt halten</button>}
+        {s.mode === 'erg' ? <Stepper v={`${s.erg} W`} name="Watt" steps={[-10, -5, 5, 10]} go={x => s.setErg(s.erg + x)} /> : !t && <Stepper v={`${num(s.manual, 1)} %`} name="Prozent" steps={[-1, -.5, .5, 1]} go={x => s.setManual(s.manual + x)} />}</div>}
+      {!bike && belt.canSpeed && !s.demo && <div className="manual"><Stepper v={`${num(belt.base ?? s.settings.pace, 1)} km/h`} name="km/h" steps={[-.5, -.1, .1, .5]} go={x => belt.setBase((belt.base ?? s.settings.pace) + x)} /><button className="btn small" aria-pressed={s.settings.ease > 0} onClick={() => s.setSettings({ ease: s.settings.ease ? 0 : 4 })}>Bergauf langsamer: {s.settings.ease ? 'an' : 'aus'}</button>
+        {belt.goal !== null && belt.base !== null && belt.goal < belt.base - .05 && <span className="dim">Am Berg gerade {num(belt.goal, 1)} km/h</span>}</div>}
+      {!bike && belt.canIncline && !s.demo && !(t && belt.auto) && <div className="manual"><Stepper v={`${num(belt.tilt ?? belt.incline ?? 0, 1)} %`} name="Prozent Neigung" steps={[-1, -.5, .5, 1]} go={x => belt.setTilt((belt.tilt ?? belt.incline ?? 0) + x)} /><span className="dim">Neigung</span></div>}
+      {!bike && <div className="manual"><button className="btn small" onClick={() => setMsg(s.measureStride())}>{s.strideFrom === null ? 'Schrittlänge mit 100 Schritten messen' : '100 Schritte geschafft'}</button><span className="dim" role="status">{msg || `Schrittlänge ${s.settings.stride} cm`}</span></div>}
+  </>;
+  return <main className={'cockpit' + (t ? '' : ' nomap')}>
+    {s.count > 0 && <div className="count" role="alert"><p>Das Laufband startet gleich</p><strong key={s.count}>{s.count}</strong>{belt.canSpeed && <p>Es geht langsam auf {num(belt.base ?? s.settings.pace, 1)} km/h.</p>}<button className="btn big" autoFocus onClick={() => s.pause()}>Abbrechen</button></div>}
+    <section className="field-main" style={{ background: color }}>
+      <div className="wedge" style={{ height: Math.min(60, Math.max(0, s.grade) * 4) + '%' }} aria-hidden="true" />
+      <div className="lead"><h2>{bike ? 'Watt' : 'Tempo'}</h2><strong>{bike ? w ?? '–' : belt.speed !== null ? num(s.v * 3.6, 1) : '–'}</strong>{bike ? target !== null && <p>Ziel {target} Watt</p> : <p>{pace(s.v)} pro Kilometer</p>}</div>
+      <div className="trio"><div><h2>Steigung</h2><b>{num(s.grade, 1)} %</b></div>{bike ? <><div><h2>Trittfrequenz</h2><b>{c === null ? '–' : Math.round(c)}</b></div><div><h2>km/h</h2><b>{num(s.v * 3.6, 1)}</b></div></> : <div><h2>Schritte ca.</h2><b>{num(s.stepCount)}</b></div>}{s.hr !== null && <div><h2>Puls</h2><b>{s.hr}</b></div>}</div>
+      {wantInc !== null && !belt.auto && setInc !== null && Math.abs(wantInc - setInc) >= .5 && <p className="todo">Stell das Band auf <b>{num(wantInc, 1)} %</b></p>}
+    </section>
+    {t && <Suspense fallback={<div className="map" />}><MapView track={t} pins={pins} inset={wide ? 380 : 0} follow={{ d: s.dist, v: s.status === 'running' && !s.autoPaused && dev.state === 'on' ? s.v * (s.demo ? DEMO_SPEED : 1) : 0 }} /></Suspense>}
+    <section className="under">
+      {(dev.state !== 'on' || s.autoPaused || s.status === 'paused' || trainer.error || trainer.taken || belt.error || belt.warn || s.demo) && <div className="notes">
+        {s.demo && <span>Vorführung, {DEMO_SPEED}-mal so schnell. Wird nicht gespeichert.</span>}
+        {dev.state !== 'on' && <span className="bad">{dev.text}. Die Zeit steht, bis die Verbindung wieder da ist.</span>}
+        {s.status === 'paused' ? <span>Pause</span> : s.autoPaused && dev.state === 'on' && <span>{bike ? 'Tritt los, dann läuft die Zeit.' : belt.starting ? belt.ownTimer ? 'Das Band zählt herunter und läuft gleich los.' : 'Das Band läuft gleich los.' : 'Sobald das Band läuft, läuft die Zeit.'}</span>}
+        {!bike && s.status === 'running' && s.autoPaused && !s.count && !belt.starting && belt.needsStart && <button className="btn small main" onClick={() => s.launch()}>Band starten</button>}
+        {!bike && belt.warn && <span className="bad">{belt.warn}</span>}
+        {bike && trainer.taken && <span className="bad">Eine andere App steuert den Trainer. Schließ sie, dann übernimmt Rampe wieder.</span>}
+        {bike && trainer.error && <span className="bad">{trainer.error}</span>}{!bike && belt.error && <span className="bad">{belt.error}</span>}</div>}
+      {st && <div className="step"><b>{st.name}, {st.w} Watt</b><strong>{time(Math.ceil(s.rest))}</strong><span>{nx ? `Danach ${nx.name}, ${nx.w} Watt für ${time(nx.s)}.` : 'Danach ist der Plan zu Ende.'} Noch {time(s.workoutLeft)} insgesamt.</span><button className="btn small" onClick={() => s.skip()}>Überspringen</button><Plan steps={unfold(s.workout!.b)} ftp={s.settings.ftp} pos={totalTime(s.steps.slice(0, s.step)) + st.s - s.rest} /></div>}
+      {t && <div className="profwrap"><Profile track={t} pos={s.dist} others={runners} from={from} to={to} className="ride" minSpan={near ? 80 : 60} />
+        <div className="profbar">{climb && (s.dist >= climb.from ? <span><b>Anstieg:</b> noch {km(climb.to - s.dist)} km und {num(interp(t.d, t.ele, climb.to) - s.ele)} Höhenmeter, im Schnitt {num(climb.avg, 1)} %</span> : <span><b>Nächster Anstieg</b> in {km(climb.from - s.dist)} km: {km(climb.to - climb.from)} km mit {num(climb.avg, 1)} %</span>)}
+          {gap !== null && s.ghost && <span className="gap"><b>{gap >= 0 ? '−' : '+'}{time(Math.abs(gap))}</b> {gap >= 0 ? 'vor' : 'hinter'} {s.ghost.name}</span>}
+          {s.total > 3000 && <Seg label="Ausschnitt" value={win} set={v => { setWin(v); save('win', v); }} items={[['near', 'Nächste 3 km'], ['all', 'Ganze Strecke']]} />}</div></div>}
+      {!wide && manual}
+      <div className="bottom"><dl className="figs"><Fig k="Zeit" v={time(s.elapsed)} /><Fig k="Strecke" v={km(s.dist, 2)} u={t ? `von ${km(s.total)} km` : 'km'} /><Fig k="Bergauf" v={num(s.up)} u="m" /><Fig k="Energie" v={num(s.kcal)} u="kcal" /></dl>
+        {wide && manual}<div className="row acts">{s.status === 'paused' ? <button className="btn main big" onClick={() => s.resume()}>Weiter</button> : <button className="btn big" onClick={() => s.pause()}>Pause</button>}<Confirm className="btn big" ask="Wirklich beenden?" first={bike ? undefined : () => s.pause()} run={() => { s.finish(); nav('/fahren'); }}>Beenden</Confirm></div></div>
+    </section>
+  </main>;
+}
+const Stepper = ({ v, name, steps, go }: { v: string; name: string; steps: number[]; go: (d: number) => void }) => <div className="stepper">{steps.slice(0, 2).map(x => <button key={x} className="btn" aria-label={`${num(-x, 1)} ${name} weniger`} onClick={() => go(x)}>−{num(-x, x % 1 ? 1 : 0)}</button>)}<output>{v}</output>{steps.slice(2).map(x => <button key={x} className="btn" aria-label={`${num(x, 1)} ${name} mehr`} onClick={() => go(x)}>+{num(x, x % 1 ? 1 : 0)}</button>)}</div>;
+
+function Summary() {
+  const s = useStore(session), a = useStore(account), nav = useNavigate(), r = s.result!, bike = r.sport === 'bike';
+  const [name, setName] = useState(r.name), [vis, setVis] = useState(s.settings.vis), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const track = useMemo(() => s.route && r.route?.key === s.route.key ? s.route.track : null, []);
+  const store = async () => { setBusy(true); setErr(''); try { const id = await account.saveActivity(r, name.trim() || r.name, vis); s.clearResult(); nav(`/sportler/${a.uid}/${id}`); } catch (e) { setErr('Speichern hat nicht geklappt: ' + failText(e) + ' Dein Training bleibt auf diesem Gerät, versuch es gleich noch einmal.'); setBusy(false); } };
+  return <main className="page mid"><h1>{r.done ? 'Geschafft!' : 'Training beendet'}</h1>{r.route && <p>{r.done ? `Du hast ${r.route.name} komplett ${bike ? 'gefahren' : 'gelaufen'}.` : `${r.route.name}, ${km(r.dist)} Kilometer weit.`}</p>}
+    {!bike && !r.demo && <BeltStop />}
+    {track && <Profile track={track} pos={r.dist} className="mid" />}
+    <dl className="figs wide"><Fig k="Zeit" v={time(r.dur)} /><Fig k="Strecke" v={km(r.dist, 2)} u="km" /><Fig k="Bergauf" v={num(r.up)} u="m" />{bike ? <><Fig k="Leistung" v={r.avgW} u="W" /><Fig k="Gewichtet" v={r.np} u="W" /><Fig k="Belastung" v={r.tss} /></> : <Fig k="Pro Kilometer" v={pace(r.avgV)} />}<Fig k="Energie" v={num(r.kcal)} u="kcal" />{r.avgHr > 0 && <Fig k="Puls" v={r.avgHr} u={`max. ${r.maxHr}`} />}</dl>
+    {r.demo ? <><Note>Das war die Vorführung. Sie wird nicht gespeichert, damit Bestzeiten echt bleiben.</Note><div className="row"><button className="btn main big" onClick={() => { s.clearResult(); }}>Zurück zur Auswahl</button>{!a.user && <Link to="/anmelden" state={{ neu: true }} className="btn big">Konto anlegen</Link>}</div></>
+      : !a.user ? <><Note>Melde dich an, um das Training zu speichern. Es bleibt so lange auf diesem Gerät.</Note><div className="row"><Link to="/anmelden" state={{ to: '/fahren' }} className="btn main big">Anmelden und speichern</Link><Confirm className="btn big" ask="Wirklich verwerfen?" run={() => s.clearResult()}>Verwerfen</Confirm></div></>
+      : <div className="form"><label>Name<input value={name} maxLength={80} onChange={e => setName(e.target.value)} /></label><Seg label="Sichtbarkeit" value={vis} set={setVis} items={[['friends', 'Freunde sehen es'], ['private', 'Nur ich']]} />
+        {r.route?.vis === 'private' && vis === 'friends' && <Note>Deine Strecke ist privat. Freunde sehen Zeit und Werte, aber weder Karte noch Streckenname.</Note>}<Note bad>{err}</Note>
+        <div className="row"><button className="btn main big" disabled={busy} onClick={store}>{busy ? 'Speichert' : 'Training speichern'}</button><Confirm className="btn big" ask="Wirklich verwerfen?" run={() => s.clearResult()}>Verwerfen</Confirm></div></div>}
+  </main>;
+}

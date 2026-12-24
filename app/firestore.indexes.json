@@ -1,0 +1,16 @@
+{
+  "indexes": [
+    { "collectionGroup": "activities", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "vis", "order": "ASCENDING" }, { "fieldPath": "start", "order": "DESCENDING" }] },
+    { "collectionGroup": "activities", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "doneKey", "order": "ASCENDING" }, { "fieldPath": "vis", "order": "ASCENDING" }, { "fieldPath": "dur", "order": "ASCENDING" }] },
+    { "collectionGroup": "activities", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "doneKey", "order": "ASCENDING" }, { "fieldPath": "dur", "order": "ASCENDING" }] }
+  ],
+  "fieldOverrides": [
+    { "collectionGroup": "routes", "fieldPath": "vis", "indexes": [
+      { "order": "ASCENDING", "queryScope": "COLLECTION" },
+      { "order": "DESCENDING", "queryScope": "COLLECTION" },
+      { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }] }
+  ]
+}

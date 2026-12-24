@@ -1,0 +1,106 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signed() { return request.auth != null; }
+    function own(uid) { return signed() && request.auth.uid == uid; }
+    function pairId(a, b) { return a < b ? a + '_' + b : b + '_' + a; }
+    function friend(uid) {
+      return signed() && get(/databases/$(db)/documents/friendships/$(pairId(request.auth.uid, uid))).data.status == 'ok';
+    }
+    function text(v, lo, hi) { return v is string && v.size() >= lo && v.size() <= hi; }
+
+    // Profil: für Angemeldete sichtbar, damit man Freunde finden kann
+    function profileOk(d) {
+      return d.keys().hasOnly(['name', 'handle', 'color', 'bio', 'createdAt'])
+        && text(d.name, 1, 40) && text(d.bio, 0, 160) && d.color.matches('^#[0-9a-f]{6}$');
+    }
+    match /users/{uid} {
+      allow get: if signed();
+      allow list: if signed() && request.query.limit <= 20;
+      allow create: if own(uid) && profileOk(request.resource.data) && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(db)/documents/handles/$(request.resource.data.handle)).data.uid == uid;
+      allow update: if own(uid) && profileOk(request.resource.data)
+        && request.resource.data.handle == resource.data.handle && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if own(uid) && !existsAfter(/databases/$(db)/documents/handles/$(resource.data.handle));
+
+      match /private/{doc} { allow read, write: if own(uid); }
+      match /workouts/{doc} { allow read, write: if own(uid); }
+
+      match /activities/{aid} {
+        function shared(d) { return d.vis == 'friends' && friend(uid); }
+        function parent() { return get(/databases/$(db)/documents/users/$(uid)/activities/$(aid)).data; }
+        function onlyMyKudos() {
+          let before = resource.data.kudos.toSet();
+          let after = request.resource.data.kudos.toSet();
+          let mine = [request.auth.uid].toSet();
+          return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['kudos'])
+            && mine.hasAll(before.difference(after)) && mine.hasAll(after.difference(before))
+            && request.resource.data.kudos.size() == after.size();
+        }
+        allow read: if own(uid) || shared(resource.data);
+        allow create: if own(uid) && request.resource.data.kudos == [] && request.resource.data.vis in ['friends', 'private']
+          && request.resource.data.sport in ['bike', 'run'] && text(request.resource.data.name, 1, 80);
+        allow update: if (own(uid) && request.resource.data.kudos == resource.data.kudos
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'vis', 'hrShared'])
+            && request.resource.data.vis in ['friends', 'private'] && text(request.resource.data.name, 1, 80))
+          || (!own(uid) && shared(resource.data) && onlyMyKudos());
+        allow delete: if own(uid);
+
+        // series: Verlauf ohne Puls. own: Puls und private Strecke
+        match /data/{doc} {
+          allow write: if own(uid);
+          allow read: if own(uid) || (doc == 'series' && shared(parent()))
+            || (doc == 'hr' && parent().hrShared == true && shared(parent()));
+        }
+        match /comments/{cid} {
+          allow read: if own(uid) || shared(parent());
+          allow create: if (own(uid) || shared(parent())) && request.resource.data.keys().hasOnly(['uid', 'text', 'at'])
+            && request.resource.data.uid == request.auth.uid && request.resource.data.at == request.time
+            && text(request.resource.data.text, 1, 500);
+          allow delete: if own(uid) || (signed() && resource.data.uid == request.auth.uid);
+        }
+      }
+
+      match /routes/{rid} {
+        allow read: if own(uid) || (resource.data.vis == 'friends' && friend(uid));
+        allow create, update: if own(uid) && request.resource.data.uid == uid
+          && request.resource.data.vis in ['private', 'friends', 'public'] && text(request.resource.data.name, 1, 80);
+        allow delete: if own(uid);
+      }
+    }
+
+    match /{path=**}/routes/{rid} {
+      allow read: if signed() && resource.data.vis == 'public';
+    }
+
+    match /handles/{handle} {
+      allow get: if signed();
+      allow create: if signed() && handle.matches('^[a-z0-9_]{3,20}$') && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid
+        && getAfter(/databases/$(db)/documents/users/$(request.auth.uid)).data.handle == handle;
+      allow delete: if own(resource.data.uid);
+    }
+
+    match /friendships/{id} {
+      allow read: if signed() && request.auth.uid in resource.data.members;
+      allow create: if signed() && request.resource.data.keys().hasOnly(['members', 'from', 'status', 'at'])
+        && request.resource.data.from == request.auth.uid && request.resource.data.status == 'pending'
+        && request.resource.data.at == request.time && request.resource.data.members.size() == 2
+        && request.auth.uid in request.resource.data.members
+        && request.resource.data.members[0] < request.resource.data.members[1]
+        && id == request.resource.data.members[0] + '_' + request.resource.data.members[1]
+        && exists(/databases/$(db)/documents/users/$(request.resource.data.members[0]))
+        && exists(/databases/$(db)/documents/users/$(request.resource.data.members[1]));
+      allow update: if signed() && request.auth.uid in resource.data.members && resource.data.from != request.auth.uid
+        && request.resource.data.status == 'ok'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      allow delete: if signed() && request.auth.uid in resource.data.members;
+    }
+
+    match /live/{uid} {
+      allow read: if own(uid) || friend(uid);
+      allow create, update: if own(uid) && request.resource.data.at == request.time;
+      allow delete: if own(uid);
+    }
+  }
+}

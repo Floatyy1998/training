@@ -1,0 +1,25 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { account, type Activity } from '../lib/data';
+import { km, num, pace, time, when } from '../lib/format';
+import { Avatar, Icon, Sketch } from './ui';
+
+export function Kudos({ a }: { a: Activity }) {
+  const me = account.uid!, [list, set] = useState(a.kudos), on = list.includes(me), own = a.uid === me;
+  const names = list.map(u => u === me ? 'du' : account.who(u).name).join(', ');
+  const go = () => { const n = on ? list.filter(x => x !== me) : [...list, me]; set(n); account.kudos(a, !on).then(() => { a.kudos = n; }, () => set(list)); };
+  return <button type="button" className={'kudos' + (on ? ' on' : '')} disabled={own} aria-pressed={on} title={names || undefined} onClick={go}><Icon n="heart" />{list.length > 0 && <b>{list.length}</b>}<span>{own ? 'Respekt' : on ? 'Respekt gegeben' : 'Respekt geben'}</span></button>;
+}
+export function ActivityCard({ a, hideWho }: { a: Activity; hideWho?: boolean }) {
+  const p = account.who(a.uid), to = `/sportler/${a.uid}/${a.id}`;
+  return <article className="act">
+    {!hideWho && <Link to={'/sportler/' + a.uid} className="who"><Avatar p={p} /><span><b>{p.name}</b><small>{when(a.start)}</small></span></Link>}
+    <Link to={to} className="body">
+      <div><h3><Icon n={a.sport} />{a.name}</h3>{hideWho && <small>{when(a.start)}</small>}
+        <dl><div><dt>Strecke</dt><dd>{km(a.dist)} km</dd></div><div><dt>Zeit</dt><dd>{time(a.dur)}</dd></div>{a.up > 5 && <div><dt>Bergauf</dt><dd>{num(a.up)} m</dd></div>}
+          {a.sport === 'bike' ? <div><dt>Leistung</dt><dd>{a.avgW} W</dd></div> : <div><dt>Pro km</dt><dd>{pace(a.avgV)}</dd></div>}</dl></div>
+      {a.route && <Sketch poly={a.route.poly} />}
+    </Link>
+    <div className="actfoot"><Kudos a={a} /><Link to={to} className="kudos"><Icon n="chat" /><span>Kommentieren</span></Link>{a.vis === 'private' && <span className="dim">Nur für dich</span>}</div>
+  </article>;
+}
