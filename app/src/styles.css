@@ -168,3 +168,12 @@ table{border-collapse:collapse;width:100%} th{font-weight:500;color:var(--dunst)
 .darkfoot button{position:relative;overflow:hidden;min-height:64px;padding:0 30px;border:2px solid #666;border-radius:32px;background:#000;color:#fff;font:700 20px/1 var(--eng);touch-action:none} .darkfoot button span{position:relative}
 .darkfoot button::before{content:"";position:absolute;inset:0;background:#4a4a55;transform:scaleX(0);transform-origin:left} .darkfoot button.held::before{transform:none;transition:transform 1.2s linear}
 @media (max-width:420px){.cockpit .acts{gap:8px} .cockpit .acts .btn{padding:0 10px}}
+/* Vier oder fünf Werte in der Tafel */
+.nomap .trio:has(>:nth-child(4)) b{font-size:min(11cqw,12cqh)} .nomap .trio:has(>:nth-child(5)) b{font-size:min(11cqw,9cqh)}
+@media (min-width:901px){.cockpit:not(.nomap) .trio:has(>:nth-child(4)) b{font-size:38px} .cockpit:not(.nomap) .field-main:has(.trio>:nth-child(4)) .lead strong{font-size:min(44cqw,34cqh)}}
+@media (max-width:900px){.trio{gap:6px 18px} .cockpit:not(.nomap) .trio:has(>:nth-child(3)) b{font-size:min(8.2cqw,32px)} .cockpit:not(.nomap) .trio:has(>:nth-child(4)) h2{font-size:16px} .cockpit:not(.nomap) .trio:has(>:nth-child(4)) b{font-size:min(7cqw,30px)} .cockpit:not(.nomap) .trio:has(>:nth-child(5)){gap:6px 12px} .cockpit:not(.nomap) .trio:has(>:nth-child(5)) h2{font-size:13px} .cockpit:not(.nomap) .trio:has(>:nth-child(5)) b{font-size:min(6cqw,26px)}}
+/* Feste Plätze: die Werte springen nicht, wenn eine Zahl breiter wird */
+.trio b{font-variant-numeric:tabular-nums}
+.cockpit:not(.nomap) .trio:has(>:nth-child(3)):not(:has(>:nth-child(4))){display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1.2fr) minmax(0,.85fr);gap:6px 14px}
+@media (min-width:901px){.cockpit:not(.nomap) .trio:has(>:nth-child(3)):not(:has(>:nth-child(4))) b{font-size:35px} .cockpit:not(.nomap) .trio:has(>:nth-child(4)){display:grid;grid-template-columns:1fr 1fr;gap:6px 14px} .cockpit:not(.nomap) .trio:has(>:nth-child(5)){grid-template-columns:repeat(3,minmax(0,1fr))} .cockpit:not(.nomap) .trio:has(>:nth-child(5)) b{font-size:32px} .cockpit:not(.nomap) .trio:has(>:nth-child(5)) h2{font-size:16px}}
+.profends{display:flex;justify-content:space-between;gap:12px;margin-top:5px;font-size:15px;line-height:1.2;color:var(--dunst);font-variant-numeric:tabular-nums} .profends+.profbar{margin-top:5px}

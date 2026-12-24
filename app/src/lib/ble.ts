@@ -310,6 +310,8 @@ export class Treadmill extends Device {
     if (this.rolling) { this.own = this.quick = true; }
     this.emit();
   }
+  /** Tempo in m/s, das die Seite bei Steigung g einstellen wird. null: das Band wird von Hand bedient */
+  speedAt(g: number, k: number) { return this.demo || !this.canSpeed || this.base === null ? null : Math.min(this.base, this.maxV, Math.max(this.minV, this.base * Math.min(1, easing(g, k) / Math.max(this.ref, easing(g, k))))) / 3.6; }
   /** Tempo nachführen, regelmäßig aufrufen. Von selbst nie schneller als das eingestellte Tempo, nie bei stehendem Band.
    *  Drückt jemand am Gerät, gilt dessen Wert */
   steer(g: number, k: number) {

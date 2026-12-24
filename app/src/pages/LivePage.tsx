@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { LiveList } from '../components/LiveList';
 import MapView from '../components/MapView';
-import { Profile } from '../components/Profile';
-import { Fig } from '../components/ui';
+import { RideProfile } from '../components/RideProfile';
+import { Fig, Finish } from '../components/ui';
 import { account, toInfo, type Live } from '../lib/data';
 import { km, num, pace, time } from '../lib/format';
 import { at, length, type Track } from '../lib/geo';
@@ -28,7 +28,7 @@ function Watch({ l, track }: { l: Live; track: Track }) {
   const a = useStore(account), [, tick] = useState(0), who = a.who(l.uid), bike = l.sport === 'bike', total = length(track);
   useEffect(() => { const i = setInterval(() => tick(x => x + 1), 250); return () => clearInterval(i); }, []);
   const [wide, setWide] = useState(() => innerWidth > 900); useEffect(() => { const f = () => setWide(innerWidth > 900); addEventListener('resize', f); return () => removeEventListener('resize', f); }, []);
-  const g = a.where(l, total), d = g.d, p = at(track, d), near = total > 3000, from = near ? Math.max(0, Math.min(total - 3000, d - 700)) : 0, age = (Date.now() - l.got) / 1000;
+  const g = a.where(l, total), d = g.d, p = at(track, d), age = (Date.now() - l.got) / 1000;
   // Andere auf derselben Strecke fahren im Bild mit
   const mates = a.liveNow.filter(x => x.uid !== l.uid && x.routeKey === l.routeKey).map(x => ({ x, p: a.who(x.uid), d: a.where(x, total).d }));
   return <div className="cockpit watch">
@@ -36,7 +36,7 @@ function Watch({ l, track }: { l: Live; track: Track }) {
       <div className="lead"><h2>{bike ? 'Watt' : 'Tempo'}</h2><strong>{bike ? l.w : num(l.v * 3.6, 1)}</strong><p>{l.still ? 'Macht gerade Pause' : bike ? `${num(l.v * 3.6, 1)} km/h` : `${pace(l.v)} pro Kilometer`}</p></div>
       <div className="trio"><div><h2>Steigung</h2><b>{num(p.g, 1)} %</b></div>{!bike && l.steps !== undefined && <div><h2>Schritte ca.</h2><b>{num(l.steps)}</b></div>}</div></section>
     <MapView track={track} inset={wide ? 380 : 0} follow={{ d, v: g.v }} pins={[...mates.map(m => ({ id: m.x.uid, ...at(track, m.d), color: m.p.color, name: m.p.name, icon: m.x.sport })), { id: l.uid, lat: p.lat, lon: p.lon, color: who.color, name: who.name, lead: true, icon: l.sport }]} />
-    <section className="under"><div className="profwrap"><Profile track={track} pos={d} others={mates.map(m => ({ d: m.d, color: m.p.color, name: m.p.name }))} from={from} to={near ? from + 3000 : undefined} className="ride" minSpan={near ? 80 : 60} /></div>
-      <div className="bottom"><dl className="figs"><Fig k="Zeit" v={time(l.elapsed + (l.still ? 0 : Math.min(20, age)))} /><Fig k="Strecke" v={km(d, 2)} u={`von ${km(total)} km`} />{l.up !== undefined && <Fig k="Bergauf" v={num(l.up)} u="m" />}</dl></div></section>
+    <section className="under"><RideProfile track={track} pos={d} others={mates.map(m => ({ d: m.d, color: m.p.color, name: m.p.name }))} />
+      <div className="bottom"><dl className="figs"><Fig k="Zeit" v={time(l.elapsed + (l.still ? 0 : Math.min(20, age)))} /><Fig k="Strecke" v={km(d, 2)} u={`von ${km(total)} km`} /><Finish left={l.left == null ? null : Math.max(1, l.left - (l.still ? 0 : Math.min(20, age)))} />{l.up !== undefined && <Fig k="Bergauf" v={num(l.up)} u="m" />}</dl></div></section>
   </div>;
 }

@@ -20,9 +20,9 @@ export type Activity = {
 export type HrData = { avg: number; max: number; hr: number[] };
 export type RouteDoc = { key: string; id: string; uid: string | null; name: string; sport: Sport; place: string; len: number; up: number; top: number; poly: string; pts: string; vis: RouteInfo['vis']; group?: string; land?: string };
 /** at: Uhr des Servers, got: wann es hier ankam. still: steht gerade */
-export type Live = { uid: string; sport: Sport; at: number; got: number; still?: boolean; steps?: number; up?: number; start: number; dist: number; elapsed: number; v: number; w: number; grade: number; routeKey: string | null; routeName: string | null; lat: number | null; lon: number | null };
+export type Live = { uid: string; sport: Sport; at: number; got: number; still?: boolean; steps?: number; up?: number; left?: number | null; start: number; dist: number; elapsed: number; v: number; w: number; grade: number; routeKey: string | null; routeName: string | null; lat: number | null; lon: number | null };
 /** Was das Handy an den zweiten Bildschirm schickt */
-export type Mirror = { sport: Sport; status: 'running' | 'paused'; rolling: boolean; linked: boolean; demo: boolean; dist: number; elapsed: number; up: number; kcal: number; v: number; grade: number; w: number | null; cad: number | null; hr: number | null; target: number | null; steps: number; routeKey: string | null; routeName: string | null };
+export type Mirror = { sport: Sport; status: 'running' | 'paused'; rolling: boolean; linked: boolean; demo: boolean; dist: number; elapsed: number; up: number; kcal: number; v: number; grade: number; w: number | null; cad: number | null; hr: number | null; target: number | null; steps: number; left?: number | null; routeKey: string | null; routeName: string | null };
 export const COLORS = ['#ffd12e', '#ff9838', '#ff6a5e', '#ff8fc7', '#b79bff', '#62b2ff', '#4fd1c5', '#4fd18a'];
 
 export const classics: RouteDoc[] = (classicsRaw as { id: string; name: string; sport: string; place: string; len: number; up: number; top: number; poly: string; pts: string; group: string; land: string }[])
@@ -240,7 +240,7 @@ class Account extends Store {
     this.lastLive = now; this.liveOn = true; this.liveBusy = true; this.sent = { d: s.dist, v, still: !move };
     // Private Strecken verraten nie ihren Ort
     const open = s.route && s.route.vis !== 'private' ? s.route : null, p = open ? { lat: at5(open.track, s.dist, 'lat'), lon: at5(open.track, s.dist, 'lon') } : { lat: null, lon: null };
-    setDoc(doc(db, 'live', this.uid!), { sport: s.sport, at: serverTimestamp(), start: s.start, dist: Math.round(s.dist * 10) / 10, elapsed: Math.round(s.elapsed), v: Math.round(v * 100) / 100, still: !move, steps: run ? s.stepCount : 0, up: Math.round(s.up), w: move ? Math.round(s.power ?? 0) : 0, grade: Math.round(s.grade * 10) / 10, routeKey: open?.key ?? null, routeName: open?.name ?? null, ...p }).catch(() => {}).finally(() => { this.liveBusy = false; });
+    setDoc(doc(db, 'live', this.uid!), { sport: s.sport, at: serverTimestamp(), start: s.start, dist: Math.round(s.dist * 10) / 10, elapsed: Math.round(s.elapsed), v: Math.round(v * 100) / 100, still: !move, steps: run ? s.stepCount : 0, up: Math.round(s.up), left: s.route?.vis !== 'private' ? s.left : null, w: move ? Math.round(s.power ?? 0) : 0, grade: Math.round(s.grade * 10) / 10, routeKey: open?.key ?? null, routeName: open?.name ?? null, ...p }).catch(() => {}).finally(() => { this.liveBusy = false; });
   }
   private async stopLive() { if (!this.liveOn || !this.uid) return; this.liveOn = false; this.lastLive = 0; this.liveBusy = false; await deleteDoc(doc(db, 'live', this.uid)).catch(() => {}); }
 
@@ -258,7 +258,7 @@ class Account extends Store {
     // Ohne Netz nichts aufstauen: erst wieder schicken, wenn das Letzte angekommen ist
     if (Date.now() > this.wanted || this.sending || Date.now() - this.mirrored < 2000) return;
     this.mirrored = Date.now(); this.sending = true;
-    const m: Mirror = { sport: s.sport, status: s.status === 'paused' ? 'paused' : 'running', rolling: !s.autoPaused, linked: s.device.state === 'on', demo: s.demo, dist: Math.round(s.dist * 10) / 10, elapsed: Math.round(s.elapsed), up: Math.round(s.up), kcal: Math.round(s.kcal), v: Math.round(s.v * 100) / 100, grade: Math.round(s.grade * 10) / 10, w: s.power, cad: s.cadence === null ? null : Math.round(s.cadence), hr: s.hr, target: s.target, steps: s.sport === 'run' ? s.stepCount : 0, routeKey: s.route?.key ?? null, routeName: s.route?.name ?? null };
+    const m: Mirror = { sport: s.sport, status: s.status === 'paused' ? 'paused' : 'running', rolling: !s.autoPaused, linked: s.device.state === 'on', demo: s.demo, dist: Math.round(s.dist * 10) / 10, elapsed: Math.round(s.elapsed), up: Math.round(s.up), kcal: Math.round(s.kcal), v: Math.round(s.v * 100) / 100, grade: Math.round(s.grade * 10) / 10, w: s.power, cad: s.cadence === null ? null : Math.round(s.cadence), hr: s.hr, target: s.target, steps: s.sport === 'run' ? s.stepCount : 0, left: s.left, routeKey: s.route?.key ?? null, routeName: s.route?.name ?? null };
     setDoc(doc(db, 'users', uid, 'private', 'screen'), { ...m, at: serverTimestamp() }).catch(() => {}).finally(() => { this.sending = false; });
   }
   /** Am großen Bildschirm zuschauen. null: gerade läuft nichts */

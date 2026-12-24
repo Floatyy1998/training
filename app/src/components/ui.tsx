@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Profile } from '../lib/data';
+import { hours } from '../lib/format';
 
 export const Mark = () => <svg className="mark" viewBox="0 0 40 28" aria-hidden="true"><path d="M1 27 L39 27 L39 2 Z" fill="currentColor" /></svg>;
 export const PATHS: Record<string, string> = {
@@ -14,6 +15,13 @@ export function Avatar({ p, big }: { p: Pick<Profile, 'name' | 'color'>; big?: b
   return <span className={'avatar' + (big ? ' big' : '')} style={{ background: p.color }} aria-hidden="true">{i}</span>;
 }
 export const Fig = ({ k, v, u }: { k: string; v: ReactNode; u?: string }) => <div className="fig"><dt>{k}</dt><dd>{v}{u && <small> {u}</small>}</dd></div>;
+/** Geschätzte Ankunft. In der Pause rückt sie mit der Uhr weiter */
+export function Finish({ left, demo }: { left?: number | null; demo?: boolean }) {
+  const [, tick] = useState(0); useEffect(() => { const i = setInterval(() => tick(x => x + 1), 5000); return () => clearInterval(i); }, []);
+  if (left == null) return null;
+  const rest = left < 60 ? 'unter 1 Min.' : hours(left); if (demo) return <Fig k="Noch ca." v={rest} />;
+  return <Fig k="Fertig ca." v={new Date(Date.now() + left * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} u={`Uhr, noch ${rest}`} />;
+}
 export function Note({ children, bad }: { children: ReactNode; bad?: boolean }) { return children ? <p className={'note' + (bad ? ' bad' : '')} role={bad ? 'alert' : 'status'}>{children}</p> : null; }
 export function Seg<T extends string>({ value, set, items, label }: { value: T; set: (v: T) => void; items: [T, ReactNode][]; label: string }) {
   return <div className="seg" role="group" aria-label={label}>{items.map(([v, t]) => <button key={v} type="button" aria-pressed={v === value} onClick={() => set(v)}>{t}</button>)}</div>;

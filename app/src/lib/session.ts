@@ -1,5 +1,6 @@
 import { Store, load, save } from './store';
 import { moving, type Part } from './parts';
+import { rideTime, runTime } from './eta';
 import { MOVING, belt, strap, trainer } from './ble';
 import { ascent, at, climbs, interp, length, type Climb, type Track } from './geo';
 import { avg, bestAvg, normalized, rideStep, runKcalMin, tss } from './metrics';
@@ -9,8 +10,8 @@ import type { Series } from './tcx';
 export type Sport = 'bike' | 'run';
 export type RouteInfo = { key: string; name: string; track: Track; vis: 'private' | 'friends' | 'public'; poly: string };
 export type Ghost = { name: string; color: string; t: number[]; d: number[]; dur: number };
-export type Settings = { ftp: number; weight: number; bikeWeight: number; maxHr: number; stride: number; feel: number; live: boolean; shareHr: boolean; vis: 'friends' | 'private'; sound: boolean; pace: number; ease: number };
-export const DEFAULTS: Settings = { ftp: 200, weight: 75, bikeWeight: 9, maxHr: 185, stride: 80, feel: 100, live: true, shareHr: false, vis: 'friends', sound: true, pace: 3, ease: 4 };
+export type Settings = { ftp: number; weight: number; bikeWeight: number; maxHr: number; stride: number; feel: number; live: boolean; shareHr: boolean; vis: 'friends' | 'private'; sound: boolean; pace: number; ease: number; /** Höchste Neigung des Laufbands in %, falls es sie nicht selbst meldet */ maxInc: number };
+export const DEFAULTS: Settings = { ftp: 200, weight: 75, bikeWeight: 9, maxHr: 185, stride: 80, feel: 100, live: true, shareHr: false, vis: 'friends', sound: true, pace: 3, ease: 4, maxInc: 12 };
 export type Result = {
   sport: Sport; name: string; start: number; parts?: Part[]; dur: number; dist: number; up: number; kcal: number;
   avgW: number; np: number; maxW: number; avgCad: number; avgV: number; tss: number; best: Record<string, number>;
@@ -31,6 +32,7 @@ class Session extends Store {
   /** Sekunden, bis das Laufband startet. 0: es wird nicht gezählt */
   count = 0; private timer = 0;
   strideFrom: number | null = null; private parts: Part[] = [];
+  private goalLeft: number | null = null; private goalAt = -99; private meanV = 0; private meanW = 0;
   private raw = emptyRaw(); private last = 0; private still = 0; private savedAt = 0; private audio: AudioContext | null = null; private lock: WakeLockSentinel | null = null;
 
   constructor() {
@@ -62,6 +64,22 @@ class Session extends Store {
   /** Sekunden Vorsprung (positiv) oder Rückstand auf den Geist */
   get ghostGap() { return this.ghost && this.dist > 20 ? interp(this.ghost.d, this.ghost.t, this.dist) - this.elapsed : null; }
   get climb() { return this.climbs.find(c => this.dist < c.to) ?? null; }
+  /** Geschätzte Sekunden bis ins Ziel, null ohne Strecke oder in den ersten Sekunden */
+  get left() { return this.goalLeft === null ? null : Math.max(1, Math.round(this.goalLeft - (this.elapsed - this.goalAt))); }
+  /** Mit dem Schnitt der letzten Minuten und den Steigungen, die noch kommen */
+  private guess(dt: number) {
+    const r = this.route, s = this.settings, k = 1 - Math.exp(-dt / Math.min(this.sport === 'run' ? 30 : 150, Math.max(dt, this.elapsed)));
+    this.meanV += (this.v - this.meanV) * k; this.meanW += ((this.power ?? 0) - this.meanW) * k;
+    if (!r || this.elapsed < 10) { this.goalLeft = null; this.goalAt = -99; return; }
+    if (this.elapsed - this.goalAt < 5) return;
+    this.goalAt = this.elapsed;
+    if (this.sport === 'bike') this.goalLeft = this.meanW < 20 ? null : rideTime(r.track, this.dist, this.v, this.meanW, s.weight + s.bikeWeight);
+    else this.goalLeft = this.meanV < MOVING ? null : runTime(r.track, this.dist, g => belt.speedAt(g, s.ease) ?? this.meanV);
+  }
+  /** Steiler geht das Laufband nicht */
+  get maxSlope() { return belt.canIncline ? belt.maxInc : this.settings.maxInc; }
+  /** Neigung, auf der man wirklich läuft: gemeldet vom Band, sonst die der Strecke, höchstens so steil wie das Band kann */
+  get slope() { return belt.incline ?? Math.min(this.grade, this.maxSlope); }
   get trail() { return this.raw; }
 
   begin(demo = false) {
@@ -69,7 +87,7 @@ class Session extends Store {
     if (demo) this.device.startDemo();
     if (this.device.state !== 'on') return;
     this.demo = this.device.demo; this.raw = emptyRaw();
-    Object.assign(this, { elapsed: 0, dist: 0, up: 0, kcal: 0, v: 0, step: 0, start: Date.now(), parts: [], last: Date.now(), still: 0, finished: false, autoPaused: false, strideFrom: null, manual: 0, mode: 'grade' });
+    Object.assign(this, { elapsed: 0, dist: 0, up: 0, kcal: 0, v: 0, step: 0, start: Date.now(), parts: [], last: Date.now(), still: 0, finished: false, goalLeft: null, goalAt: -99, meanV: 0, meanW: 0, autoPaused: false, strideFrom: null, manual: 0, mode: 'grade' });
     this.steps = this.workout && this.sport === 'bike' ? unfold(this.workout.b) : []; this.rest = this.steps[0]?.s ?? 0;
     this.climbs = this.route ? climbs(this.route.track) : [];
     try { this.audio ??= new AudioContext(); this.audio.resume(); } catch { /* ohne Ton */ }
@@ -154,9 +172,9 @@ class Session extends Store {
     const move = (before + this.v) / 2 * dt, oldEle = this.ele, oldGrade = this.grade;
     this.elapsed += dt; this.dist += move; this.parts = moving(this.parts, Date.now(), move);
     if (this.route && this.dist >= this.total) { this.dist = this.total; this.finished = true; }
-    this.locate();
+    this.locate(); this.guess(dt);
     this.up += this.route ? Math.max(0, this.ele - oldEle) : move * Math.max(0, oldGrade) / 100;
-    this.kcal += this.sport === 'bike' ? w * dt / 1000 : runKcalMin(this.v, this.sport === 'run' && belt.incline !== null ? belt.incline : this.grade, s.weight) / 60 * dt;
+    this.kcal += this.sport === 'bike' ? w * dt / 1000 : runKcalMin(this.v, this.slope, s.weight) / 60 * dt;
     if (this.steps.length) {
       const b = Math.ceil(this.rest); this.rest -= dt; const n = Math.ceil(this.rest);
       if (n !== b && n >= 1 && n <= 3) this.beep(880, 120);

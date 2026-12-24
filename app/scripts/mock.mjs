@@ -1,5 +1,6 @@
 // Nachgebautes Bluetooth-Gerät für die Prüfungen im Browser: 'bike' oder ein Laufband
 // 'run' gehorcht, 'run-nein' lehnt Start, Stopp und Tempo ab, 'run-stumm' gehorcht ohne zu antworten, 'run-ohne' hat keinen Steuerpunkt,
+// 'run-platt' wie 'run-ohne', meldet auch keine Neigung
 // 'run-timer' zählt vor dem Start selbst 3 Sekunden und überhört dabei Stopp und Pause
 export const mock = kind => {
   const sent = window.__sent = []; let opened = 0;
@@ -9,10 +10,10 @@ export const mock = kind => {
   class C extends EventTarget { constructor(id) { super(); this.id = id; } async startNotifications() { return this; } push(b) { this.value = new DataView(Uint8Array.from(b).buffer); this.dispatchEvent(new Event('characteristicvaluechanged')); }
     async readValue() { if (this.id === u(0x2ad4)) return new DataView(Uint8Array.from([100, 0, 176, 4, 10, 0]).buffer); return new DataView(Uint8Array.from(this.id === u(0x2ad5) ? [0, 0, 120, 0, 5, 0] : [0, 0, 208, 7, 1, 0]).buffer); }
     async writeValueWithResponse(d) { const b = [...d]; b.at = Date.now(); sent.push(b); const no = kind === 'run-nein' && [2, 7, 8].includes(b[0]); if (!no) order(b); if (kind !== 'run-stumm') setTimeout(() => this.push([0x80, b[0], no ? 2 : 1]), 30); } }
-  const chars = {}, svc = { getCharacteristic: async id => { if (kind === 'run-ohne' && id === u(0x2ad9)) throw new DOMException('fehlt', 'NotFoundError'); return chars[id] ??= new C(id); } }, dev = new EventTarget();
+  const chars = {}, svc = { getCharacteristic: async id => { if ((kind === 'run-ohne' || kind === 'run-platt') && id === u(0x2ad9)) throw new DOMException('fehlt', 'NotFoundError'); return chars[id] ??= new C(id); } }, dev = new EventTarget();
   dev.name = kind === 'bike' ? 'KICKR TEST' : kind === 'run-timer' ? 'MRK-TEST' : 'BAND-TEST';
   dev.gatt = { connected: false, async connect() { if (++opened === 1) throw new DOMException('Connection attempt failed.', 'NetworkError'); this.connected = true; return this; }, disconnect() { if (!this.connected) return; this.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); }, async getPrimaryService(s) { if (s !== u(0x1826)) throw new DOMException('kein Dienst', 'NotFoundError'); return svc; } };
   window.__drop = () => dev.gatt.disconnect();
-  setInterval(() => { if (!dev.gatt.connected) return; if (kind === 'bike') chars[u(0x2ad2)]?.push([0x44, 0, 0, 0, 180, 0, 0x5e, 1]); else { const d = belt.to - belt.v; belt.v += Math.abs(d) > 100 ? d : Math.max(-.6, Math.min(.6, d)); const n = Math.round(belt.v * 100), i = Math.round(belt.inc * 10); chars[u(0x2acd)]?.push([8, 0, n & 255, n >> 8, i & 255, i >> 8, 0, 0]); } }, 400);
+  setInterval(() => { if (!dev.gatt.connected) return; if (kind === 'bike') chars[u(0x2ad2)]?.push([0x44, 0, 0, 0, 180, 0, 0x5e, 1]); else { const d = belt.to - belt.v; belt.v += Math.abs(d) > 100 ? d : Math.max(-.6, Math.min(.6, d)); const n = Math.round(belt.v * 100), i = Math.round(belt.inc * 10); chars[u(0x2acd)]?.push(kind === 'run-platt' ? [0, 0, n & 255, n >> 8] : [8, 0, n & 255, n >> 8, i & 255, i >> 8, 0, 0]); } }, 400);
   Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async () => dev }, configurable: true });
 };

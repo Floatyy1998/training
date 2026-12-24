@@ -73,3 +73,16 @@ test('Zuschauen: Position läuft gleichmäßig weiter, nie rückwärts, und blei
   assert.equal(glide({ d: 100, v: 3, t: 0 }, 96, 0, 1000).d, 100); // steht: nicht zurückrutschen
   assert.equal(glide({ d: 100, v: 3, t: 0 }, 900, 3, 1000).d, 900); // weit weg: springen
 });
+
+test('Geschätzte Zeit bis ins Ziel', async () => {
+  const { rideTime, runTime } = await import('../src/lib/eta.ts'), { easing } = await import('../src/lib/pace.ts');
+  const flat = buildTrack(line(100, () => 0)), hill = buildTrack(line(200, i => i > 100 ? 8 : 0)), L = length(flat);
+  assert.ok(Math.abs(runTime(flat, 0, () => 1.5) - L / 1.5) < 1); assert.ok(Math.abs(runTime(flat, L / 2, () => 1.5) - L / 3) < 1);
+  const ease = runTime(hill, 0, g => 1.5 * easing(g, 4)); assert.ok(ease > length(hill) / 1.5 * 1.15 && ease < length(hill) / 1.5 * 1.3, String(ease));
+  // Rad: Vorhersage gegen die echte Simulation mit 200 W
+  let v = 0, d = 0, s = 0; while (d < length(hill)) { const n = rideStep(v, 200, at(hill, d).g, 84, .25); d += (v + n) / 2 * .25; v = n; s += .25; }
+  // Alle Strecken, auch mit wenig Watt am steilen Berg: endlich und schnell genug
+  const t0 = Date.now(); let n = 0; for (const r of JSON.parse(readFileSync(new URL('../src/lib/classics.json', import.meta.url), 'utf8'))) { const t = decode(r.pts); for (const w of [25, 200, 400]) { const x = rideTime(t, 0, 0, w, 150); n++; assert.ok(Number.isFinite(x) && x > 0, r.id); } }
+  assert.ok((Date.now() - t0) / n < 40, 'zu langsam: ' + (Date.now() - t0) / n + ' ms');
+  const guess = rideTime(hill, 0, 0, 200, 84); assert.ok(Math.abs(guess - s) / s < .03, `${guess} statt ${s}`);
+});
