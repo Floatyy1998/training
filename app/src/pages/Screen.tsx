@@ -22,7 +22,7 @@ export function Screen() {
   if (!got) return <main className="page mid"><h1>{ended ? 'Training beendet' : 'Zweiter Bildschirm'}</h1>
     {ended && <p>Speichere es auf dem Handy. Startest du dort ein neues, erscheint es hier von selbst.</p>}
     <p>Das Handy verbindet sich mit Laufband, Trainer und Pulsgurt. Dieser Bildschirm zeigt Karte und Werte.</p>
-    <ol className="steps"><li>Öffne auf dem Handy <b>{location.host}</b>, am iPhone in der App Bluefy, unter Android in Chrome.</li><li>Melde dich dort mit demselben Konto an wie hier.</li><li>Wähl auf dem Handy die Strecke, verbinde die Geräte und starte.</li><li>Lass den Bildschirm am Handy an und die Seite im Vordergrund.</li></ol>
+    <ol className="steps"><li>Öffne auf dem Handy <b>{location.host}</b>, am iPhone in der App Bluefy, unter Android in Chrome.</li><li>Melde dich dort mit demselben Konto an wie hier.</li><li>Wähl auf dem Handy die Strecke, verbinde die Geräte und starte.</li><li>Sperr das Handy nicht. Tippe stattdessen beim Training auf <b>Abdunkeln</b>, dann wird es schwarz und läuft weiter.</li></ol>
     <p role="status"><b>Wartet auf dein Handy.</b> Sobald du startest, erscheint hier die Karte.</p><Link to="/fahren">Doch an diesem Gerät starten</Link></main>;
   const { m, t: since } = got, age = (performance.now() - since) / 1000, bike = m.sport === 'bike', moving = m.status === 'running' && m.rolling && m.linked, lost = age > 15;
   const v = moving && !lost ? m.v * (m.demo ? DEMO_SPEED : 1) : 0, t = track && track.key === key ? track.track : null, total = t ? length(t) : 0, d = Math.min(t ? total : Infinity, m.dist + v * Math.min(6, age));
@@ -34,7 +34,7 @@ export function Screen() {
     {t && <Suspense fallback={<div className="map" />}><MapView track={t} pins={[{ id: 'me', ...at(t, d), color: '#ffd12e', name: 'Du', me: true, icon: m.sport }]} inset={wide ? 380 : 0} follow={{ d, v }} /></Suspense>}
     <section className="under">
       {(lost || !m.linked || m.status === 'paused' || !m.rolling || m.demo || (key && track?.key === key && !t)) && <div className="notes">
-        {lost && <span className="bad">Vom Handy kommt nichts mehr an. Lass dort den Bildschirm an und die Seite offen.</span>}
+        {lost && <span className="bad">Vom Handy kommt nichts mehr an. Sperr es nicht, sondern tippe dort auf „Abdunkeln“.</span>}
         {!lost && !m.linked && <span className="bad">Das Handy hat die Verbindung zum Gerät verloren.</span>}
         {m.status === 'paused' ? <span>Pause</span> : !m.rolling && <span>{bike ? 'Tritt los, dann läuft die Zeit.' : 'Sobald das Band läuft, läuft die Zeit.'}</span>}
         {m.demo && <span>Vorführung, {DEMO_SPEED}-mal so schnell. Wird nicht gespeichert.</span>}

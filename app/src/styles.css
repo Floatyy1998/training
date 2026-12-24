@@ -154,10 +154,17 @@ table{border-collapse:collapse;width:100%} th{font-weight:500;color:var(--dunst)
 .chip{display:inline-block;padding:2px 9px;border-radius:9px;background:#1f3348;color:#6db9ff} .crow{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;width:100%;padding-top:8px;border-top:1px solid #48484c}
 .kball{display:grid;gap:9px;width:100%} .kball>div{display:grid;gap:9px} .kbname{display:flex;flex-wrap:wrap;gap:12px;align-items:center} .kbname code{padding:9px 14px;border-radius:8px;background:var(--berg);font:600 19px/1.2 var(--text)}
 .kbhow{margin:0;display:grid;gap:5px;max-width:65ch} .kbhow dt{font-weight:700} .kbhow dd{margin:0 0 11px}
-@media (max-width:900px){.cockpit:not(.nomap) .field-main:has(.todo){min-height:292px}}
+@media (max-width:900px){.cockpit:not(.nomap) .field-main:has(.todo){min-height:326px}}
 /* Zuschauen */
 .pin.lead{width:44px;height:44px;box-shadow:0 0 0 4px var(--tinte),0 0 0 7px var(--schnee);z-index:3} .pin.withicon span{bottom:calc(100% + 12px)}
 .live li>.row{flex:1 1 100%;gap:8px} .live .btn[aria-pressed=true]{background:var(--stein);color:var(--tinte)}
 .cockpit.watch{height:calc(100dvh - 68px);min-width:0} .watch .bottom{position:static!important}
 @media (max-width:1250px){.livepage:has(.watch){grid-template-columns:1fr}}
 @media (max-width:900px){.cockpit.watch{height:auto;min-height:0} .cockpit.watch .map{height:46vh;min-height:0} .cockpit.watch .under{padding-bottom:12px}}
+/* Abdunkeln statt Sperren */
+.dark{position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:18vh 24px calc(28px + env(safe-area-inset-bottom));background:#000;color:#fff;text-align:center;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.dark p{margin:0} .darknums{display:grid;gap:10px;opacity:.38;transition:opacity .6s} .darknums strong{font:850 64px/1 var(--eng)} .darknums p{font:600 21px/1.3 var(--eng)} .darknums .bad{color:var(--rot)} .dark.seen .darknums{opacity:.85}
+.darkfoot{display:grid;gap:18px;justify-items:center;max-width:360px;opacity:0;transition:opacity .6s} .dark.seen .darkfoot{opacity:1}
+.darkfoot button{position:relative;overflow:hidden;min-height:64px;padding:0 30px;border:2px solid #666;border-radius:32px;background:#000;color:#fff;font:700 20px/1 var(--eng);touch-action:none} .darkfoot button span{position:relative}
+.darkfoot button::before{content:"";position:absolute;inset:0;background:#4a4a55;transform:scaleX(0);transform-origin:left} .darkfoot button.held::before{transform:none;transition:transform 1.2s linear}
+@media (max-width:420px){.cockpit .acts{gap:8px} .cockpit .acts .btn{padding:0 10px}}

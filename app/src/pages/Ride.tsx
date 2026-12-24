@@ -9,6 +9,7 @@ import { gradeColor, zoneColor } from '../lib/metrics';
 import { DEMO_SPEED, session, type Sport } from '../lib/session';
 import { load, save, useStore } from '../lib/store';
 import { totalTime, unfold } from '../lib/workouts';
+import { Dark } from '../components/Dark';
 import { Profile, type Runner } from '../components/Profile';
 import { Plan } from '../components/Plan';
 import { Confirm, Fig, Icon, Note, Seg, useLoad } from '../components/ui';
@@ -110,7 +111,7 @@ function Cockpit() {
   const runners: Runner[] = [...(s.ghost ? [{ d: s.ghostDist, color: s.ghost.color, name: s.ghost.name }] : []), ...mates.map(m => ({ d: m.d, color: m.p.color, name: m.p.name }))];
   const pins: Pin[] = t ? [...(s.ghost ? [{ id: 'ghost', ...at(t, s.ghostDist), color: s.ghost.color, name: s.ghost.name, ghost: true }] : []), ...mates.map(m => ({ id: m.p.uid, ...at(t, m.d), color: m.p.color, name: m.p.name })), { id: 'me', ...at(t, s.dist), color: '#ffd12e', name: 'Du', me: true, icon: s.sport }] : [];
   const near = win === 'near' && t && s.total > 3000, from = near ? Math.max(0, Math.min(s.total - 3000, s.dist - 700)) : 0, to = near ? from + 3000 : undefined;
-  const wide = useWide();
+  const wide = useWide(), [dark, setDark] = useState(false);
   const st = s.steps[s.step], nx = s.steps[s.step + 1];
   const most = bike ? trainer.maxG : belt.canIncline ? belt.maxInc : Infinity, over = !!t && !s.demo && dev.state === 'on' && s.grade > most + .5 && !(bike && target !== null), wantInc = !bike && t ? Math.round(Math.max(0, Math.min(most, s.grade)) * 2) / 2 : null, setInc = belt.incline;
   useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.target as HTMLElement).closest('input,select,textarea,button')) return; if (e.key === ' ') { e.preventDefault(); s.status === 'paused' ? s.resume() : s.pause(); } if (bike && s.mode === 'erg' && !s.steps.length && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); s.setErg(s.erg + (e.key === 'ArrowUp' ? 5 : -5)); } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, [bike]);
@@ -131,7 +132,8 @@ function Cockpit() {
       {wantInc !== null && !belt.auto && setInc !== null && Math.abs(wantInc - setInc) >= .5 && <p className="todo">Stell das Band auf <b>{num(wantInc, 1)} %</b></p>}
       {over && <p className="todo">{bike ? 'Dein Trainer' : 'Dein Band'} schafft höchstens {num(most)} %</p>}
     </section>
-    {t && <Suspense fallback={<div className="map" />}><MapView track={t} pins={pins} inset={wide ? 380 : 0} follow={{ d: s.dist, v: s.status === 'running' && !s.autoPaused && dev.state === 'on' ? s.v * (s.demo ? DEMO_SPEED : 1) : 0 }} /></Suspense>}
+    {dark && <Dark close={() => setDark(false)} />}
+    {t && dark && <div className="map" />}{t && !dark && <Suspense fallback={<div className="map" />}><MapView track={t} pins={pins} inset={wide ? 380 : 0} follow={{ d: s.dist, v: s.status === 'running' && !s.autoPaused && dev.state === 'on' ? s.v * (s.demo ? DEMO_SPEED : 1) : 0 }} /></Suspense>}
     <section className="under">
       {(dev.state !== 'on' || s.autoPaused || s.status === 'paused' || trainer.error || trainer.taken || belt.error || belt.warn || s.demo) && <div className="notes">
         {s.demo && <span>Vorführung, {DEMO_SPEED}-mal so schnell. Wird nicht gespeichert.</span>}
@@ -148,7 +150,7 @@ function Cockpit() {
           {s.total > 3000 && <Seg label="Ausschnitt" value={win} set={v => { setWin(v); save('win', v); }} items={[['near', 'Nächste 3 km'], ['all', 'Ganze Strecke']]} />}</div></div>}
       {!wide && manual}
       <div className="bottom"><dl className="figs"><Fig k="Zeit" v={time(s.elapsed)} /><Fig k="Strecke" v={km(s.dist, 2)} u={t ? `von ${km(s.total)} km` : 'km'} /><Fig k="Bergauf" v={num(s.up)} u="m" /><Fig k="Energie" v={num(s.kcal)} u="kcal" /></dl>
-        {wide && manual}<div className="row acts">{s.status === 'paused' ? <button className="btn main big" onClick={() => s.resume()}>Weiter</button> : <button className="btn big" onClick={() => s.pause()}>Pause</button>}<Confirm className="btn big" ask="Wirklich beenden?" first={bike ? undefined : () => s.pause()} run={() => { s.finish(); nav('/fahren'); }}>Beenden</Confirm></div></div>
+        {wide && manual}<div className="row acts">{!wide && <button className="btn big" onClick={() => setDark(true)}>Abdunkeln</button>}{s.status === 'paused' ? <button className="btn main big" onClick={() => s.resume()}>Weiter</button> : <button className="btn big" onClick={() => s.pause()}>Pause</button>}<Confirm className="btn big" ask="Wirklich beenden?" first={bike ? undefined : () => s.pause()} run={() => { s.finish(); nav('/fahren'); }}>Beenden</Confirm></div></div>
     </section>
   </main>;
 }

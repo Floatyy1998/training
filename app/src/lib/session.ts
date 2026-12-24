@@ -208,7 +208,9 @@ class Session extends Store {
     const o = this.audio.createOscillator(), g = this.audio.createGain(); o.frequency.value = hz; g.gain.value = .2;
     o.connect(g); g.connect(this.audio.destination); o.start(); o.stop(this.audio.currentTime + ms / 1000);
   }
-  private async wake() { try { this.lock = await navigator.wakeLock.request('screen'); } catch { /* nicht unterstützt */ } }
+  /** Hält die Seite den Bildschirm gerade wach? */
+  get awake() { return !!this.lock && !this.lock.released; }
+  private async wake() { if (this.awake) return; try { this.lock = await navigator.wakeLock.request('screen'); } catch { /* nicht unterstützt */ } this.emit(); }
   get workoutLeft() { return this.steps.length ? totalTime(this.steps.slice(this.step + 1)) + this.rest : 0; }
 }
 /** Die Vorführung läuft im Zeitraffer, damit man in Sekunden etwas sieht */
