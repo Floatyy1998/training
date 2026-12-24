@@ -207,7 +207,7 @@ export class Trainer extends Device {
 export const MOVING = .15;
 export class Treadmill extends Device {
   label = 'Laufband'; protected tries = 8;
-  canIncline = false; canDrive = false; starting = false; warn = ''; auto = false; minInc = 0; maxInc = 15; confirmedInc: number | null = null;
+  canIncline = false; canDrive = false; starting = false; warn = ''; auto = load('neigung', true); minInc = 0; maxInc = 15; confirmedInc: number | null = null;
   private ctl: Control | null = null; private busy = false; private wantInc: number | null = null; private fails = 0; private lastTry = 0;
   private turn = 0; private order = 0; private halted = false; private warnFor: 'start' | 'stop' = 'start'; private rolled = false;
   /** Tempo in km/h: base ist das eingestellte, goal das am Berg gerade gewollte */
@@ -346,8 +346,10 @@ export class Treadmill extends Device {
   }
   private noSpeed() { this.canSpeed = false; this.goal = null; this.error = 'Das Laufband nimmt das Tempo nicht an. Stell es bitte am Gerät ein.'; }
   setTilt(g: number) { this.tilt = Math.min(this.maxInc, Math.max(this.minInc, g)); this.fails = 0; this.lastTry = 0; this.confirmedInc = null; this.emit(); }
-  setAuto(on: boolean) { this.auto = on; this.fails = 0; this.confirmedInc = null; this.emit(); }
-  /** Neigung nachführen: nur auf Wunsch, nur bei laufendem Band, höchstens alle 5 s */
+  /** Fährt die Neigung gerade von selbst mit? */
+  get following() { return this.auto && this.canIncline; }
+  setAuto(on: boolean) { this.auto = on; save('neigung', on); this.fails = 0; this.confirmedInc = null; this.emit(); }
+  /** Neigung nachführen: abschaltbar, nur bei laufendem Band, höchstens alle 5 s */
   follow(route: number | null) {
     const g = this.auto && route !== null ? route : this.tilt; if (g === null || !this.ctl || !this.canIncline || this.busy || this.order || !this.rolling) return;
     const v = Math.round(Math.min(this.maxInc, Math.max(this.minInc, g)) * 2) / 2;
