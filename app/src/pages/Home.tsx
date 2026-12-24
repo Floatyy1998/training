@@ -20,6 +20,7 @@ export function Home() {
   // Vorschlag des Tages: wechselt täglich, passend zur zuletzt gewählten Sportart
   const pick = useMemo(() => { const l = classics.filter(c => c.sport === session.sport); return l[Math.floor(Date.now() / 864e5) % l.length]; }, []);
   return <main className="page home">
+    {session.held && !session.result && <Note>Dein Training wurde unterbrochen. <Link to="/fahren">Weitermachen oder speichern</Link></Note>}
     {session.result && <Note>Dein letztes Training ist noch nicht gespeichert. <Link to="/fahren">Jetzt ansehen</Link></Note>}
     <Link to={'/fahren?strecke=' + pick.key} className="today"><div><h1>{pick.name}</h1><p>{km(pick.len)} Kilometer, {num(pick.up)} Höhenmeter. Dein Vorschlag für heute.</p><span className="btn main big">Strecke fahren</span></div><Profile track={toInfo(pick).track} /></Link>
     <div className="cols">

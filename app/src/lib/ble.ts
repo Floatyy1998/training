@@ -312,6 +312,13 @@ export class Treadmill extends Device {
   }
   /** Tempo in m/s, das die Seite bei Steigung g einstellen wird. null: das Band wird von Hand bedient */
   speedAt(g: number, k: number) { return this.demo || !this.canSpeed || this.base === null ? null : Math.min(this.base, this.maxV, Math.max(this.minV, this.base * Math.min(1, easing(g, k) / Math.max(this.ref, easing(g, k))))) / 3.6; }
+  /** Nach dem Neuladen: Läuft das Band noch so schnell, wie die Seite es zuletzt eingestellt hat, gilt das alte Tempo weiter.
+   *  Hat es inzwischen jemand am Gerät verstellt, übernimmt steer() dessen Wert */
+  takeOver(base: number, g: number, k: number) {
+    this.base = Math.min(this.maxV, Math.max(this.minV, base)); this.own = false; if (!this.rolling) return;
+    const v = this.speed! * 3.6; if (Math.abs(v - this.base * easing(g, k)) > .35) return;
+    this.own = this.arrived = true; this.quick = false; this.ref = 1; this.sentV = v; this.sentAt = Date.now();
+  }
   /** Tempo nachführen, regelmäßig aufrufen. Von selbst nie schneller als das eingestellte Tempo, nie bei stehendem Band.
    *  Drückt jemand am Gerät, gilt dessen Wert */
   steer(g: number, k: number) {

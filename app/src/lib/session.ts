@@ -2,7 +2,7 @@ import { Store, load, save } from './store';
 import { moving, type Part } from './parts';
 import { rideTime, runTime } from './eta';
 import { MOVING, belt, strap, trainer } from './ble';
-import { ascent, at, climbs, interp, length, type Climb, type Track } from './geo';
+import { ascent, at, climbs, decode, encode, interp, length, type Climb, type Track } from './geo';
 import { avg, bestAvg, normalized, rideStep, runKcalMin, tss } from './metrics';
 import { totalTime, unfold, type Step, type Workout } from './workouts';
 import type { Series } from './tcx';
@@ -20,6 +20,13 @@ export type Result = {
 };
 type Status = 'idle' | 'running' | 'paused' | 'done';
 type Raw = Series & { h: number[]; e: number[] };
+/** Laufendes Training, wie es alle paar Sekunden gesichert wird. Ältere Fassungen kannten die letzten Felder noch nicht */
+type Meta = Pick<Result, 'sport' | 'start' | 'demo' | 'route' | 'workoutName' | 'done'> & { elapsed: number; dist: number; up: number; kcal: number; parts?: Part[]; at?: number; step?: number; rest?: number; mode?: 'grade' | 'erg'; manual?: number; base?: number | null };
+/** Was sich unterwegs nicht ändert, wird nur beim Start gesichert */
+type Fixed = { start: number; pts: string | null; ghost: Ghost | null; workout: Workout | null };
+export type Held = { raw: Raw; meta: Meta; at: number; track: Track | null; ghost: Ghost | null; workout: Workout | null };
+/** So lange lässt sich ein unterbrochenes Training fortsetzen, danach nur noch speichern */
+const RESUME = 12 * 3600000;
 const emptyRaw = (): Raw => ({ t: [], d: [], v: [], w: [], c: [], g: [], h: [], e: [] });
 
 class Session extends Store {
@@ -29,6 +36,8 @@ class Session extends Store {
   mode: 'grade' | 'erg' = 'grade'; manual = 0; erg = load('erg', 150);
   steps: Step[] = []; step = 0; rest = 0; climbs: Climb[] = [];
   result: Result | null = load<Result | null>('result', null);
+  /** Durch Neuladen oder Absturz unterbrochenes Training, bis man es fortsetzt, speichert oder verwirft */
+  held: Held | null = null; private tabs: BroadcastChannel | null = null;
   /** Sekunden, bis das Laufband startet. 0: es wird nicht gezählt */
   count = 0; private timer = 0;
   strideFrom: number | null = null; private parts: Part[] = [];
@@ -37,15 +46,20 @@ class Session extends Store {
 
   constructor() {
     super();
-    const d = load<{ raw: Raw; meta: Pick<Result, 'sport' | 'start' | 'demo' | 'route' | 'workoutName' | 'done'> & { elapsed: number; dist: number; up: number; kcal: number; parts?: Part[] } } | null>('draft', null);
-    // Nach Absturz oder Neuladen: angefangenes Training als Ergebnis anbieten
-    if (d && (d.raw?.t?.length ?? 0) > 60 && !this.result) {
-      Object.assign(this, { sport: d.meta.sport, start: d.meta.start, demo: d.meta.demo, elapsed: d.meta.elapsed, dist: d.meta.dist, up: d.meta.up, kcal: d.meta.kcal, raw: d.raw, finished: d.meta.done, parts: d.meta.parts ?? [] });
-      this.result = this.summarize(d.meta.route, d.meta.workoutName); save('result', this.result); this.reset();
+    const d = load<{ raw: Raw; meta: Meta } | null>('draft', null), n = d?.raw?.t?.length ?? 0;
+    if (d && n > 20 && !d.meta.demo) {
+      const f = load<Fixed | null>('draftFix', null), fix = f?.start === d.meta.start ? f : null;
+      this.held = { ...d, at: d.meta.at ?? d.meta.parts?.at(-1)?.bis ?? d.meta.start + d.meta.elapsed * 1000, track: fix?.pts ? decode(fix.pts) : null, ghost: fix?.ghost ?? null, workout: fix?.workout ?? null };
+      this.sport = d.meta.sport; if (d.meta.done && !this.result) this.keepHeld();
     }
-    save('draft', null);
+    // Läuft das Training noch in einem anderen Tab, gehört es dorthin
+    try {
+      this.tabs = new BroadcastChannel('rampe'); this.tabs.postMessage('frage');
+      this.tabs.onmessage = e => { if (e.data === 'frage') { if (this.status !== 'idle') this.tabs!.postMessage('meins'); } else if (this.held) { this.held = null; this.emit(); } };
+    } catch { /* nicht unterstützt */ }
     setInterval(() => this.tick(), 250);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && this.status === 'running') this.wake(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.store(); else if (this.status === 'running') this.wake(); });
+    addEventListener('pagehide', () => this.store());
   }
   setSettings(s: Partial<Settings>) { this.settings = { ...this.settings, ...s }; save('settings', this.settings); this.emit(); }
   setSport(s: Sport) { if (this.status !== 'idle') return; this.sport = s; save('sport', s); if (s === 'run') this.workout = null; this.ghost = null; this.emit(); }
@@ -89,11 +103,49 @@ class Session extends Store {
     this.demo = this.device.demo; this.raw = emptyRaw();
     Object.assign(this, { elapsed: 0, dist: 0, up: 0, kcal: 0, v: 0, step: 0, start: Date.now(), parts: [], last: Date.now(), still: 0, finished: false, goalLeft: null, goalAt: -99, meanV: 0, meanW: 0, autoPaused: false, strideFrom: null, manual: 0, mode: 'grade' });
     this.steps = this.workout && this.sport === 'bike' ? unfold(this.workout.b) : []; this.rest = this.steps[0]?.s ?? 0;
+    if (this.sport === 'run' && !this.demo) { belt.base = this.settings.pace; belt.tilt = null; }
+    this.go();
+  }
+  private go() {
     this.climbs = this.route ? climbs(this.route.track) : [];
     try { this.audio ??= new AudioContext(); this.audio.resume(); } catch { /* ohne Ton */ }
-    if (this.sport === 'run' && !this.demo) { belt.base = this.settings.pace; belt.tilt = null; }
+    if (!this.demo) { const r = this.route; save('draftFix', { start: this.start, pts: r && encode(r.track), ghost: this.ghost, workout: this.steps.length ? this.workout : null } satisfies Fixed); this.tabs?.postMessage('meins'); }
     this.status = 'running'; this.locate(); this.drive(); this.wake(); this.launch(); this.emit();
   }
+  /** Zwischenstand sichern, damit nach Neuladen oder Absturz nichts fehlt */
+  private store() {
+    if ((this.status !== 'running' && this.status !== 'paused') || this.demo || !this.raw.t.length) return;
+    this.savedAt = Date.now(); const r = this.route;
+    save('draft', { raw: this.raw, meta: { sport: this.sport, start: this.start, demo: false, elapsed: this.elapsed, dist: this.dist, up: this.up, kcal: this.kcal, parts: this.parts, done: this.finished, route: r && { key: r.key, name: r.name, vis: r.vis, poly: r.poly }, workoutName: this.workout?.name ?? null,
+      at: this.savedAt, step: this.steps.length ? this.step : -1, rest: this.rest, mode: this.mode, manual: this.manual, base: this.sport === 'run' ? belt.base : null } satisfies Meta });
+  }
+  /** Fehlt die Strecke, muss sie erst nachgeladen werden */
+  get heldReady() { const h = this.held; return !!h && (!h.meta.route || !!h.track); }
+  get heldFresh() { return !!this.held && Date.now() - this.held.at < RESUME; }
+  setHeldTrack(t: Track) { if (this.held) { this.held = { ...this.held, track: t }; this.emit(); } }
+  /** Gesicherte Werte übernehmen. Start, Zeit, Strecke und Abschnitte bleiben: Es ist weiter dasselbe Training */
+  private restore(h: Held) {
+    const m = h.meta;
+    this.route = m.route && h.track ? { ...m.route, track: h.track } : null; this.ghost = h.ghost; this.raw = h.raw;
+    Object.assign(this, { sport: m.sport, demo: false, start: m.start, elapsed: m.elapsed, dist: m.dist, up: m.up, kcal: m.kcal, parts: m.parts ?? [], finished: m.done });
+    this.held = null;
+  }
+  /** An derselben Stelle weitermachen */
+  continueHeld() {
+    const h = this.held; if (!h || this.status !== 'idle' || !this.heldReady || !this.heldFresh || this.device.state !== 'on') return;
+    this.restore(h); const m = h.meta, plan = h.workout && (m.step ?? -1) >= 0 ? unfold(h.workout.b) : [];
+    this.workout = plan.length ? h.workout : null; this.steps = plan; this.step = plan.length ? Math.min(m.step!, plan.length - 1) : 0; this.rest = plan.length ? m.rest ?? plan[this.step].s : 0;
+    Object.assign(this, { v: 0, last: Date.now(), still: 0, goalLeft: null, goalAt: -99, meanV: m.elapsed ? m.dist / m.elapsed : 0, meanW: avg(h.raw.w.slice(-300)), autoPaused: false, strideFrom: null, manual: m.manual ?? 0, mode: m.mode ?? 'grade' });
+    if (this.sport === 'run') { belt.tilt = null; this.locate(); belt.takeOver(m.base ?? this.settings.pace, this.grade, this.settings.ease); }
+    this.go(); this.store();
+  }
+  /** Nicht weitermachen, nur das Bisherige behalten */
+  keepHeld() {
+    const h = this.held; if (!h) return; this.restore(h);
+    this.result = this.summarize(h.meta.route, h.meta.workoutName); save('result', this.result); this.forget(); this.reset(); this.emit();
+  }
+  dropHeld() { this.held = null; this.forget(); this.emit(); }
+  private forget() { save('draft', null); save('draftFix', null); this.tabs?.postMessage('meins'); }
   /** Laufband hörbar ankündigen, dann starten. Die Zeit läuft erst, wenn es sich bewegt */
   launch() {
     clearTimeout(this.timer); this.count = 0;
@@ -113,7 +165,7 @@ class Session extends Store {
     const counting = this.count > 0; clearTimeout(this.timer); this.count = 0;
     if (this.sport === 'bike') trainer.release(); else if (!this.demo && !(counting && !belt.rolling)) belt.halt(soft);
   }
-  pause() { if (this.status === 'running') { this.status = 'paused'; this.halt(true); this.emit(); } }
+  pause() { if (this.status === 'running') { this.status = 'paused'; this.halt(true); this.store(); this.emit(); } }
   resume() { if (this.status === 'paused') { this.status = 'running'; this.last = Date.now(); this.still = 0; this.drive(); this.wake(); this.launch(); this.emit(); } }
   /** stop: Laufband anhalten. Am Ende der Strecke nicht, damit es nicht unerwartet unter den Füßen bremst */
   finish(stop = true) {
@@ -122,7 +174,7 @@ class Session extends Store {
     this.lock?.release().catch(() => {}); this.lock = null;
     if (this.device.demo) this.device.disconnect();
     const r = this.route, res = this.raw.t.length > 5 ? this.summarize(r && { key: r.key, name: r.name, vis: r.vis, poly: r.poly }, this.workout?.name ?? null) : null;
-    this.result = res; save('result', res); save('draft', null); this.reset(); this.emit();
+    this.result = res; save('result', res); this.forget(); this.reset(); this.emit();
   }
   clearResult() { this.result = null; save('result', null); this.emit(); }
   private reset() { this.status = 'idle'; this.steps = []; this.elapsed = this.dist = this.up = this.kcal = this.v = 0; this.finished = false; this.raw = emptyRaw(); }
@@ -181,10 +233,7 @@ class Session extends Store {
       if (this.rest <= 0) this.nextStep(this.rest);
     }
     this.record(w); this.drive();
-    if (now - this.savedAt > 10000) {
-      this.savedAt = now; const r = this.route;
-      save('draft', { raw: this.raw, meta: { sport: this.sport, start: this.start, demo: this.demo, elapsed: this.elapsed, dist: this.dist, up: this.up, kcal: this.kcal, parts: this.parts, done: this.finished, route: r && { key: r.key, name: r.name, vis: r.vis, poly: r.poly }, workoutName: this.workout?.name ?? null } });
-    }
+    if (now - this.savedAt > 10000) this.store();
     if (this.finished) { this.beep(1320, 900); this.finish(false); return; }
     this.emit();
   }

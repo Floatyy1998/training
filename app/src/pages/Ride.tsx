@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { belt, hasBluetooth, strap, trainer } from '../lib/ble';
 import { account, classics, failText, GROUPS, toInfo, type RouteDoc } from '../lib/data';
-import { at, interp } from '../lib/geo';
+import { at, interp, length } from '../lib/geo';
 import { easing } from '../lib/pace';
 import { km, num, pace, time } from '../lib/format';
 import { gradeColor, zoneColor } from '../lib/metrics';
@@ -20,7 +20,7 @@ const MapView = lazy(() => import('../components/MapView'));
 export function Ride() {
   const s = useStore(session);
   if (s.result && s.status === 'idle') return <Summary />;
-  return s.status === 'idle' ? <Setup /> : <Cockpit />;
+  return s.status !== 'idle' ? <Cockpit /> : s.held ? <Resume /> : <Setup />;
 }
 
 function DeviceRow({ d, name, hint, other }: { d: typeof trainer | typeof belt | typeof strap; name: string; hint: string; other?: boolean }) {
@@ -98,6 +98,28 @@ function Setup() {
     <div className="startbar"><button className="btn main huge" disabled={dev.state !== 'on' || !!wanted} onClick={() => s.begin()}>{bike ? 'Losfahren' : 'Loslaufen'}</button>
       <button className="btn huge" onClick={() => s.begin(true)} disabled={dev.state === 'on' || !!wanted}>Vorführung starten</button>
       <p className="dim">{wanted ? 'Die Strecke lädt noch.' : dev.state === 'on' ? 'Alles bereit.' : `Zum Start fehlt noch ${bike ? 'der Radtrainer' : 'das Laufband'}. Die Vorführung zeigt alles ohne Gerät, ${DEMO_SPEED}-mal so schnell.`}</p></div>
+  </main>;
+}
+
+/** Nach Neuladen oder Absturz: an derselben Stelle weitermachen, speichern oder verwerfen */
+function Resume() {
+  const s = useStore(session), a = useStore(account), h = s.held!, m = h.meta, bike = m.sport === 'bike', dev = bike ? trainer : belt; useStore(dev as typeof trainer);
+  const [err, setErr] = useState(''), go = bike ? 'Weiterfahren' : 'Weiterlaufen', key = m.route?.key, need = !!key && !h.track, fresh = s.heldFresh;
+  useEffect(() => {
+    if (!need) return; let on = true; setErr('');
+    account.route(key!).then(r => { if (!on) return; if (r) session.setHeldTrack(toInfo(r).track); else setErr(a.uid ? 'Die Strecke gibt es nicht mehr. Du kannst das Training noch speichern.' : 'Melde dich an, damit die Strecke wieder geladen wird.'); }, e => on && setErr(failText(e)));
+    return () => { on = false; };
+  }, [key, need, a.uid]);
+  const pace = m.base ?? s.settings.pace;
+  return <main className="page mid setup resume"><h1>{fresh ? go + '?' : 'Unterbrochenes Training'}</h1>
+    <p>{m.route ? <>Dein Training auf <b>{m.route.name}</b> wurde unterbrochen.</> : 'Dein Training wurde unterbrochen.'} {fresh ? 'Mach an derselben Stelle weiter, es bleibt ein einziges Training.' : 'Es ist zu lange her, um weiterzumachen. Speichern kannst du es noch.'}</p>
+    {h.track && <Profile track={h.track} pos={m.dist} className="mid" />}
+    <dl className="figs wide"><Fig k="Zeit" v={time(m.elapsed)} /><Fig k="Strecke" v={km(m.dist, 2)} u={h.track ? `von ${km(length(h.track))} km` : 'km'} /><Fig k="Bergauf" v={num(m.up)} u="m" /><Fig k="Energie" v={num(m.kcal)} u="kcal" /></dl>
+    <Note bad>{err}</Note>
+    {fresh && <><ul className="devices">{bike ? <DeviceRow key="t" d={trainer} name="Radtrainer" hint="Nach dem Neuladen neu verbinden" other /> : <DeviceRow key="b" d={belt} name="Laufband" hint="Nach dem Neuladen neu verbinden" other />}<DeviceRow key="h" d={strap} name="Pulsgurt" hint="Nur wenn du einen trägst" other /></ul>
+      {!bike && <><p className="dim">{belt.state !== 'on' ? 'Läuft das Band noch, halte es am Gerät an oder verbinde es wieder.' : belt.rolling ? 'Dein Band läuft noch. Die Zeit zählt weiter, sobald du auf „Weiterlaufen“ tippst.' : belt.canDrive ? `Beim Weiterlaufen startet das Band wieder${belt.canSpeed ? ` und geht langsam auf ${num(pace, 1)} km/h` : ''}. Trag den Sicherheitsclip.` : 'Starte das Band am Gerät, dann läuft die Zeit weiter.'}</p><BeltStop /></>}</>}
+    {fresh && <div className="startbar"><button className="btn main huge" disabled={dev.state !== 'on' || !s.heldReady} onClick={() => s.continueHeld()}>{go}</button></div>}
+    <div className="row"><button className={'btn big' + (fresh ? '' : ' main')} onClick={() => s.keepHeld()}>Beenden und speichern</button><Confirm className="btn big" ask="Wirklich verwerfen?" run={() => s.dropHeld()}>Verwerfen</Confirm></div>
   </main>;
 }
 
