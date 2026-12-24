@@ -58,3 +58,18 @@ test('Steile Rampen bleiben steil, Rauschen wird keine Rampe', () => {
   // Lange Strecken behalten 10 m Abstand, auch nach dem Speichern
   const long = Array.from({ length: 4001 }, (_, i) => { const d = i * 20; return [47 + d * deg, 8, 100 + Math.max(0, Math.min(120, d - 40000)) * .24] as [number, number, number]; }), t = decode(encode(buildTrack(long))); assert.ok(max(t) > 20, String(max(t))); assert.ok(encode(buildTrack(long)).length < 90000);
 });
+
+test('Zuschauen: Position läuft gleichmäßig weiter, nie rückwärts, und bleibt nah dran', async () => {
+  const { glide } = await import('../src/lib/glide.ts');
+  // Radfahrer beschleunigt von 5 auf 10 m/s, alle 5 s kommt eine Meldung an
+  let real = 0, v = 5, msg = { d: 0, v: 5, t: 0 }, g: { d: number; v: number; t: number } | undefined, worst = 0, back = 0, jump = 0;
+  for (let t = 0; t <= 60000; t += 250) {
+    if (t) { v = Math.min(10, 5 + t / 8000); real += v * .25; }
+    if (t % 5000 === 0) msg = { d: real, v, t };
+    const was = g?.d ?? 0; g = glide(g, msg.d + msg.v * (t - msg.t) / 1000, msg.v, t);
+    worst = Math.max(worst, Math.abs(g.d - real)); back = Math.min(back, g.d - was); jump = Math.max(jump, g.d - was);
+  }
+  assert.ok(back >= 0); assert.ok(worst < 8, String(worst)); assert.ok(jump < 5, String(jump));
+  assert.equal(glide({ d: 100, v: 3, t: 0 }, 96, 0, 1000).d, 100); // steht: nicht zurückrutschen
+  assert.equal(glide({ d: 100, v: 3, t: 0 }, 900, 3, 1000).d, 900); // weit weg: springen
+});

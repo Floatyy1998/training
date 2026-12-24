@@ -1,3 +1,4 @@
+import { glide, type Glide } from './glide';
 import { createUserWithEmailAndPassword, deleteUser, EmailAuthProvider, onAuthStateChanged, reauthenticateWithCredential, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { addDoc, arrayRemove, arrayUnion, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, startAt, endAt, updateDoc, where, writeBatch, type DocumentData, type Timestamp } from 'firebase/firestore';
 import { auth, db } from './firebase';
@@ -18,7 +19,8 @@ export type Activity = {
 };
 export type HrData = { avg: number; max: number; hr: number[] };
 export type RouteDoc = { key: string; id: string; uid: string | null; name: string; sport: Sport; place: string; len: number; up: number; top: number; poly: string; pts: string; vis: RouteInfo['vis']; group?: string; land?: string };
-export type Live = { uid: string; sport: Sport; at: number; start: number; dist: number; elapsed: number; v: number; w: number; grade: number; routeKey: string | null; routeName: string | null; lat: number | null; lon: number | null };
+/** at: Uhr des Servers, got: wann es hier ankam. still: steht gerade */
+export type Live = { uid: string; sport: Sport; at: number; got: number; still?: boolean; steps?: number; up?: number; start: number; dist: number; elapsed: number; v: number; w: number; grade: number; routeKey: string | null; routeName: string | null; lat: number | null; lon: number | null };
 /** Was das Handy an den zweiten Bildschirm schickt */
 export type Mirror = { sport: Sport; status: 'running' | 'paused'; rolling: boolean; linked: boolean; demo: boolean; dist: number; elapsed: number; up: number; kcal: number; v: number; grade: number; w: number | null; cad: number | null; hr: number | null; target: number | null; steps: number; routeKey: string | null; routeName: string | null };
 export const COLORS = ['#ffd12e', '#ff9838', '#ff6a5e', '#ff8fc7', '#b79bff', '#62b2ff', '#4fd1c5', '#4fd18a'];
@@ -49,7 +51,7 @@ class Account extends Store {
     super();
     onAuthStateChanged(auth, u => { if (!this.creating) this.enter(u); });
     session.subscribe(() => { this.pushLive(); this.pushMirror(); });
-    setInterval(() => { if (this.live.size) this.emit(); this.pushMirror(); }, 5000);
+    setInterval(() => { if (this.live.size) this.emit(); this.pushLive(); this.pushMirror(); }, 5000);
     addEventListener('pagehide', () => { if (this.liveOn && this.user) deleteDoc(doc(db, 'live', this.user.uid)).catch(() => {}); });
   }
   private async enter(u: User | null) {
@@ -207,21 +209,40 @@ class Account extends Store {
     const want = new Set(this.friends.map(f => f.uid));
     for (const [id, stop] of this.liveStops) if (!want.has(id)) { stop(); this.liveStops.delete(id); this.live.delete(id); }
     for (const id of want) if (!this.liveStops.has(id)) this.liveStops.set(id, onSnapshot(doc(db, 'live', id), s => {
-      if (s.exists()) this.live.set(id, { ...s.data({ serverTimestamps: 'estimate' }), uid: id, at: (s.data({ serverTimestamps: 'estimate' }).at as Timestamp).toMillis() } as Live); else this.live.delete(id);
+      if (s.exists()) {
+        // Nur die erste Meldung kann alt sein. Danach zählt die Ankunft, damit falsch gehende Uhren nicht stören
+        const x = s.data({ serverTimestamps: 'estimate' }), at = (x.at as Timestamp).toMillis(), was = this.live.get(id);
+        this.live.set(id, { ...x, uid: id, at, got: !was ? Math.min(at, Date.now()) : was.at === at ? was.got : Date.now() } as Live);
+      } else { this.live.delete(id); this.glides.delete(id); }
       this.emit();
     }, () => { this.liveStops.delete(id); this.live.delete(id); setTimeout(() => { if (this.user) this.watchLive(); }, 5000); })); // abgelehnte Abfrage später neu versuchen
   }
-  get liveNow() { return [...this.live.values()].filter(l => Date.now() - l.at < 45000); }
+  get liveNow() { return [...this.live.values()].filter(l => Date.now() - l.got < 45000); }
+  private glides = new Map<string, Glide & { key: string }>();
+  /** Wo ist jemand jetzt? Zwischen zwei Meldungen läuft die Position mit dem letzten Tempo weiter */
+  where(l: Live, total = Infinity): Glide {
+    const now = Date.now(), key = l.start + ' ' + l.routeKey, was = this.glides.get(l.uid);
+    const g = glide(was?.key === key ? was : undefined, Math.min(total, l.dist + l.v * Math.min(20, (now - l.got) / 1000)), l.v, now), r = { ...g, d: Math.min(total, g.d) };
+    this.glides.set(l.uid, { ...r, key }); return r;
+  }
+  private sent = { d: 0, v: 0, still: false }; private rest = 0; private liveBusy = false; private soon: number | undefined;
   private pushLive() {
-    const s = session, on = s.status === 'running' && !s.demo && s.settings.live && !!this.uid && !!this.profile;
-    if (!on) { if (this.liveOn && s.status !== 'running') this.stopLive(); return; }
-    if (Date.now() - this.lastLive < 10000 || s.autoPaused) return;
-    this.lastLive = Date.now(); this.liveOn = true;
+    const s = session, on = s.status !== 'idle' && !s.demo && s.settings.live && !!this.uid && !!this.profile;
+    if (!on) { if (this.liveOn && s.status === 'idle') this.stopLive(); return; }
+    // In der Pause bleibt man bis zu 10 Minuten sichtbar
+    const now = Date.now(), move = s.status === 'running' && !s.autoPaused && s.device.state === 'on', v = move ? s.v : 0, gap = now - this.lastLive;
+    if (move) this.rest = 0; else { if (!this.liveOn) return; this.rest ||= now; if (now - this.rest > 600000) { this.stopLive(); return; } }
+    // Zuschauer rechnen selbst weiter. Neu schicken, sobald ihre Rechnung nicht mehr stimmt, sonst nur ab und zu
+    const run = s.sport === 'run', off = Math.abs(s.dist - this.sent.d - this.sent.v * gap / 1000);
+    const due = !this.liveOn || (!move !== this.sent.still ? gap >= 1000 : !move ? gap >= 28000 : gap >= 3000 && (off > (run ? 2 : 6) || Math.abs(v - this.sent.v) > .5 || gap >= (run ? 10000 : 5000)));
+    // Pause und Weiter gleich nachreichen, wenn es gerade zu früh ist
+    if (!due || this.liveBusy) { if (this.liveOn && !move !== this.sent.still) this.soon ??= window.setTimeout(() => { this.soon = undefined; this.pushLive(); }, 500); return; }
+    this.lastLive = now; this.liveOn = true; this.liveBusy = true; this.sent = { d: s.dist, v, still: !move };
     // Private Strecken verraten nie ihren Ort
     const open = s.route && s.route.vis !== 'private' ? s.route : null, p = open ? { lat: at5(open.track, s.dist, 'lat'), lon: at5(open.track, s.dist, 'lon') } : { lat: null, lon: null };
-    setDoc(doc(db, 'live', this.uid!), { sport: s.sport, at: serverTimestamp(), start: s.start, dist: Math.round(s.dist), elapsed: Math.round(s.elapsed), v: Math.round(s.v * 100) / 100, w: Math.round(s.power ?? 0), grade: Math.round(s.grade * 10) / 10, routeKey: open?.key ?? null, routeName: open?.name ?? null, ...p }).catch(() => {});
+    setDoc(doc(db, 'live', this.uid!), { sport: s.sport, at: serverTimestamp(), start: s.start, dist: Math.round(s.dist * 10) / 10, elapsed: Math.round(s.elapsed), v: Math.round(v * 100) / 100, still: !move, steps: run ? s.stepCount : 0, up: Math.round(s.up), w: move ? Math.round(s.power ?? 0) : 0, grade: Math.round(s.grade * 10) / 10, routeKey: open?.key ?? null, routeName: open?.name ?? null, ...p }).catch(() => {}).finally(() => { this.liveBusy = false; });
   }
-  private async stopLive() { if (!this.liveOn || !this.uid) return; this.liveOn = false; this.lastLive = 0; await deleteDoc(doc(db, 'live', this.uid)).catch(() => {}); }
+  private async stopLive() { if (!this.liveOn || !this.uid) return; this.liveOn = false; this.lastLive = 0; this.liveBusy = false; await deleteDoc(doc(db, 'live', this.uid)).catch(() => {}); }
 
   // Zweiter Bildschirm: Das Gerät mit Bluetooth schickt nur, solange anderswo jemand mit demselben Konto zuschaut
   private viewers: (() => void) | null = null; private wanted = 0; private mirrored = 0; private sending = false;

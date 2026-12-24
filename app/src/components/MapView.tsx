@@ -11,7 +11,7 @@ import { PATHS } from './ui';
 setWorkerUrl(workerUrl);
 addProtocol('luft', async (q, abort) => { const [id, z, x, y] = q.url.slice(7).split('/'); if (id === 'sat') { const r = await fetch(satellite(+z, +x, +y), { signal: abort.signal }); if (!r.ok) throw new Error('Satellitenbild ' + r.status); return { data: await r.arrayBuffer() }; } return { data: (await tile(REGIONS.find(r => r.id === id)!, +z, +x, +y, abort.signal)).data }; });
 
-export type Pin = { id: string; lat: number; lon: number; color: string; name: string; me?: boolean; ghost?: boolean; icon?: 'bike' | 'run' };
+export type Pin = { id: string; lat: number; lon: number; color: string; name: string; me?: boolean; /** Diesem Punkt folgt die Kamera */ lead?: boolean; ghost?: boolean; icon?: 'bike' | 'run' };
 /** Position auf der Strecke in m und Tempo in m/s, damit die Kamera zwischen zwei Messwerten weitergleitet */
 export type Follow = { d: number; v: number };
 type Look = 'luft' | 'fiord' | 'liberty';
@@ -112,8 +112,8 @@ export default function MapView({ track, pins = [], follow, className = '', inse
         }
       }
       for (const x of list.values()) {
-        const to = x.to.me && me ? me : x.to; if (to.lat === x.lat && to.lon === x.lon) continue;
-        const near = Math.abs(to.lat - x.lat) + Math.abs(to.lon - x.lon) < 1e-7, k = x.to.me || near ? 1 : soft; x.lat += (to.lat - x.lat) * k; x.lon += (to.lon - x.lon) * k; if (k === 1) { x.lat = to.lat; x.lon = to.lon; } x.k.setLngLat([x.lon, x.lat]);
+        const on = x.to.me || x.to.lead, to = on && me ? me : x.to; if (to.lat === x.lat && to.lon === x.lon) continue;
+        const near = Math.abs(to.lat - x.lat) + Math.abs(to.lon - x.lon) < 1e-7, k = on || near ? 1 : soft; x.lat += (to.lat - x.lat) * k; x.lon += (to.lon - x.lon) * k; if (k === 1) { x.lat = to.lat; x.lon = to.lon; } x.k.setLngLat([x.lon, x.lat]);
       }
     };
     raf = requestAnimationFrame(frame);
@@ -148,13 +148,13 @@ export default function MapView({ track, pins = [], follow, className = '', inse
     const all = flying && track && !pins.some(p => p.me) ? [...pins, { id: 'me', ...at(track, 0), color: '#ffd12e', name: '', me: true, icon }] : pins;
     for (const p of all) {
       seen.add(p.id); const x = list.get(p.id); if (x) { x.to = p; continue; }
-      const el = document.createElement('div'); el.className = 'pin' + (p.me ? ' me' : '') + (p.ghost ? ' ghost' : ''); el.style.setProperty('--c', p.color);
+      const el = document.createElement('div'); el.className = 'pin' + (p.me ? ' me' : '') + (p.lead ? ' lead' : '') + (p.ghost ? ' ghost' : ''); el.style.setProperty('--c', p.color);
       if (p.icon) { const g = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), d = document.createElementNS('http://www.w3.org/2000/svg', 'path'); g.setAttribute('viewBox', '0 0 24 24'); d.setAttribute('d', PATHS[p.icon]); g.append(d); el.append(g); el.classList.add('withicon'); }
       if (!p.me && p.name) { const n = document.createElement('span'); n.textContent = p.name; el.append(n); }
       list.set(p.id, { k: new Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(m), lat: p.lat, lon: p.lon, to: p });
     }
     for (const [id, x] of list) if (!seen.has(id)) { x.k.remove(); list.delete(id); }
-    if (!follow && !track && ready && pins.length) { const key = pins.map(p => p.id).sort().join(); if (s.fitted !== key) { s.fitted = key; const b = new LngLatBounds(); pins.forEach(p => b.extend([p.lon, p.lat])); m.fitBounds(b, { padding: 90, maxZoom: 12, duration: 800 }); } }
+    if (!follow && !track && ready && pins.length) { const key = pins.map(p => p.id).sort().join(); if (s.fitted !== key) { s.fitted = key; const b = new LngLatBounds(); pins.forEach(p => b.extend([p.lon, p.lat])); m.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); s.cam = null; m.fitBounds(b, { padding: 90, maxZoom: 12, pitch: s.tilt ? 48 : 0, bearing: 0, duration: 800 }); } }
   });
   const fly = () => { if (s.fly) return stopFly(); if (!track) return; const L = length(track); s.zoom = null; s.cam = null; s.hold = 0; s.fly = { d: 0, speed: L / Math.max(25, Math.min(90, L / 260)) }; setFlying(true); };
   return <div className={'map ' + className}>{fail ? <p className="empty">Die Karte braucht WebGL. Schalte im Browser die Hardwarebeschleunigung ein.</p> : <div ref={box} className="mapbox" style={ready && tilt ? { background: SKY[look]['horizon-color'] as string } : undefined} />}

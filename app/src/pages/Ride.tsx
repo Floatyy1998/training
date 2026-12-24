@@ -104,9 +104,9 @@ function useWide() { const q = '(min-width: 901px)', [on, set] = useState(() => 
 function Cockpit() {
   const s = useStore(session), a = useStore(account), nav = useNavigate(); useStore(trainer); useStore(belt);
   const [win, setWin] = useState<'all' | 'near'>(() => load('win', 'near')), [msg, setMsg] = useState('');
-  const bike = s.sport === 'bike', dev = bike ? trainer : belt, w = s.power, c = s.cadence, target = s.target, t = s.route?.track, now = Date.now();
+  const bike = s.sport === 'bike', dev = bike ? trainer : belt, w = s.power, c = s.cadence, target = s.target, t = s.route?.track;
   const color = target !== null ? zoneColor(target, s.settings.ftp) : gradeColor(s.grade), gap = s.ghostGap, climb = t ? s.climb : null;
-  const mates = a.liveNow.filter(l => s.route && l.routeKey === s.route.key && l.sport === s.sport).map(l => ({ d: Math.min(s.total, l.dist + l.v * Math.min(30, (now - l.at) / 1000)), p: a.who(l.uid) }));
+  const mates = a.liveNow.filter(l => s.route && l.routeKey === s.route.key && l.sport === s.sport).map(l => ({ d: a.where(l, s.total).d, p: a.who(l.uid) }));
   const runners: Runner[] = [...(s.ghost ? [{ d: s.ghostDist, color: s.ghost.color, name: s.ghost.name }] : []), ...mates.map(m => ({ d: m.d, color: m.p.color, name: m.p.name }))];
   const pins: Pin[] = t ? [...(s.ghost ? [{ id: 'ghost', ...at(t, s.ghostDist), color: s.ghost.color, name: s.ghost.name, ghost: true }] : []), ...mates.map(m => ({ id: m.p.uid, ...at(t, m.d), color: m.p.color, name: m.p.name })), { id: 'me', ...at(t, s.dist), color: '#ffd12e', name: 'Du', me: true, icon: s.sport }] : [];
   const near = win === 'near' && t && s.total > 3000, from = near ? Math.max(0, Math.min(s.total - 3000, s.dist - 700)) : 0, to = near ? from + 3000 : undefined;
