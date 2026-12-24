@@ -8,7 +8,7 @@ import { tcx } from '../lib/tcx';
 import { Line } from '../components/Chart';
 import { Profile } from '../components/Profile';
 import { Kudos } from '../components/ActivityCard';
-import { Health } from '../components/Health';
+import { Health, Kcal } from '../components/Health';
 import { Avatar, Confirm, Fig, Note, Sketch, useLoad } from '../components/ui';
 const MapView = lazy(() => import('../components/MapView'));
 export function ActivityPage() {
@@ -26,6 +26,7 @@ export function ActivityPage() {
     <dl className="figs wide"><Fig k="Strecke" v={km(a.dist, 2)} u="km" /><Fig k="Zeit" v={time(a.dur)} /><Fig k="Bergauf" v={num(a.up)} u="m" />{bike ? <><Fig k="Leistung" v={a.avgW} u="W" /><Fig k="Gewichtet" v={a.np} u="W" /><Fig k="Tempo" v={num(a.avgV * 3.6, 1)} u="km/h" /><Fig k="Belastung" v={a.tss} /></> : <><Fig k="Pro Kilometer" v={pace(a.avgV)} /><Fig k="Schritte ca." v={num(a.steps)} /></>}{hr && <Fig k="Puls" v={hr.avg} u={`max. ${hr.max}`} />}<Fig k="Energie" v={num(a.kcal)} u="kcal" /></dl>
     {track ? <><Suspense fallback={<div className="map" />}><MapView track={track} pins={spot ? [{ id: 'me', ...spot, color: p.color, name: p.name, me: true }] : []} /></Suspense><Profile track={track} pos={pos} className="tall" onScrub={x => setHover(x === null || !s ? null : Math.max(0, s.d.findIndex(v => v >= x)))} /></> : a.route && <Sketch poly={a.route.poly} />}
     {s && s.t.length > 1 && <div className="charts">{bike && <Line title="Leistung" unit="W" ys={s.w} color="#ffd12e" fmt={v => num(v)} {...cp} />}<Line title="Tempo" unit="km/h" ys={s.v.map(v => v * 3.6)} color="#62b2ff" fmt={v => num(v, 1)} {...cp} />{bike && <Line title="Trittfrequenz" unit="U/min" ys={s.c} color="#4fd18a" fmt={v => num(v)} {...cp} />}{hr && <Line title="Puls" unit="Schläge/min" ys={hr.hr} color="#ff6a5e" fmt={v => num(v)} zero={false} {...cp} />}</div>}
+    {mine && a.kcal > 0 && <Kcal key={'k' + id} id={id} kcal={a.kcal} dur={a.dur} start={a.start} />}
     {mine && !bike && a.steps > 0 && <Health key={id} id={id} steps={a.steps} parts={a.parts?.length ? a.parts : [{ von: a.start, bis: a.start + a.dur * 1000, m: a.dist }]} />}
     <div className="cols"><section><h2>Kommentare</h2><ul className="comments">{cs.map(c => { const w = acc.who(c.uid); return <li key={c.id}><Avatar p={w} /><div><b>{w.name}</b><small>{when(c.at)}</small><p>{c.text}</p></div>{(mine || c.uid === acc.uid) && <button className="link" onClick={() => run(() => acc.uncomment(a, c.id))}>Löschen</button>}</li>; })}</ul>
       <form className="search" onSubmit={e => { e.preventDefault(); const t = text.trim(); if (t) { setText(''); run(() => acc.comment(a, t)); } }}><label>Dein Kommentar<input value={text} maxLength={500} onChange={e => setText(e.target.value)} /></label><button className="btn main big">Senden</button></form><Note bad>{err}</Note>

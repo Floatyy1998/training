@@ -45,3 +45,7 @@ test('Laufband: Befehle und Tempo am Berg', async () => {
   // Beschleunigt in Stufen, schießt nie über das Ziel hinaus und kommt genau an
   for (const quick of [true, false]) for (const [from, goal] of [[1, 10], [5, 3.2], [3, 3.1]]) { let v = from; for (let i = 0; i < 60; i++) { const n = paceStep(v, goal, quick); assert.ok(n - v <= 1.001 && Math.max(from, goal) >= n && Math.min(from, goal) <= n); v = n; } assert.equal(v, goal); }
 });
+test('Kalorien für Apple Health ohne Ruheverbrauch', async () => {
+  const { activeKcal, kcalUrl } = await import('../src/lib/health.ts');
+  assert.equal(activeKcal(229, 3600, 75), 150); assert.equal(activeKcal(5, 3600, 75), 0); assert.equal(kcalUrl(150), 'shortcuts://run-shortcut?name=Rampe%20Kalorien&input=text&text=150');
+});

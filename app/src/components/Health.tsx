@@ -1,12 +1,15 @@
 import { useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { num } from '../lib/format';
-import { AUTO, autoUrl, HAND, handUrl, isIphone, missing } from '../lib/health';
+import { activeKcal, autoUrl, HAND, handUrl, isIphone, kcalUrl, missing } from '../lib/health';
 import type { Part } from '../lib/parts';
+import { session } from '../lib/session';
 import { load, save } from '../lib/store';
 import { Seg } from './ui';
 
 type Way = 'auto' | 'hand';
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+const Setup = ({ tab }: { tab: 'kcal' | 'steps' }) => <Link to="/kurzbefehle" state={{ from: useLocation().pathname, tab }}>Beim ersten Mal: Kurzbefehl einrichten</Link>;
 /** Schritte eines Trainings an Apple Health übergeben */
 export function Health({ id, steps, parts }: { id: string; steps: number; parts: Part[] }) {
   const [way, setWay] = useState<Way>(() => load<Way>('healthweg', 'auto')), [counted, setCounted] = useState(''), [sent, setSent] = useState(() => load<string[]>('health', []).includes(id));
@@ -22,24 +25,29 @@ export function Health({ id, steps, parts }: { id: string; steps: number; parts:
         : n > 0 ? <a className={'btn big' + (sent ? '' : ' main')} href={handUrl(n)} onClick={hand}>{num(n)} Schritte {sent ? 'noch einmal ' : ''}eintragen</a> : <p>Es fehlen keine Schritte.</p>}
       {sent && <p role="status">An den Kurzbefehl übergeben. Schau in Health nach, ob die Schritte da sind.</p>}
       {!auto && !today && <p>Das Training war nicht heute. Health trägt die Schritte trotzdem für heute ein.</p>}
-      {auto && <p className="dim">Warte nach dem Training ein paar Minuten, bis die Watch ihre Schritte ans iPhone übertragen hat.</p>}
-      <details key={way}><summary>Einmal einrichten</summary>{auto ? <><p>Öffne die App Kurzbefehle, tippe auf das Plus und füge diese Aktionen der Reihe nach hinzu. Je nach iOS heißen sie etwas anders.</p><ol>
-        <li><b>Wörterbuch aus Eingabe abrufen.</b> Eingabe: „Kurzbefehleingabe“</li>
-        <li><b>Wörterbuchwert abrufen.</b> Schlüssel: Abschnitte</li>
-        <li><b>Mit jedem Objekt wiederholen.</b> Objekte: der Wert aus Schritt 2. Die Schritte 4 bis 11 gehören in diese Schleife.</li>
-        <li><b>Wörterbuchwert abrufen.</b> Schlüssel: Von, aus „Wiederholungsobjekt“</li>
-        <li><b>Wörterbuchwert abrufen.</b> Schlüssel: Bis, aus „Wiederholungsobjekt“</li>
-        <li><b>Wörterbuchwert abrufen.</b> Schlüssel: Schritte, aus „Wiederholungsobjekt“</li>
-        <li><b>Health-Messungen suchen.</b> Art ist „Schritte“, Startdatum liegt zwischen dem Wert aus Schritt 4 und dem aus Schritt 5.</li>
-        <li><b>Statistik berechnen.</b> Summe der Health-Messungen</li>
-        <li><b>Berechnen.</b> Wert aus Schritt 6 minus Summe</li>
-        <li><b>Wenn</b> das Ergebnis größer als 0 ist:</li>
-        <li><b>Health-Messung protokollieren.</b> Art „Schritte“, Wert: das Ergebnis, Datum: der Wert aus Schritt 5. Die Aktion muss zwischen „Wenn“ und „Sonst“ stehen.</li>
-        <li>Nenne den Kurzbefehl genau „{AUTO}“.</li></ol></> : <ol>
+      {auto && <p className="dim">Warte nach dem Training ein paar Minuten, bis die Watch ihre Schritte ans iPhone übertragen hat. Tippe nur einmal, sonst kann es doppelt zählen.</p>}
+      {auto ? <Setup tab="steps" /> : <details><summary>Einmal einrichten</summary><ol>
         <li>Öffne die App Kurzbefehle und tippe auf das Plus.</li>
         <li>Füge die Aktion „Health-Messung protokollieren“ hinzu.</li>
         <li>Wähle als Art „Schritte“ und als Wert die Variable „Kurzbefehleingabe“.</li>
-        <li>Nenne den Kurzbefehl genau „{HAND}“.</li></ol>}
-        <p>Komm danach hierher zurück und tippe auf den Knopf. Beim ersten Mal fragt das iPhone nach der Erlaubnis.</p></details></>}
+        <li>Nenne den Kurzbefehl genau „{HAND}“.</li></ol>
+        <p>Komm danach hierher zurück und tippe auf den Knopf. Beim ersten Mal fragt das iPhone nach der Erlaubnis.</p></details>}</>}
+  </section>;
+}
+/** Verbrannte Kalorien an Apple Health übergeben, von dort liest sie zum Beispiel Yazio */
+export function Kcal({ id, kcal, dur, start }: { id: string; kcal: number; dur: number; start: number }) {
+  const [watch, setWatch] = useState<'ohne' | 'mit'>('ohne'), [counted, setCounted] = useState(''), [sent, setSent] = useState(() => load<string[]>('healthkcal', []).includes(id));
+  const active = activeKcal(kcal, dur, session.settings.weight), n = missing(active, watch === 'mit' ? +counted : 0), today = new Date(start).toDateString() === new Date().toDateString();
+  const hand = () => { save('healthkcal', [...load<string[]>('healthkcal', []).filter(x => x !== id), id].slice(-300)); setSent(true); };
+  if (/Android/.test(navigator.userAgent)) return null;
+  return <section className="health kcal"><h2>Kalorien in Apple Health</h2>
+    {!isIphone() ? <p>Öffne dieses Training auf deinem iPhone. Dort trägst du die Kalorien mit einem Knopf in Health ein. Apps wie Yazio lesen sie von dort.</p> : <>
+      <p>{num(active)} kcal durch das Training. Was dein Körper auch in Ruhe verbraucht, ist schon abgezogen.</p>
+      <Seg<'ohne' | 'mit'> label="Apple Watch getragen" value={watch} set={setWatch} items={[['ohne', 'Ohne Watch trainiert'], ['mit', 'Mit Watch']]} />
+      {watch === 'mit' && <div className="form"><label>Von der Watch gezählte Kalorien<input inputMode="numeric" value={counted} placeholder="0" maxLength={5} onChange={e => setCounted(e.target.value.replace(/\D/g, ''))} /><small>Die Watch trägt ihre Kalorien selbst in Health ein. Am einfachsten trägst du dann hier nichts ein. Willst du nur den Rest ergänzen, gib ein, was sie in dieser Zeit gezählt hat.</small></label></div>}
+      {watch === 'mit' && counted === '' ? null : n > 0 ? <a className={'btn big' + (sent ? '' : ' main')} href={kcalUrl(n)} onClick={hand}>{num(n)} kcal {sent ? 'noch einmal ' : ''}eintragen</a> : <p>Es fehlen keine Kalorien.</p>}
+      {sent && <p role="status">An den Kurzbefehl übergeben. Trag sie nicht zweimal ein, sonst zählen sie doppelt.</p>}
+      {!today && <p>Das Training war nicht heute. Health trägt die Kalorien trotzdem für heute ein.</p>}
+      <Setup tab="kcal" /></>}
   </section>;
 }
