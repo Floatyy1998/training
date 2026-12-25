@@ -94,3 +94,16 @@ test('Straßenbilder: eine verwackelte Fahrt fällt ganz weg, auch ihre besten B
   const got = choose([...ride('schlecht', 0, i => i % 5 ? .3 : .7), ...ride('gut', 160, () => .7)], 320, 20000);
   assert.ok(got.length > 10); assert.ok(got.every(p => p.seq === 'gut'));
 });
+
+test('Ort: nächste Straße, Viertel mit der richtigen Stadt, kein Springen an Kreuzungen', async () => {
+  const { pick, label } = await import('../src/lib/placepick.ts');
+  const dot = (x: number, y = 0): [number, number][][] => [[[x, y]]], place = (cls: string, name: string, m: number, rank = 9) => ({ kind: 'place' as const, cls, name, rank, lines: dot(m) }), street = (name: string, y: number) => ({ kind: 'street' as const, cls: 'minor', name, rank: 9, lines: [[[-500, y], [500, y]]] as [number, number][][] });
+  assert.deepEqual(pick([street('A-Straße', 8), street('B-Straße', 14), place('neighbourhood', 'Yanaka', 130), place('city', 'Arakawa', 1700, 8), place('city', 'Tokio', 7000, 1)]), { street: 'A-Straße', area: 'Yanaka, Tokio' });
+  assert.equal(pick([street('A-Straße', 8), street('B-Straße', 14)], 'B-Straße').street, 'B-Straße');
+  assert.equal(pick([street('Weit weg', 60)]).street, null);
+  assert.equal(pick([place('village', 'Trafoi', 1800)]).area, 'bei Trafoi');
+  assert.equal(pick([place('city', 'Rom', 900, 1)]).area, 'Rom');
+  assert.equal(pick([place('quarter', 'Berlin-Mitte', 300), place('city', 'Berlin', 900, 1)]).area, 'Berlin-Mitte');
+  assert.deepEqual(pick([]), { street: null, area: null });
+  assert.equal(label({ 'name:latin': 'Yanaka 3', name: '谷中三丁目' }, 'place'), 'Yanaka'); assert.equal(label({ name: '土古里' }, 'sight'), null);
+});

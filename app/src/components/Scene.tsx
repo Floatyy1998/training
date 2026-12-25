@@ -7,11 +7,12 @@ import { shotAt, type Shot } from '../lib/streetpick';
 import type { GoogleState } from './GoogleView';
 import type { Follow, Pin } from './MapView';
 import { Seg } from './ui';
+import { Where } from './Where';
 const MapView = lazy(() => import('./MapView')), StreetView = lazy(() => import('./StreetView')), GoogleView = lazy(() => import('./GoogleView'));
 type Mode = 'karte' | 'strasse';
 
 /** Karte oder Straßenbilder: zuerst Google, wo es nichts hat Mapillary, sonst die Karte */
-export default function Scene({ routeKey, track, pins, follow, inset = 0 }: { routeKey: string | null | undefined; track: Track; pins: Pin[]; follow: Follow; inset?: number }) {
+export default function Scene({ name, routeKey, track, pins, follow, inset = 0 }: { name?: string; routeKey: string | null | undefined; track: Track; pins: Pin[]; follow: Follow; inset?: number }) {
   useStore(google); const withGoogle = !google.off, known = hasStreet(routeKey), can = withGoogle || known, [g, setG] = useState<GoogleState>({ on: false, next: null }), [mode, setMode] = useState<Mode>(() => load<Mode>('ansicht', 'karte')), [got, setGot] = useState<{ key: string; shots: Shot[] | null } | null>(null), [ready, setReady] = useState(false), [broken, setBroken] = useState(false);
   const street1 = withGoogle && mode === 'strasse', gOn = street1 && g.on;
   // Die zweite Quelle erst laden, wenn Google hier oder gleich nichts hat
@@ -28,6 +29,7 @@ export default function Scene({ routeKey, track, pins, follow, inset = 0 }: { ro
     {!!shots?.length && <Suspense fallback={null}><StreetView track={track} shots={shots} follow={follow} inset={inset} shown={second} onReady={setReady} onFail={() => { setBroken(true); setReady(false); }} /></Suspense>}
     {street1 && <Suspense fallback={null}><GoogleView track={track} follow={follow} inset={inset} shown={gOn} onState={setG} /></Suspense>}
     {street && <Mini track={track} pins={pins} d={d} />}
+    {inset > 0 && name && routeKey && <Where name={name} routeKey={routeKey} track={track} d={d} />}
     {can && <div className="viewctl"><Seg label="Ansicht" value={mode} set={v => { setMode(v); setBroken(false); if (v === 'karte') { setReady(false); setG({ on: false, next: null }); } save('ansicht', v); }} items={[['karte', 'Karte'], ['strasse', 'Straße']]} />
       {mode === 'strasse' && !street && <p role="status">{street1 && !gap ? 'Sucht Straßenbilder.' : !known ? 'Hier gibt es keine Straßenbilder.' : broken || got?.key === routeKey && !got!.shots ? 'Die Straßenbilder laden gerade nicht.' : !got || got.key !== routeKey ? 'Sucht Straßenbilder.' : !got.shots!.length ? 'Für diese Strecke gibt es zu wenige Straßenbilder.' : here ? 'Bilder laden.' : pause(shots!, d)}</p>}</div>}
   </div>;

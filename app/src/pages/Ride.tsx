@@ -16,6 +16,7 @@ import { Plan } from '../components/Plan';
 import { Confirm, Fig, Finish, Icon, Note, Seg, useLoad } from '../components/ui';
 import type { Pin } from '../components/MapView';
 import Scene from '../components/Scene';
+import { Where } from '../components/Where';
 
 export function Ride() {
   const s = useStore(session);
@@ -155,8 +156,9 @@ function Cockpit() {
       {over && <p className="todo">{bike ? 'Dein Trainer' : 'Dein Band'} schafft höchstens {num(most)} %</p>}
     </section>
     {dark && <Dark close={() => setDark(false)} />}
-    {t && dark && <div className="map" />}{t && !dark && <Scene routeKey={s.route!.key} track={t} pins={pins} inset={wide ? 380 : 0} follow={{ d: s.dist, v: s.status === 'running' && !s.autoPaused && dev.state === 'on' ? s.v * (s.demo ? DEMO_SPEED : 1) : 0 }} />}
+    {t && dark && <div className="map" />}{t && !dark && <Scene name={s.route!.name} routeKey={s.route!.key} track={t} pins={pins} inset={wide ? 380 : 0} follow={{ d: s.dist, v: s.status === 'running' && !s.autoPaused && dev.state === 'on' ? s.v * (s.demo ? DEMO_SPEED : 1) : 0 }} />}
     <section className="under">
+      {t && !wide && !dark && <Where name={s.route!.name} routeKey={s.route!.key} track={t} d={s.dist} />}
       {(dev.state !== 'on' || s.autoPaused || s.status === 'paused' || trainer.error || trainer.taken || belt.error || belt.warn || s.demo) && <div className="notes">
         {s.demo && <span>Vorführung, {DEMO_SPEED}-mal so schnell. Wird nicht gespeichert.</span>}
         {dev.state !== 'on' && <span className="bad">{dev.text}. Die Zeit steht, bis die Verbindung wieder da ist.</span>}
