@@ -87,3 +87,10 @@ test('Geschätzte Zeit bis ins Ziel', async () => {
   assert.ok((Date.now() - t0) / n < 40, 'zu langsam: ' + (Date.now() - t0) / n + ' ms');
   const guess = rideTime(hill, 0, 0, 200, 84); assert.ok(Math.abs(guess - s) / s < .03, `${guess} statt ${s}`);
 });
+
+test('Straßenbilder: eine verwackelte Fahrt fällt ganz weg, auch ihre besten Bilder', async () => {
+  const { choose } = await import('../src/lib/streetpick.ts');
+  const ride = (seq: string, from: number, q: (i: number) => number) => Array.from({ length: 20 }, (_, i) => ({ id: seq + i, d: from + i * 8, off: 2, dir: 0, pano: false, seq, day: 20000, way: 0, q: q(i) }));
+  const got = choose([...ride('schlecht', 0, i => i % 5 ? .3 : .7), ...ride('gut', 160, () => .7)], 320, 20000);
+  assert.ok(got.length > 10); assert.ok(got.every(p => p.seq === 'gut'));
+});

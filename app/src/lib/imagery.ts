@@ -26,6 +26,8 @@ export const REGIONS: Region[] = [
   { id: 'nl', box: [3.3, 50.74, 7.23, 53.6], max: 19, credit: '© Beeldmateriaal.nl, PDOK', url: (z, x, y) => `https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_orthoHR/EPSG:3857/${z}/${x}/${y}.jpeg` },
   { id: 'cz', box: [12.09, 48.55, 18.86, 51.06], max: 19, credit: '© ČÚZK', url: (z, x, y) => `https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/${z}/${y}/${x}` },
   { id: 'jp', box: [128.5, 30.9, 146, 45.6], max: 18, credit: '© GSI Japan', url: (z, x, y) => `https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${z}/${x}/${y}.jpg` },
+  { id: 'tw', box: [119.95, 21.85, 122.05, 25.35], max: 19, credit: '© NLSC Taiwan', url: (z, x, y) => `https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/${z}/${y}/${x}` },
+  { id: 'hk', box: [113.83, 22.15, 114.44, 22.56], max: 19, credit: '© Lands Department, Hongkong', url: (z, x, y) => `https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/imagery/WGS84/${z}/${x}/${y}.png` },
   { id: 'au', box: [140.9, -37.6, 153.7, -28.1], max: 19, credit: '© Spatial Services NSW', url: (z, x, y) => `https://maps.six.nsw.gov.au/arcgis/rest/services/public/NSW_Imagery/MapServer/tile/${z}/${y}/${x}` },
   { id: 'vl', box: [2.5, 50.68, 5.95, 51.52], max: 18, credit: '© Digitaal Vlaanderen', url: wmts('https://geo.api.vlaanderen.be/OMWRGBMRVL/wmts', 'omwrgbmrvl', 'GoogleMapsVL', '', 'image/png') },
 ];

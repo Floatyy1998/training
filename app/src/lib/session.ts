@@ -88,10 +88,12 @@ class Session extends Store {
     if (this.elapsed - this.goalAt < 5) return;
     this.goalAt = this.elapsed;
     if (this.sport === 'bike') this.goalLeft = this.meanW < 20 ? null : rideTime(r.track, this.dist, this.v, this.meanW, s.weight + s.bikeWeight);
-    else this.goalLeft = this.meanV < MOVING ? null : runTime(r.track, this.dist, g => belt.speedAt(g, s.ease) ?? this.meanV);
+    else this.goalLeft = this.meanV < MOVING ? null : runTime(r.track, this.dist, g => belt.speedAt(Math.min(g, this.maxSlope), s.ease) ?? this.meanV);
   }
   /** Steiler geht das Laufband nicht */
   get maxSlope() { return belt.canIncline ? belt.maxInc : this.settings.maxInc; }
+  /** Steigung, nach der das Band langsamer wird: die der Strecke, höchstens so steil wie das Band kann */
+  get easeGrade() { return Math.min(this.grade, this.maxSlope); }
   /** Neigung, auf der man wirklich läuft: gemeldet vom Band, sonst die der Strecke, höchstens so steil wie das Band kann */
   get slope() { return belt.incline ?? Math.min(this.grade, this.maxSlope); }
   get trail() { return this.raw; }
@@ -103,7 +105,7 @@ class Session extends Store {
     this.demo = this.device.demo; this.raw = emptyRaw();
     Object.assign(this, { elapsed: 0, dist: 0, up: 0, kcal: 0, v: 0, step: 0, start: Date.now(), parts: [], last: Date.now(), still: 0, finished: false, goalLeft: null, goalAt: -99, meanV: 0, meanW: 0, autoPaused: false, strideFrom: null, manual: 0, mode: 'grade' });
     this.steps = this.workout && this.sport === 'bike' ? unfold(this.workout.b) : []; this.rest = this.steps[0]?.s ?? 0;
-    if (this.sport === 'run' && !this.demo) { belt.base = this.settings.pace; belt.tilt = null; }
+    if (this.sport === 'run' && !this.demo) { belt.base = this.settings.pace; belt.tilt = null; belt.freshInc(); }
     this.go();
   }
   private go() {
@@ -136,7 +138,7 @@ class Session extends Store {
     this.restore(h); const m = h.meta, plan = h.workout && (m.step ?? -1) >= 0 ? unfold(h.workout.b) : [];
     this.workout = plan.length ? h.workout : null; this.steps = plan; this.step = plan.length ? Math.min(m.step!, plan.length - 1) : 0; this.rest = plan.length ? m.rest ?? plan[this.step].s : 0;
     Object.assign(this, { v: 0, last: Date.now(), still: 0, goalLeft: null, goalAt: -99, meanV: m.elapsed ? m.dist / m.elapsed : 0, meanW: avg(h.raw.w.slice(-300)), autoPaused: false, strideFrom: null, manual: m.manual ?? 0, mode: m.mode ?? 'grade' });
-    if (this.sport === 'run') { belt.tilt = null; this.locate(); belt.takeOver(m.base ?? this.settings.pace, this.grade, this.settings.ease); }
+    if (this.sport === 'run') { belt.tilt = null; belt.freshInc(); this.locate(); belt.takeOver(m.base ?? this.settings.pace, this.easeGrade, this.settings.ease); }
     this.go(); this.store();
   }
   /** Nicht weitermachen, nur das Bisherige behalten */
@@ -201,7 +203,7 @@ class Session extends Store {
   }
   private drive() {
     if (this.status !== 'running') return;
-    if (this.sport === 'run') { belt.follow(this.route ? this.grade : null); belt.steer(this.grade, this.settings.ease); return; }
+    if (this.sport === 'run') { belt.follow(this.route ? this.grade : null); belt.steer(this.easeGrade, this.settings.ease); return; }
     const w = this.target;
     // Bergab nur halb weitergeben, sonst tritt man auf der Rolle ins Leere
     if (w !== null) trainer.want({ kind: 'erg', value: w });

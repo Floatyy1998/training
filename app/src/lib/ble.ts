@@ -203,16 +203,21 @@ export class Trainer extends Device {
   async disconnect() { if (this.ctl && this.desired) { try { await this.ctl.send(cmdGrade(0)); } catch { /* trennt ohnehin */ } } this.desired = null; await super.disconnect(); }
 }
 
+/** So steil können es die meisten Bänder. Lehnt eins mehr ab, gilt dieser Wert */
+const SAFE_INC = 12;
+const NO_INC = 'Das Laufband meldet, dass die Neigung stehen bleibt. Rampe versucht es weiter. Stell sie so lange am Gerät ein.';
+const num = (v: number) => v.toLocaleString('de-DE', { maximumFractionDigits: 1 });
 /** Ab diesem Tempo in m/s läuft ein Laufband */
 export const MOVING = .15;
 export class Treadmill extends Device {
   label = 'Laufband'; protected tries = 8;
   canIncline = false; canDrive = false; starting = false; warn = ''; auto = load('neigung', true); minInc = 0; maxInc = 15; confirmedInc: number | null = null;
   private ctl: Control | null = null; private busy = false; private wantInc: number | null = null; private fails = 0; private lastTry = 0;
+  private reached = false; private still = 0; private seenInc: number | null = null; private seenIncAt = 0;
   private turn = 0; private order = 0; private halted = false; private warnFor: 'start' | 'stop' = 'start'; private rolled = false;
   /** Tempo in km/h: base ist das eingestellte, goal das am Berg gerade gewollte */
   canSpeed = false; minV = 1; maxV = 6; base: number | null = null; goal: number | null = null; tilt: number | null = null;
-  private stepV = .1; private own = false; private ref = 1; private sentV: number | null = null; private sentAt = 0; private arrived = false; private quick = false; private seenV = 0; private seenAt = 0; private vFails = 0; private ignored = 0;
+  private stepV = .1; private own = false; private ref = 1; private sentV: number | null = null; private sentAt = 0; private arrived = false; private quick = false; private seenV = 0; private seenAt = 0; private vFails = 0; private ignored = 0; /** Tempo beim letzten Befehl und das beim Abriss der Verbindung */ private fromV = 0; private heldV: number | null = null;
   options(all: boolean): RequestDeviceOptions {
     const optionalServices = [FTMS, ...OTHER];
     return all ? { acceptAllDevices: true, optionalServices } : { filters: [{ namePrefix: 'MRK' }, { namePrefix: 'MERACH' }, { namePrefix: 'Merach' }, { services: [FTMS] }], optionalServices };
@@ -238,7 +243,7 @@ export class Treadmill extends Device {
       const r = await (await s.getCharacteristic(uuid(0x2AD5))).readValue(), lo = r.getInt16(0, true) / 10, hi = r.getInt16(2, true) / 10;
       if (hi > lo) { this.minInc = Math.max(0, lo); this.maxInc = hi; this.canIncline = true; }
     } catch { if (!g.connected) throw new Error('Verbindung abgebrochen.'); }
-    this.confirmedInc = null; this.fails = this.vFails = this.ignored = 0;
+    this.freshInc(); this.wantInc = null; this.vFails = this.ignored = 0; if (this.canIncline) this.note(`laut Band ${num(this.minInc)} bis ${num(this.maxInc)} %`);
   }
   // Kein Standardprotokoll: festhalten, was das Gerät stattdessen anbietet
   private async inspect(g: BluetoothRemoteGATTServer) {
@@ -250,7 +255,7 @@ export class Treadmill extends Device {
       try { for (const c of await s.getCharacteristics()) this.log.push('  ' + short(c.uuid) + ' ' + (['read', 'write', 'writeWithoutResponse', 'notify', 'indicate'] as const).filter(k => c.properties[k]).join(', ')); } catch { /* weiter */ }
     }
   }
-  protected lost() { this.ctl?.close(); this.ctl = null; this.canIncline = this.canDrive = this.canSpeed = false; this.confirmedInc = this.sentV = this.goal = null; this.own = false; }
+  protected lost() { if (this.own && this.rolling) this.heldV = this.sentV ?? this.speed! * 3.6; this.ctl?.close(); this.ctl = null; this.canIncline = this.canDrive = this.canSpeed = false; this.confirmedInc = this.sentV = this.goal = null; this.own = false; }
   get speed() { return this.get('v'); }
   get incline() { return this.get('inc'); }
   // Viele Bänder laufen mit 1 km/h an, das sind nur 0,28 m/s
@@ -260,7 +265,7 @@ export class Treadmill extends Device {
   /** Zählt das Band vor dem Anlaufen selbst herunter? Bei jedem Start gemessen und je Gerät gemerkt. Merach tut es */
   get ownTimer() { const n = this.device?.name ?? ''; return load<Record<string, boolean>>('bandTimer', {})[n] ?? /^(MRK|MERACH)/i.test(n); }
   private moved() {
-    const on = this.rolling; if (!on) { this.halted = this.own = false; this.sentV = this.goal = null; }
+    const on = this.rolling; if (!on) { this.halted = this.own = false; this.sentV = this.goal = this.heldV = null; if (this.rolled) this.freshInc(); }
     const clear = !!this.warn && (this.warnFor === 'start') === on; if (clear) this.warn = '';
     if (clear || on !== this.rolled) { this.rolled = on; this.emit(); }
   }
@@ -307,7 +312,7 @@ export class Treadmill extends Device {
   /** Eingestelltes Tempo ändern. Wirkt sofort, wenn das Band läuft, sonst beim nächsten Start */
   setBase(kmh: number) {
     this.base = Math.round(Math.min(this.maxV, Math.max(this.minV, kmh)) * 10) / 10;
-    if (this.rolling) { this.own = this.quick = true; }
+    if (this.rolling) { this.own = this.quick = true; this.heldV = null; }
     this.emit();
   }
   /** Tempo in m/s, das die Seite bei Steigung g einstellen wird. null: das Band wird von Hand bedient */
@@ -317,7 +322,7 @@ export class Treadmill extends Device {
   takeOver(base: number, g: number, k: number) {
     this.base = Math.min(this.maxV, Math.max(this.minV, base)); this.own = false; if (!this.rolling) return;
     const v = this.speed! * 3.6; if (Math.abs(v - this.base * easing(g, k)) > .35) return;
-    this.own = this.arrived = true; this.quick = false; this.ref = 1; this.sentV = v; this.sentAt = Date.now();
+    this.own = this.arrived = true; this.quick = false; this.ref = 1; this.sentV = this.fromV = v; this.sentAt = Date.now();
   }
   /** Tempo nachführen, regelmäßig aufrufen. Von selbst nie schneller als das eingestellte Tempo, nie bei stehendem Band.
    *  Drückt jemand am Gerät, gilt dessen Wert */
@@ -325,16 +330,23 @@ export class Treadmill extends Device {
     if (this.demo || !this.ctl || !this.canSpeed || this.order || this.busy || !this.rolling) return;
     const now = Date.now(), v = this.speed! * 3.6, f = easing(g, k);
     if (Math.abs(v - this.seenV) > .1) { this.seenV = v; this.seenAt = now; }
-    const calm = now - this.seenAt, adopt = () => { this.base = Math.round(v * 10) / 10; this.ref = f; this.sentV = v; this.sentAt = now; this.arrived = this.own = true; this.quick = false; this.goal = this.base; this.emit(); };
-    if (!this.own || this.base === null) { if (calm > 3000) adopt(); return; }
-    const near = this.sentV === null || Math.abs(v - this.sentV) <= .2;
-    if (this.sentV !== null) {
-      if (near) { this.arrived = true; this.ignored = 0; }
-      else if (calm > (this.arrived ? 1500 : 5000) && now - this.sentAt > (this.arrived ? 1500 : 6000)) {
-        if (!this.arrived && ++this.ignored >= 2) this.noSpeed();
-        return adopt();
-      }
+    const calm = now - this.seenAt, hold = () => { this.sentV = this.fromV = v; this.sentAt = now; this.arrived = this.own = true; this.quick = false; this.heldV = null; };
+    const adopt = () => {
+      // Am Berg schneller gedrückt, aber nicht über das eingestellte Tempo: nur hier weniger bremsen, danach geht es zum alten Tempo zurück
+      if (this.own && this.base !== null && f < 1 && v < this.base - .05 && v > this.base * Math.min(1, f / this.ref) + .15) this.ref = f * this.base / v;
+      else { this.base = Math.round(v * 10) / 10; this.ref = f; }
+      hold(); this.goal = Math.round(v * 10) / 10; this.emit();
+    };
+    // Nach einem Verbindungsabriss mit unverändertem Tempo weiterlaufen: das war das Bergtempo der Seite, kein neuer Wunsch
+    if (!this.own || this.base === null) { if (calm > 3000) { if (this.base !== null && this.heldV !== null && Math.abs(v - this.heldV) <= .35) { hold(); this.emit(); } else adopt(); } return; }
+    if (this.sentV !== null && Math.abs(v - this.sentV) <= .2) { this.arrived = true; this.ignored = 0; this.fromV = this.sentV; }
+    else if (this.sentV !== null) {
+      // Außerhalb des Wegs vom alten zum neuen Tempo: da hat jemand am Gerät gedrückt
+      if (v < Math.min(this.fromV, this.sentV) - .2 || v > Math.max(this.fromV, this.sentV) + .2) { if (calm > 1500 && now - this.sentAt > 1500) adopt(); return; }
+      // Den Befehl überhört, zum Beispiel während sich die Neigung verstellt. Dann noch einmal, das eingestellte Tempo bleibt
+      if (calm > 5000 && now - this.sentAt > 6000) { if (Math.abs(v - this.fromV) > .2) this.ignored = 0; else if (++this.ignored >= 3) return this.noSpeed(); this.sentV = this.fromV = v; this.arrived = true; }
     }
+    const near = this.sentV === null || Math.abs(v - this.sentV) <= .2;
     this.ref = Math.max(this.ref, f);
     const raw = Math.min(this.maxV, Math.max(this.minV, this.base * Math.min(1, f / this.ref))), goal = Math.min(this.base, Math.round(raw / this.stepV) * this.stepV), cur = this.sentV ?? v;
     this.goal = Math.round(goal * 100) / 100;
@@ -344,7 +356,7 @@ export class Treadmill extends Device {
     const up = this.goal > cur; if (up && !near) return;
     if (now - this.sentAt < (this.quick ? up ? 2000 : 800 : 4000)) return;
     const next = paceStep(cur, this.goal, this.quick);
-    this.busy = true; this.sentV = next; this.sentAt = now; this.arrived = false;
+    this.busy = true; this.sentV = next; this.fromV = v; this.sentAt = now; this.arrived = false;
     this.ctl.send(cmdSpeed(next), true).then(() => { this.vFails = 0; }, e => {
       // Ohne Antwort zeigt das gemessene Tempo, ob es geklappt hat
       if (e instanceof Superseded || !(e as CtlError).code) return;
@@ -352,21 +364,42 @@ export class Treadmill extends Device {
     }).finally(() => { this.busy = false; this.emit(); });
   }
   private noSpeed() { this.canSpeed = false; this.goal = null; this.error = 'Das Laufband nimmt das Tempo nicht an. Stell es bitte am Gerät ein.'; }
-  setTilt(g: number) { this.tilt = Math.min(this.maxInc, Math.max(this.minInc, g)); this.fails = 0; this.lastTry = 0; this.confirmedInc = null; this.emit(); }
+  setTilt(g: number) { this.tilt = Math.min(this.maxInc, Math.max(this.minInc, g)); this.freshInc(); this.emit(); }
   /** Fährt die Neigung gerade von selbst mit? */
-  get following() { return this.auto && this.canIncline; }
-  setAuto(on: boolean) { this.auto = on; save('neigung', on); this.fails = 0; this.confirmedInc = null; this.emit(); }
-  /** Neigung nachführen: abschaltbar, nur bei laufendem Band, höchstens alle 5 s */
+  get following() { return this.auto && this.canIncline && this.error !== NO_INC; }
+  setAuto(on: boolean) { this.auto = on; save('neigung', on); this.freshInc(); this.emit(); }
+  /** Neigung neu schicken, auch wenn der Wert derselbe ist: nach einer Pause stehen viele Bänder wieder flach */
+  freshInc() { this.confirmedInc = null; this.reached = false; this.still = this.fails = 0; this.lastTry = 0; if (this.error === NO_INC) this.error = ''; }
+  private note(text: string) { this.log.push(new Date().toLocaleTimeString('de-DE') + ' Neigung ' + text); if (this.log.length > 80) this.log.splice(2, 1); }
+  /** Neigung nachführen: abschaltbar, nur bei laufendem Band, höchstens alle 5 s. Eine Bestätigung allein reicht nicht, die gemeldete Neigung muss stimmen */
   follow(route: number | null) {
     const g = this.auto && route !== null ? route : this.tilt; if (g === null || !this.ctl || !this.canIncline || this.busy || this.order || !this.rolling) return;
-    const v = Math.round(Math.min(this.maxInc, Math.max(this.minInc, g)) * 2) / 2;
-    if (v === this.confirmedInc || Date.now() - this.lastTry < 5000) return;
-    this.wantInc = v; this.busy = true; this.lastTry = Date.now();
-    this.ctl.send(cmdIncline(v)).then(() => { this.confirmedInc = this.wantInc; this.fails = 0; }, e => {
+    const v = Math.round(Math.min(this.maxInc, Math.max(this.minInc, g)) * 2) / 2, now = Date.now(), cur = this.incline;
+    if (cur !== this.seenInc) { this.seenInc = cur; this.seenIncAt = now; }
+    // Manche Bänder kennen nur ganze Prozent
+    if (v === this.wantInc && cur !== null && Math.abs(cur - v) < .6) {
+      if (!this.reached) this.note(num(cur) + ' % erreicht');
+      this.reached = true; this.confirmedInc = v; this.still = this.fails = 0; if (this.error === NO_INC) { this.error = ''; this.emit(); } return;
+    }
+    // Einmal erreicht und danach am Gerät verstellt: gilt, bis die Strecke etwas anderes will
+    if (v === this.confirmedInc && (this.reached || cur === null)) return;
+    if (v === this.confirmedInc) {
+      if (now - Math.max(this.seenIncAt, this.lastTry) < (this.still < 3 ? 7000 : 30000)) return;
+      this.still++; this.note(`bleibt bei ${num(cur!)} % statt ${num(v)} %`);
+      if (this.still >= 2 && v > SAFE_INC) { this.limitInc(cur!); return; }
+      if (this.still === 3) this.error = NO_INC;
+    } else if (now - this.lastTry < (this.fails < 3 ? 5000 : 30000)) return;
+    if (v !== this.wantInc) this.still = 0;
+    this.wantInc = v; this.busy = true; this.reached = false; this.lastTry = now; this.note(num(v) + ' % geschickt');
+    this.ctl.send(cmdIncline(v)).then(() => { this.confirmedInc = v; this.fails = 0; }, e => {
       if (e instanceof Superseded) return;
-      if (++this.fails >= 3) { this.auto = false; this.tilt = null; this.error = 'Das Laufband nimmt die Steigung nicht an. Stell sie bitte von Hand ein, die App sagt dir den Wert.'; }
+      this.note('abgelehnt: ' + (e as Error).message);
+      if ((e as CtlError).code && v > SAFE_INC) { this.limitInc(0); return; }
+      if (++this.fails === 3) this.error = NO_INC;
     }).finally(() => { this.busy = false; this.emit(); });
   }
+  /** Das Band kann weniger, als es meldet */
+  private limitInc(cur: number) { this.maxInc = Math.min(this.maxInc - .5, Math.max(SAFE_INC, Math.round(cur * 2) / 2)); this.confirmedInc = null; this.still = 0; this.lastTry = 0; this.note('ab jetzt höchstens ' + num(this.maxInc) + ' %'); this.emit(); }
   startDemo() { this.demo = true; this.error = ''; this.set('on', 'Vorführgerät'); }
   feed(v: number, inc: number) { this.put('v', v); this.put('inc', inc); }
 }

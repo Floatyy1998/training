@@ -42,6 +42,53 @@ const META: [string, string, string, string, string][] = [
   ['prag', 'Karlsbrücke und Burg', 'run', 'Prag', W],
   ['brooklyn', 'Brooklyn Bridge', 'run', 'New York', W],
   ['kyoto', 'Philosophenpfad', 'run', 'Kyoto', W],
+  ['asakusa', 'Asakusa und Skytree', 'run', 'Tokio', W],
+  ['yanaka', 'Altstadt Yanaka', 'run', 'Tokio, ab Ueno', W],
+  ['shibuya', 'Shibuya und Harajuku', 'run', 'Tokio', W],
+  ['meguro', 'Kirschblütenweg am Meguro', 'run', 'Tokio', W],
+  ['gion', 'Kiyomizu-dera und Gion', 'run', 'Kyoto', W],
+  ['arashiyama', 'Bambuswald von Arashiyama', 'run', 'Kyoto', W],
+  ['nara', 'Bei den Hirschen von Nara', 'run', 'Nara', W],
+  ['dotonbori', 'Von Dotonbori nach Shinsekai', 'run', 'Osaka', W],
+  ['hiroshima', 'Burg und Friedenspark', 'run', 'Hiroshima', W],
+  ['kamakura', 'Großer Buddha von Kamakura', 'run', 'Kamakura', W],
+  ['enoshima', 'Insel Enoshima', 'run', 'Fujisawa', W],
+  ['yokohama', 'Hafen und Chinatown', 'run', 'Yokohama', W],
+  ['kanazawa', 'Teehäuser, Burg und Samuraiviertel', 'run', 'Kanazawa', W],
+  ['nikko', 'Schreine von Nikko', 'run', 'Nikko', W],
+  ['himeji', 'Rund um die Burg Himeji', 'run', 'Himeji', W],
+  ['lissabon', 'Alfama und Chiado', 'run', 'Lissabon', W],
+  ['budapest', 'Kettenbrücke und Burgviertel', 'run', 'Budapest', W],
+  ['kopenhagen', 'Nyhavn und Kleine Meerjungfrau', 'run', 'Kopenhagen', W],
+  ['florenz', 'Ponte Vecchio und Piazzale Michelangelo', 'run', 'Florenz', W],
+  ['washington', 'Vom Kapitol zum Lincoln Memorial', 'run', 'Washington', W],
+  ['highline', 'High Line und Times Square', 'run', 'New York', W],
+  ['salzburg', 'Altstadt und Festung', 'run', 'Salzburg', W],
+  ['luzern', 'Kapellbrücke und Seeufer', 'run', 'Luzern', W],
+  ['taipeh', 'Tempel und Altstadt', 'run', 'Taipeh', W],
+  ['jiufen', 'Berggassen von Jiufen', 'run', 'Jiufen', W],
+  ['shanghai', 'Nanjing Road und Bund', 'run', 'Shanghai', W],
+  ['peking', 'Verbotene Stadt und Houhai-See', 'run', 'Peking', W],
+  ['xian', 'Glockenturm und muslimisches Viertel', 'run', 'Xi’an', W],
+  ['seoul', 'Paläste und Bukchon', 'run', 'Seoul', W],
+  ['hanoi', 'Altstadt von Hanoi', 'run', 'Hanoi', W],
+  ['bangkok', 'Königspalast und Goldener Berg', 'run', 'Bangkok', W],
+  ['angkor', 'Tempel von Angkor Thom', 'run', 'Bei Siem Reap', W],
+  ['singapur', 'Rund um die Marina Bay', 'run', 'Singapur', W],
+  ['ubud', 'Durch Ubud auf Bali', 'run', 'Bali', W],
+  ['kathmandu', 'Vom Durbar-Platz zum Affentempel', 'run', 'Kathmandu', W],
+  ['istanbul', 'Hagia Sophia, Galata und Taksim', 'run', 'Istanbul', W],
+  ['petra', 'Durch die Felsenstadt Petra', 'run', 'Wadi Musa', W],
+  ['buenosaires', 'San Telmo und La Boca', 'run', 'Buenos Aires', W],
+  ['cusco', 'Inkastadt Cusco', 'run', 'Auf 3.400 Metern', W],
+  ['cartagena', 'Altstadt und Festung San Felipe', 'run', 'Cartagena', W],
+  ['quito', 'Altstadt von Quito', 'run', 'Auf 2.800 Metern', W],
+  ['marrakesch', 'Medina von Marrakesch', 'run', 'Marrakesch', W],
+  ['gizeh', 'Pyramiden von Gizeh', 'run', 'Bei Kairo', W],
+  ['kairo', 'Basar und Zitadelle', 'run', 'Kairo', W],
+  ['luxor', 'Allee der Sphinxe', 'run', 'Von Karnak zum Luxor-Tempel', W],
+  ['sansibar', 'Stone Town', 'run', 'Sansibar', W],
+  ['sidibousaid', 'Von Karthago nach Sidi Bou Said', 'run', 'Bei Tunis', W],
   ['centralpark', 'Central Park', 'run', 'New York', R],
   ['alster', 'Rund um die Außenalster', 'run', 'Hamburg', R],
   ['tiergarten', 'Tiergarten', 'run', 'Berlin, ab Brandenburger Tor', R],
@@ -68,6 +115,19 @@ const META: [string, string, string, string, string][] = [
   ['stanleypark', 'Stanley Park', 'run', 'Vancouver', R],
   ['rio', 'Copacabana und Ipanema', 'run', 'Rio de Janeiro', R],
   ['tokio', 'Runde um den Kaiserpalast', 'run', 'Tokio', R],
+  ['osakaburg', 'Rund um die Burg Osaka', 'run', 'Osaka', R],
+  ['kamogawa', 'Am Fluss Kamo', 'run', 'Kyoto', R],
+  ['sapporo', 'Odori-Park und Universität', 'run', 'Sapporo', R],
+  ['madrid', 'Retiro-Park', 'run', 'Madrid', R],
+  ['sonnemondsee', 'Am Sonne-Mond-See', 'run', 'Nantou', R],
+  ['westsee', 'Am Westsee', 'run', 'Hangzhou', R],
+  ['busan', 'Haeundae und Dongbaek', 'run', 'Busan', R],
+  ['mumbai', 'Marine Drive', 'run', 'Mumbai', R],
+  ['saopaulo', 'Ibirapuera-Park', 'run', 'São Paulo', R],
+  ['lima', 'Klippenweg von Miraflores', 'run', 'Lima', R],
+  ['montevideo', 'Uferpromenade Rambla', 'run', 'Montevideo', R],
+  ['seapoint', 'Strandpromenade Sea Point', 'run', 'Kapstadt', R],
+  ['karura', 'Karura-Wald', 'run', 'Nairobi', R],
   ['eibsee', 'Rund um den Eibsee', 'run', 'Unter der Zugspitze', T],
   ['bastei', 'Basteibrücke', 'run', 'Sächsische Schweiz, ab Rathen', T],
   ['drachenfels', 'Drachenfels', 'run', 'Siebengebirge, ab Königswinter', T],
@@ -78,15 +138,32 @@ const META: [string, string, string, string, string][] = [
   ['bondi', 'Von Bondi nach Coogee', 'run', 'Sydney', T],
   ['preikestolen', 'Preikestolen', 'run', 'Norwegen', T],
   ['diamondhead', 'Diamond Head', 'run', 'Hawaii', T],
+  ['fushimi', 'Tausend Tore von Fushimi Inari', 'run', 'Kyoto', T],
+  ['kawaguchiko', 'Kawaguchi-See mit Blick auf den Fuji', 'run', 'Am Fuji', T],
+  ['miyajima', 'Von Miyajima auf den Misen', 'run', 'Bei Hiroshima', T],
+  ['nakasendo', 'Alter Postweg ab Magome', 'run', 'Kiso-Tal', T],
+  ['edinburgh', 'Von der Burg auf Arthur’s Seat', 'run', 'Edinburgh', T],
+  ['elefantenberg', 'Elefantenberg mit Blick auf Taipei 101', 'run', 'Taipeh', T],
+  ['mutianyu', 'Chinesische Mauer bei Mutianyu', 'run', 'Bei Peking', T],
+  ['peak', 'Rund um den Victoria Peak', 'run', 'Hongkong', T],
+  ['dragonsback', 'Dragon’s Back', 'run', 'Hongkong', T],
+  ['machupicchu', 'Aufstieg nach Machu Picchu', 'run', 'Ab Aguas Calientes', T],
+  ['santiago', 'Cerro San Cristóbal', 'run', 'Santiago', T],
+  ['fitzroy', 'Laguna Capri am Fitz Roy', 'run', 'Patagonien, ab El Chaltén', T],
+  ['monserrate', 'Pilgerweg auf den Monserrate', 'run', 'Bogotá', T],
+  ['lionshead', 'Lion’s Head', 'run', 'Kapstadt', T],
+  ['tafelberg', 'Tafelberg durch die Platteklip-Schlucht', 'run', 'Kapstadt', T],
+  ['viktoria', 'An den Victoriafällen', 'run', 'Am Sambesi', T],
 ];
 const LAND = Object.fromEntries(Object.entries({
   Deutschland: 'feldberg schauinsland rossfeld brocken mittelrhein berlinmitte speicherstadt dresden philosophenweg alster tiergarten englischergarten koeln frankfurt phoenixsee maschsee schlachtensee tempelhof isar nymphenburg stuttgart woehrdersee elbufer eibsee bastei drachenfels partnachklamm',
-  Frankreich: 'alpe-dhuez ventoux galibier tourmalet croixdefer paris nizza', Italien: 'stelvio gavia pordoi zoncolan mortirolo dreizinnen rom venedig dreizinnenrunde cinqueterre',
-  Österreich: 'grossglockner timmelsjoch kitzhorn prater donauinsel', Schweiz: 'furka grimsel gotthard lauterbrunnen', Spanien: 'angliru formentor sacalobra barcelona', Belgien: 'muur', Niederlande: 'amsterdam', Tschechien: 'prag',
-  Norwegen: 'trollstigen preikestolen', Großbritannien: 'hydepark themse', Griechenland: 'marathon', USA: 'maunakea centralpark goldengate brooklyn diamondhead', Kanada: 'stanleypark', Brasilien: 'rio', Japan: 'kyoto tokio', Australien: 'bondi',
+  Frankreich: 'alpe-dhuez ventoux galibier tourmalet croixdefer paris nizza', Italien: 'stelvio gavia pordoi zoncolan mortirolo dreizinnen rom venedig florenz dreizinnenrunde cinqueterre',
+  Österreich: 'grossglockner timmelsjoch kitzhorn prater donauinsel salzburg', Schweiz: 'furka grimsel gotthard lauterbrunnen luzern', Spanien: 'angliru formentor sacalobra barcelona madrid', Belgien: 'muur', Niederlande: 'amsterdam', Tschechien: 'prag',
+  Norwegen: 'trollstigen preikestolen', Großbritannien: 'hydepark themse edinburgh', Griechenland: 'marathon', USA: 'maunakea centralpark goldengate brooklyn diamondhead washington highline', Kanada: 'stanleypark', Brasilien: 'rio saopaulo', Japan: 'kyoto tokio asakusa yanaka shibuya meguro gion arashiyama nara dotonbori hiroshima kamakura enoshima yokohama kanazawa nikko himeji osakaburg kamogawa sapporo fushimi kawaguchiko miyajima nakasendo', Portugal: 'lissabon', Ungarn: 'budapest', Dänemark: 'kopenhagen',
+  Taiwan: 'taipeh jiufen sonnemondsee elefantenberg', China: 'shanghai peking xian westsee mutianyu peak dragonsback', Südkorea: 'seoul busan', Vietnam: 'hanoi', Thailand: 'bangkok', Kambodscha: 'angkor', Singapur: 'singapur', Nepal: 'kathmandu', Türkei: 'istanbul', Jordanien: 'petra', Argentinien: 'buenosaires fitzroy', Peru: 'cusco lima machupicchu', Kolumbien: 'cartagena monserrate', Ecuador: 'quito', Marokko: 'marrakesch', Ägypten: 'gizeh kairo luxor', Tansania: 'sansibar', Tunesien: 'sidibousaid', Indien: 'mumbai', Uruguay: 'montevideo', Südafrika: 'seapoint lionshead tafelberg', Kenia: 'karura', Indonesien: 'ubud', Chile: 'santiago', Simbabwe: 'viktoria', Australien: 'bondi',
 }).flatMap(([l, ids]) => ids.split(' ').map(id => [id, l])));
 // Steilster glaubhafter Wert. Das Geländemodell kennt keine Tunnel und legt die Straße dort über den Berg: solche Zacken kappen
-const CAP: Record<string, number> = { muur: 20, zoncolan: 22, angliru: 23.5, mortirolo: 18, kitzhorn: 22, dreizinnen: 19, maunakea: 20, gavia: 16, goldengate: 7, tokio: 3, rio: 2, partnachklamm: 9, philosophenweg: 18, prag: 13, kyoto: 8, marathon: 13, formentor: 10, feldberg: 10, tourmalet: 13, centralpark: 8 };
+const CAP: Record<string, number> = { edinburgh: 30, jiufen: 18, cusco: 14, kathmandu: 14, istanbul: 10, quito: 10, muur: 20, zoncolan: 22, angliru: 23.5, mortirolo: 18, kitzhorn: 22, dreizinnen: 19, maunakea: 20, gavia: 16, goldengate: 7, tokio: 3, rio: 2, partnachklamm: 9, philosophenweg: 18, prag: 13, kyoto: 8, marathon: 13, formentor: 10, feldberg: 10, tourmalet: 13, centralpark: 8 };
 function tame(t: ReturnType<typeof buildTrack>, cap: number) {
   const e = t.ele, k = cap / 100;
   for (let i = 1; i < e.length; i++) e[i] = Math.min(e[i], e[i - 1] + k * (t.d[i] - t.d[i - 1]));
@@ -104,12 +181,14 @@ function despur(c: P[]) {
   }
   return c;
 }
+// Hier gehört der Abstecher dazu: Gipfel, Festung, Aussichtspunkt
+const KEEP = ['fushimi', 'florenz', 'salzburg', 'dotonbori', 'cartagena'];
 const out = META.map(([id, name, sport, place, group]) => {
   if (!existsSync(`${process.argv[2]}/${id}.json`)) { console.log('FEHLT', id); return null!; }
   if (!LAND[id]) throw new Error('Land fehlt: ' + id);
-  const raw: P[] = JSON.parse(readFileSync(`${process.argv[2]}/${id}.json`, 'utf8')).features[0].geometry.coordinates, c = sport === 'run' ? despur(raw) : raw;
-  // Tokio: Gräben und Lücken im Geländemodell unter dem Meeresspiegel zählen als fehlend
-  const t = tame(buildTrack(c.map((p: number[]) => [p[1], p[0], id === 'tokio' && p[2] < 2 ? null : p[2] ?? null]), 2500, id === 'muur' ? undefined : 60), CAP[id] ?? (group === T ? 32 : sport === 'run' ? 6 : 13));
+  const raw: P[] = JSON.parse(readFileSync(`${process.argv[2]}/${id}.json`, 'utf8')).features[0].geometry.coordinates, c = sport === 'run' && !KEEP.includes(id) ? despur(raw) : raw;
+  // Japan: Gräben und Lücken im Geländemodell unter dem Meeresspiegel zählen als fehlend
+  const t = tame(buildTrack(c.map((p: number[]) => [p[1], p[0], (id === 'tokio' ? p[2] < 2 : LAND[id] === 'Japan' && p[2] < 0) ? null : p[2] ?? null]), 2500, id === 'muur' ? undefined : 60), CAP[id] ?? (group === T ? 32 : sport === 'run' ? 6 : 13));
   // Länge und Höhenmeter so, wie die App sie nach dem Entpacken zählt
   const pts = encode(t), u = decode(pts), r = { id, name, sport, place, land: LAND[id], group, len: Math.round(length(u)), up: Math.round(ascent(u.ele)), top: Math.round(Math.max(...t.ele)), poly: sketch(t), pts };
   console.log(name, r.len, r.up, 'max', Math.max(...t.g).toFixed(1) + '%', climbs(t).map(k => `${(k.from / 1000).toFixed(1)}-${(k.to / 1000).toFixed(1)} ${k.avg.toFixed(1)}%`).join(' | '), r.pts.length);

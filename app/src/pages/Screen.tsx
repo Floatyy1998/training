@@ -7,7 +7,7 @@ import { gradeColor, zoneColor } from '../lib/metrics';
 import { DEMO_SPEED, session } from '../lib/session';
 import { RideProfile } from '../components/RideProfile';
 import { Fig, Finish } from '../components/ui';
-const MapView = lazy(() => import('../components/MapView'));
+import Scene from '../components/Scene';
 
 /** Zweiter Bildschirm: zeigt das Training, das auf einem anderen Gerät mit demselben Konto läuft */
 export function Screen() {
@@ -31,7 +31,7 @@ export function Screen() {
     <section className="field-main" style={{ background: color }}><div className="wedge" style={{ height: Math.min(60, Math.max(0, m.grade) * 4) + '%' }} aria-hidden="true" />
       <div className="lead"><h2>{bike ? 'Watt' : 'Tempo'}</h2><strong>{bike ? m.w ?? '–' : num(m.v * 3.6, 1)}</strong>{bike ? m.target !== null && <p>Ziel {m.target} Watt</p> : <p>{pace(m.v)} pro Kilometer</p>}</div>
       <div className="trio"><div><h2>Steigung</h2><b>{num(m.grade, 1)} %</b></div>{bike ? <><div><h2>Trittfrequenz</h2><b>{m.cad ?? '–'}</b></div><div><h2>km/h</h2><b>{num(m.v * 3.6, 1)}</b></div></> : <div><h2>Schritte ca.</h2><b>{num(m.steps)}</b></div>}<div><h2>kcal</h2><b>{num(m.kcal)}</b></div>{m.hr !== null && <div><h2>Puls</h2><b>{m.hr}</b></div>}</div></section>
-    {t && <Suspense fallback={<div className="map" />}><MapView track={t} pins={[{ id: 'me', ...at(t, d), color: '#ffd12e', name: 'Du', me: true, icon: m.sport }]} inset={wide ? 380 : 0} follow={{ d, v }} /></Suspense>}
+    {t && <Scene routeKey={key} track={t} pins={[{ id: 'me', ...at(t, d), color: '#ffd12e', name: 'Du', me: true, icon: m.sport }]} inset={wide ? 380 : 0} follow={{ d, v }} />}
     <section className="under">
       {(lost || !m.linked || m.status === 'paused' || !m.rolling || m.demo || (key && track?.key === key && !t)) && <div className="notes">
         {lost && <span className="bad">Vom Handy kommt nichts mehr an. Sperr es nicht, sondern tippe dort auf „Abdunkeln“.</span>}

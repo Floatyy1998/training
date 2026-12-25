@@ -5,6 +5,7 @@ import { ascent, buildTrack, fillElevation, length, parseGpx, sketch, type Track
 import { km, num } from '../lib/format';
 import { session, type Sport } from '../lib/session';
 import { useStore } from '../lib/store';
+import { goodStreet } from '../lib/street';
 import { Profile } from '../components/Profile';
 import { RouteCard } from '../components/RouteCard';
 import { Icon, Note, Seg, useLoad } from '../components/ui';
@@ -36,16 +37,21 @@ function Upload() {
 }
 type Size = 'any' | 's' | 'm' | 'l';
 const SIZE: Record<Size, [number, number]> = { any: [0, Infinity], s: [0, 5000], m: [5000, 12000], l: [12000, Infinity] };
-type Filter = { sport: 'all' | Sport; size: Size; land: string };
+const CONTINENT: Record<string, string> = Object.fromEntries(Object.entries({
+  Asien: 'China Indien Indonesien Japan Jordanien Kambodscha Nepal Singapur Südkorea Taiwan Thailand Türkei Vietnam', Afrika: 'Ägypten Kenia Marokko Simbabwe Südafrika Tansania Tunesien',
+  Nordamerika: 'Kanada USA', Südamerika: 'Argentinien Brasilien Chile Ecuador Kolumbien Peru Uruguay', Australien: 'Australien',
+}).flatMap(([c, l]) => l.split(' ').map(x => [x, c])));
+const continent = (l: string) => CONTINENT[l] ?? 'Europa', ORDER = ['Europa', 'Asien', 'Afrika', 'Nordamerika', 'Südamerika', 'Australien'];
+type Filter = { sport: 'all' | Sport; size: Size; land: string; street: boolean };
 // Bleibt beim Hin und Her zwischen Übersicht und Strecke stehen
-let kept: Filter = { sport: 'all', size: 'any', land: '' };
+let kept: Filter = { sport: 'all', size: 'any', land: '', street: false };
 export function RoutesPage() {
-  const a = useStore(account), [f, setF] = useState(kept), { sport, size, land } = f, set = (x: Partial<Filter>) => { kept = { ...f, ...x }; setF(kept); };
+  const a = useStore(account), [f, setF] = useState(kept), { sport, size, land, street } = f, set = (x: Partial<Filter>) => { kept = { ...f, ...x }; setF(kept); };
   const mine = useLoad(() => a.uid ? account.myRoutes() : Promise.resolve([]), [a.uid]), theirs = useLoad(async () => { if (!a.uid) return []; const l = [...await account.friendRoutes(), ...await account.publicRoutes().catch(() => [])]; await Promise.all(l.map(r => account.person(r.uid!).catch(() => null))); return [...new Map(l.map(r => [r.key, r])).values()]; }, [a.uid, a.friends.length]);
-  const fits = useMemo(() => (r: { sport: Sport; len: number }) => (sport === 'all' || r.sport === sport) && r.len >= SIZE[size][0] && r.len < SIZE[size][1], [sport, size]), ok = (r: { sport: Sport; len: number; land?: string }) => fits(r) && (!land || r.land === land), none = ![mine.v ?? [], theirs.v ?? [], classics].flat().some(ok);
+  const fits = useMemo(() => (r: { key: string; sport: Sport; len: number }) => (!street || goodStreet(r.key)) && (sport === 'all' || r.sport === sport) && r.len >= SIZE[size][0] && r.len < SIZE[size][1], [sport, size, street]), ok = (r: { key: string; sport: Sport; len: number; land?: string }) => fits(r) && (!land || r.land === land), none = ![mine.v ?? [], theirs.v ?? [], classics].flat().some(ok);
   const lands = [...classics.reduce((m, r) => m.set(r.land!, (m.get(r.land!) ?? 0) + (fits(r) ? 1 : 0)), new Map<string, number>())].filter(([l, n]) => n || l === land).sort((x, y) => x[0].localeCompare(y[0], 'de'));
-  return <main className="page"><div className="titlerow"><h1>Strecken</h1><div className="row filters"><select aria-label="Land" value={land} onChange={e => set({ land: e.target.value })}><option value="">Alle Länder</option>{lands.map(([l, n]) => <option key={l} value={l}>{l} ({n})</option>)}</select><Seg<Size> label="Länge" value={size} set={size => set({ size })} items={[['any', 'Alle'], ['s', 'bis 5 km'], ['m', '5–12 km'], ['l', 'ab 12 km']]} /><Seg<'all' | Sport> label="Sportart" value={sport} set={sport => set({ sport })} items={[['all', 'Alle'], ['bike', 'Rad'], ['run', 'Zu Fuß']]} /></div></div><Upload />
-    {none && <p className="empty">Dazu passt noch keine Strecke. <button className="btn small" onClick={() => set({ sport: 'all', size: 'any', land: '' })}>Alle Strecken zeigen</button></p>}
+  return <main className="page"><div className="titlerow"><h1>Strecken</h1><div className="row filters"><select aria-label="Land" value={land} onChange={e => set({ land: e.target.value })}><option value="">Alle Länder</option>{ORDER.map(c => ({ c, l: lands.filter(([l]) => continent(l) === c) })).filter(x => x.l.length).map(x => <optgroup key={x.c} label={x.c}>{x.l.map(([l, n]) => <option key={l} value={l}>{l} ({n})</option>)}</optgroup>)}</select><button className="btn small toggle" type="button" aria-pressed={street} onClick={() => set({ street: !street })}>Mit Straßenansicht</button><Seg<Size> label="Länge" value={size} set={size => set({ size })} items={[['any', 'Alle'], ['s', 'bis 5 km'], ['m', '5–12 km'], ['l', 'ab 12 km']]} /><Seg<'all' | Sport> label="Sportart" value={sport} set={sport => set({ sport })} items={[['all', 'Alle'], ['bike', 'Rad'], ['run', 'Zu Fuß']]} /></div></div><Upload />
+    {none && <p className="empty">Dazu passt noch keine Strecke. <button className="btn small" onClick={() => set({ sport: 'all', size: 'any', land: '', street: false })}>Alle Strecken zeigen</button></p>}
     {!!mine.v?.filter(ok).length && <section><h2>Deine Strecken</h2><div className="rgrid">{mine.v.filter(ok).map(r => <RouteCard key={r.key} r={r} />)}</div></section>}
     {!!theirs.v?.filter(ok).length && <section><h2>Von anderen</h2><div className="rgrid">{theirs.v.filter(ok).map(r => <RouteCard key={r.key} r={r} />)}</div></section>}
     {GROUPS.map(g => ({ g, l: classics.filter(r => ok(r) && r.group === g) })).filter(x => x.l.length).map(x => <section key={x.g}><h2>{x.g}</h2><div className="rgrid">{x.l.map(r => <RouteCard key={r.key} r={r} />)}</div></section>)}</main>;

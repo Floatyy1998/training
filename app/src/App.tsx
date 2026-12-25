@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useLayoutEffect } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { account } from './lib/data';
 import { session } from './lib/session';
@@ -24,8 +24,8 @@ const Privacy = lazy(() => import('./pages/Privacy').then(m => ({ default: m.Pri
 const places = new Map<string, number>();
 export function App() {
   const a = useStore(account), s = useStore(session), loc = useLocation(), how = useNavigationType();
-  // Zurück führt an dieselbe Stelle der Seite, ein neuer Klick nach oben
-  useEffect(() => {
+  // Zurück führt an dieselbe Stelle der Seite, ein neuer Klick nach oben. Layout-Effekt: Sonst merkt sich die alte Seite noch das 0, wenn die neue kürzer ist
+  useLayoutEffect(() => {
     history.scrollRestoration = 'manual'; const want = how === 'POP' ? places.get(loc.key) ?? 0 : 0; let raf = 0, on = true; const until = performance.now() + 2000;
     const stop = () => { on = false; cancelAnimationFrame(raf); }, note = () => { if (!on) places.set(loc.key, scrollY); };
     const go = () => { scrollTo(0, want); if (Math.abs(scrollY - want) < 2 || performance.now() > until) stop(); else raf = requestAnimationFrame(go); }; go();

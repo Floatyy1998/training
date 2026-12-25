@@ -15,7 +15,7 @@ import { Profile, type Runner } from '../components/Profile';
 import { Plan } from '../components/Plan';
 import { Confirm, Fig, Finish, Icon, Note, Seg, useLoad } from '../components/ui';
 import type { Pin } from '../components/MapView';
-const MapView = lazy(() => import('../components/MapView'));
+import Scene from '../components/Scene';
 
 export function Ride() {
   const s = useStore(session);
@@ -42,7 +42,7 @@ function BeltSetup() {
   const s = useStore(session), p = s.settings.pace, set = (v: number) => s.setSettings({ pace: Math.round(Math.min(belt.maxV, Math.max(belt.minV, v)) * 10) / 10 }); useStore(belt);
   return <div className="beltset">
     {belt.canSpeed && <><div className="field">Tempo nach dem Start<Stepper v={`${num(p, 1)} km/h`} name="km/h" steps={[-.5, -.1, .1, .5]} go={x => set(p + x)} /></div>
-      <div className="field">Bergauf langsamer<Seg label="Bergauf langsamer" value={String(s.settings.ease)} set={v => s.setSettings({ ease: +v })} items={EASE} /><small>{s.settings.ease ? `Bei 5 % Steigung werden aus ${num(p, 1)} dann ${num(Math.max(belt.minV, p * easing(5, s.settings.ease)), 1)} km/h. Danach geht es zurück auf dein Tempo.` : 'Das Tempo bleibt am Berg gleich.'}</small></div></>}
+      <div className="field">Bergauf langsamer<Seg label="Bergauf langsamer" value={String(s.settings.ease)} set={v => s.setSettings({ ease: +v })} items={EASE} /><small>{s.settings.ease && s.maxSlope <= 0 ? 'Dein Band bleibt laut Einstellungen flach, also bleibt auch das Tempo gleich.' : s.settings.ease ? `Bei ${num(Math.min(5, s.maxSlope))} % Steigung werden aus ${num(p, 1)} dann ${num(Math.max(belt.minV, p * easing(Math.min(5, s.maxSlope), s.settings.ease)), 1)} km/h. Steiler als dein Band kann, also über ${num(s.maxSlope, s.maxSlope % 1 ? 1 : 0)} %, wird es nicht noch langsamer. Danach geht es zurück auf dein Tempo.` : 'Das Tempo bleibt am Berg gleich.'}</small></div></>}
     <p className="dim">{belt.canDrive ? (belt.ownTimer ? 'Beim Loslaufen startet Rampe das Band, es zählt selbst herunter.' : 'Beim Loslaufen zählt Rampe von drei herunter und startet das Band.') + ' Pause und Beenden halten es an. Trag den Sicherheitsclip.' : 'Starten und anhalten musst du dieses Laufband am Gerät.'}</p>
     <BeltStop /></div>;
 }
@@ -155,7 +155,7 @@ function Cockpit() {
       {over && <p className="todo">{bike ? 'Dein Trainer' : 'Dein Band'} schafft höchstens {num(most)} %</p>}
     </section>
     {dark && <Dark close={() => setDark(false)} />}
-    {t && dark && <div className="map" />}{t && !dark && <Suspense fallback={<div className="map" />}><MapView track={t} pins={pins} inset={wide ? 380 : 0} follow={{ d: s.dist, v: s.status === 'running' && !s.autoPaused && dev.state === 'on' ? s.v * (s.demo ? DEMO_SPEED : 1) : 0 }} /></Suspense>}
+    {t && dark && <div className="map" />}{t && !dark && <Scene routeKey={s.route!.key} track={t} pins={pins} inset={wide ? 380 : 0} follow={{ d: s.dist, v: s.status === 'running' && !s.autoPaused && dev.state === 'on' ? s.v * (s.demo ? DEMO_SPEED : 1) : 0 }} />}
     <section className="under">
       {(dev.state !== 'on' || s.autoPaused || s.status === 'paused' || trainer.error || trainer.taken || belt.error || belt.warn || s.demo) && <div className="notes">
         {s.demo && <span>Vorführung, {DEMO_SPEED}-mal so schnell. Wird nicht gespeichert.</span>}
@@ -164,7 +164,7 @@ function Cockpit() {
         {!bike && s.status === 'running' && s.autoPaused && !s.count && !belt.starting && belt.needsStart && <button className="btn small main" onClick={() => s.launch()}>Band starten</button>}
         {!bike && belt.warn && <span className="bad">{belt.warn}</span>}
         {bike && trainer.taken && <span className="bad">Eine andere App steuert den Trainer. Schließ sie, dann übernimmt Rampe wieder.</span>}
-        {bike && trainer.error && <span className="bad">{trainer.error}</span>}{!bike && belt.error && <span className="bad">{belt.error}</span>}</div>}
+        {bike && trainer.error && <span className="bad">{trainer.error}</span>}{!bike && belt.error && <span className="bad">{belt.error}</span>}{!bike && belt.error && belt.log.length > 2 && <details className="proto"><summary>Protokoll</summary><pre>{belt.log.join('\n')}</pre></details>}</div>}
       {st && <div className="step"><b>{st.name}, {st.w} Watt</b><strong>{time(Math.ceil(s.rest))}</strong><span>{nx ? `Danach ${nx.name}, ${nx.w} Watt für ${time(nx.s)}.` : 'Danach ist der Plan zu Ende.'} Noch {time(s.workoutLeft)} insgesamt.</span><button className="btn small" onClick={() => s.skip()}>Überspringen</button><Plan steps={unfold(s.workout!.b)} ftp={s.settings.ftp} pos={totalTime(s.steps.slice(0, s.step)) + st.s - s.rest} /></div>}
       {t && <RideProfile track={t} pos={s.dist} others={runners}>{climb && (s.dist >= climb.from ? <span><b>Anstieg:</b> noch {km(climb.to - s.dist)} km und {num(interp(t.d, t.ele, climb.to) - s.ele)} Höhenmeter, im Schnitt {num(climb.avg, 1)} %</span> : <span><b>Nächster Anstieg</b> in {km(climb.from - s.dist)} km: {km(climb.to - climb.from)} km mit {num(climb.avg, 1)} %</span>)}
           {gap !== null && s.ghost && <span className="gap"><b>{gap >= 0 ? '−' : '+'}{time(Math.abs(gap))}</b> {gap >= 0 ? 'vor' : 'hinter'} {s.ghost.name}</span>}</RideProfile>}
