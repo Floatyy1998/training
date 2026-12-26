@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react';
 /** Eine Messreihe über die Zeit, mit gemeinsamem Fadenkreuz */
-export function Line({ title, unit, xs, ys, color, fmt, hover, setHover, xfmt, zero = true }: { title: string; unit: string; xs: number[]; ys: number[]; color: string; fmt: (v: number) => string; hover: number | null; setHover: (i: number | null) => void; xfmt: (x: number) => string; zero?: boolean }) {
+export function Line({ title, unit, xs, ys, color, fmt, hover, setHover, xfmt, zero = true, avg }: { /** Durchschnitt aus der Zusammenfassung, damit überall dieselbe Zahl steht */ avg?: number; title: string; unit: string; xs: number[]; ys: number[]; color: string; fmt: (v: number) => string; hover: number | null; setHover: (i: number | null) => void; xfmt: (x: number) => string; zero?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const g = useMemo(() => {
     const w = Math.max(1, Math.round(ys.length / 220)), sm = ys.map((_, i) => { const a = ys.slice(Math.max(0, i - w), i + w + 1); return a.reduce((x, y) => x + y, 0) / a.length; });
@@ -8,7 +8,7 @@ export function Line({ title, unit, xs, ys, color, fmt, hover, setHover, xfmt, z
     return { p: sm.map((v, i) => `${(xs[i] / x1 * 100).toFixed(2)},${y(v).toFixed(2)}`).join(' '), hi, lo, y, sm, x1 };
   }, [xs, ys, zero]);
   const move = (e: React.PointerEvent) => { const r = box.current!.getBoundingClientRect(), t = (e.clientX - r.left) / r.width * g.x1; let i = xs.findIndex(x => x >= t); if (i < 0) i = xs.length - 1; setHover(i); };
-  return <figure className="chart"><figcaption>{title}<b>{hover != null && ys[hover] !== undefined ? `${fmt(ys[hover])} ${unit}` : `max. ${fmt(Math.max(...ys))} ${unit}`}</b>{hover != null && <span>bei {xfmt(xs[hover] ?? 0)}</span>}</figcaption>
+  return <figure className="chart"><figcaption>{title}<b>{hover != null && ys[hover] !== undefined ? `${fmt(ys[hover])} ${unit}` : `${avg ? `im Schnitt ${fmt(avg)}, ` : ''}max. ${fmt(Math.max(...ys))} ${unit}`}</b>{hover != null && <span>bei {xfmt(xs[hover] ?? 0)}</span>}</figcaption>
     <div ref={box} className="plot" onPointerMove={move} onPointerDown={move} onPointerLeave={() => setHover(null)}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="0" x2="100" y1="98" y2="98" className="axis" /><polyline points={g.p} stroke={color} /></svg>
       {hover != null && xs[hover] !== undefined && <><i className="cross" style={{ left: xs[hover] / g.x1 * 100 + '%' }} /><i className="pt" style={{ left: xs[hover] / g.x1 * 100 + '%', top: g.y(g.sm[hover]) + '%', background: color }} /></>}

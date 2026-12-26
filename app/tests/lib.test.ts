@@ -6,6 +6,7 @@ import { cmdGrade, cmdIncline, cmdPower, cyclingPower, heartRate, indoorBike, tr
 import { bestAvg, normalized, rideStep, tss } from '../src/lib/metrics.ts';
 import { parseTime, STARTER, totalTime, unfold } from '../src/lib/workouts.ts';
 import { tcx } from '../src/lib/tcx.ts';
+import { clickPress, gearGrade, ownRatio, RATIOS, WHEEL } from '../src/lib/gears.ts';
 const dv = (...b: number[]) => new DataView(Uint8Array.from(b).buffer);
 const line = (n: number, g: (i: number) => number) => { let e = 100; return Array.from({ length: n }, (_, i) => { if (i) e += 111.195 * g(i) / 100; return [47 + i * .001, 8, e] as [number, number, number]; }); };
 
@@ -118,4 +119,40 @@ test('Zone jetzt und Zeit in jeder Zone', async () => {
   const { zoneAt, zoneTimes } = await import('../src/lib/metrics.ts');
   assert.deepEqual([80, 95, 113, 114, 152, 190, 200].map(h => zoneAt(h, 190)), [0, 1, 1, 2, 4, 5, 5]);
   assert.deepEqual(zoneTimes([0, 10, 20, 30], [80, 120, 0, 175], 45, 190), [10, 0, 10, 0, 0, 15]);
+});
+
+test('True Zone 2: Watt aus der FTP, Puls bleibt unter Zone 3', async () => {
+  const { floor, guard, stepsOf, watch, zone2, Z2_MAIN } = await import('../src/lib/zone2.ts');
+  const st = stepsOf(zone2('bike', 200, 60)); assert.equal(totalTime(st), 3600); assert.equal(st[Z2_MAIN].w, 130); assert.equal(st[Z2_MAIN].name, 'Zone 2');
+  const run = (at: (t: number) => number | null, secs: number, k = 1) => { let g = guard(k); for (let t = 0; t < secs; t += .25) g = watch(g, at(t), .25, 132, floor('bike'), true); return g.k; };
+  assert.equal(run(() => 120, 1200), 1); // mitten in Zone 2: nichts tun
+  assert.ok(run(() => 131, 60) < 1); // nah an Zone 3: leichter
+  assert.equal(run(() => 150, 3600), floor('bike')); // nie unter die Grenze
+  assert.equal(run(() => 115, 3600, .8), 1); // wieder zurück, nie über den Startwert
+  assert.equal(run(() => null, 3600, .8), .8); // ohne Puls bleibt es
+  let g = guard(), hr = 95, over = 0; for (let t = 0; t < 3600; t += .25) { hr += (70 + 68 * g.k + 8 * t / 3600 - hr) * .25 / 45; g = watch(g, Math.round(hr), .25, 132, floor('bike'), true); if (t > 600 && hr > 132.5) over++; }
+  assert.ok(over === 0 && g.k > .65 && g.k < .85, `${over} ${g.k}`);
+});
+
+test('Virtuelle Gänge: gleicher Gang ändert nichts, schwerer Gang braucht mehr Kraft', () => {
+  for (const g of [-5, 0, 6, 15]) assert.ok(Math.abs(gearGrade(g, 12, 2.4, 8, 84) - g) < 1e-9);
+  const all = RATIOS.map((_, i) => gearGrade(5, i + 1, 2.4, 6, 84)); assert.ok(all.every((x, i) => !i || x > all[i - 1]), all.join());
+  assert.ok(gearGrade(10, 1, 2.4, 3, 84) < 4); // leichtester Gang am steilen Berg
+  assert.ok(Math.abs(gearGrade(0, 1, 2.4, 0, 84)) < .5);
+});
+test('Virtuelle Gänge: Leistung am Trainer passt zum Tempo auf der Karte', () => {
+  // Mit 80 Umdrehungen im Gang fährt das virtuelle Rad v. Dafür nötige Watt müssen auf der Karte wieder v ergeben, egal welcher Gang echt eingelegt ist
+  for (const [grade, gear] of [[0, 14], [4, 9], [10, 3], [-2, 18]]) for (const own of [1.9, 2.4, 3.1]) {
+    const v = 80 / 60 * WHEEL * RATIOS[gear - 1], roll = 80 / 60 * WHEEL * own, m = 84, th = Math.atan(gearGrade(grade, gear, own, roll, m) / 100);
+    const w = (m * 9.81 * (Math.sin(th) + .004) + .192 * roll * roll) * roll; let x = v; for (let i = 0; i < 900; i++) x = rideStep(x, w / .976, grade, m, 1);
+    assert.ok(Math.abs(x - v) < .03 * v, `${grade} % Gang ${gear} echt ${own}: ${x} statt ${v}`);
+  }
+});
+test('Echte Übersetzung und Tasten des Click', () => {
+  assert.ok(Math.abs(ownRatio(80 / 60 * WHEEL * 2.4, 80, 150)! - 2.4) < 1e-9); assert.equal(ownRatio(8, 20, 150), null); assert.equal(ownRatio(8, 80, 0), null); assert.equal(ownRatio(null, 80, 150), null);
+  const p = (...b: number[]) => clickPress(new DataView(Uint8Array.from(b).buffer));
+  assert.deepEqual(p(0x37, 8, 1, 16, 1), { up: false, down: false }); assert.deepEqual(p(0x37, 8, 0, 16, 1), { up: true, down: false }); assert.deepEqual(p(0x37, 8, 1, 16, 0), { up: false, down: true });
+  const v2 = (mask: number) => { let n = (~mask) >>> 0; const b: number[] = []; while (n > 127) { b.push(n % 128 + 128); n = Math.floor(n / 128); } return p(0x23, 8, ...b, n); };
+  assert.deepEqual(v2(0), { up: false, down: false }); assert.deepEqual(v2(0x1000), { up: true, down: false }); assert.deepEqual(v2(0x20), { up: false, down: true }); assert.deepEqual(v2(0x40), { up: false, down: false });
+  assert.equal(p(0x19, 16, 90), null); assert.equal(p(), null);
 });

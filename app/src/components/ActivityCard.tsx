@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { account, classics, toInfo, type Activity } from '../lib/data';
 import { km, num, pace, time, when } from '../lib/format';
@@ -11,6 +11,12 @@ export function Kudos({ a }: { a: Activity }) {
   const go = () => { const n = on ? list.filter(x => x !== me) : [...list, me]; set(n); account.kudos(a, !on).then(() => { a.kudos = n; }, () => set(list)); };
   return <button type="button" className={'kudos' + (on ? ' on' : '')} disabled={own} aria-pressed={on} title={names || undefined} onClick={go}><Icon n="heart" />{list.length > 0 && <b>{list.length}</b>}<span>{own ? 'Respekt' : on ? 'Respekt gegeben' : 'Respekt geben'}</span></button>;
 }
+/** Zahl der Kommentare, führt direkt dorthin */
+function Comments({ a, to }: { a: Activity; to: string }) {
+  const [n, set] = useState(account.counts.get(a.id) ?? 0);
+  useEffect(() => { let on = true; account.commentCount(a).then(x => { if (on) set(x); }, () => {}); return () => { on = false; }; }, [a.id]);
+  return <Link to={to + '#kommentare'} className="kudos"><Icon n="chat" />{n > 0 && <b>{n}</b>}<span>{n === 0 ? 'Kommentieren' : n === 1 ? 'Kommentar' : 'Kommentare'}</span></Link>;
+}
 export function ActivityCard({ a, hideWho }: { a: Activity; hideWho?: boolean }) {
   const p = account.who(a.uid), to = `/sportler/${a.uid}/${a.id}`, r = classics.find(c => c.key === a.route?.key);
   return <article className="act">
@@ -21,6 +27,6 @@ export function ActivityCard({ a, hideWho }: { a: Activity; hideWho?: boolean })
           {a.sport === 'bike' ? <div><dt>Leistung</dt><dd>{a.avgW} W</dd></div> : <div><dt>Pro km</dt><dd>{pace(a.avgV)}</dd></div>}</dl></div>
       {r ? <Aerial id={r.key} track={toInfo(r).track} className="thumb" /> : a.route && <span className="thumb"><Sketch poly={a.route.poly} /></span>}
     </Link>
-    <div className="actfoot"><Kudos a={a} /><Link to={to} className="kudos"><Icon n="chat" /><span>Kommentieren</span></Link>{a.vis === 'private' && <span className="dim">Nur für dich</span>}</div>
+    <div className="actfoot"><Kudos a={a} /><Comments a={a} to={to} />{a.vis === 'private' && <span className="dim">Nur für dich</span>}</div>
   </article>;
 }

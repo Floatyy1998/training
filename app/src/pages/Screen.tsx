@@ -10,6 +10,7 @@ import { Fig, Finish } from '../components/ui';
 import Scene from '../components/Scene';
 import { Where } from '../components/Where';
 import { ZoneNow } from '../components/HrZones';
+import { Gear } from '../components/Gear';
 
 /** Zweiter Bildschirm: zeigt das Training, das auf einem anderen Gerät mit demselben Konto läuft */
 export function Screen() {
@@ -31,7 +32,7 @@ export function Screen() {
   const color = m.target !== null ? zoneColor(m.target, session.settings.ftp) : gradeColor(m.grade);
   return <main className={'cockpit mirror' + (t ? '' : ' nomap')}>
     <section className="field-main" style={{ '--c': color } as CSSProperties}><div className="wedge" style={{ height: Math.min(60, Math.max(0, m.grade) * 4) + '%' }} aria-hidden="true" />
-      <div className="lead"><h2>{bike ? 'Watt' : 'Tempo'}</h2><strong>{bike ? m.w ?? '–' : num(m.v * 3.6, 1)}</strong>{bike ? m.target !== null && <p>Ziel {m.target} Watt</p> : <p>{pace(m.v)} pro Kilometer</p>}<ZoneNow hr={m.hr} /></div>
+      <div className="lead"><h2>{bike ? 'Watt' : 'Tempo'}</h2><strong>{bike ? m.w ?? '–' : num(m.v * 3.6, 1)}</strong>{bike ? m.target !== null ? <p>Ziel {m.target} Watt</p> : m.gear && <Gear gear={m.gear} /> : <p>{pace(m.v)} pro Kilometer</p>}<ZoneNow hr={m.hr} /></div>
       <div className="trio"><div><h2>Steigung</h2><b>{num(m.grade, 1)} %</b></div>{bike ? <><div><h2>Trittfrequenz</h2><b>{m.cad ?? '–'}</b></div><div><h2>km/h</h2><b>{num(m.v * 3.6, 1)}</b></div></> : <div><h2>Schritte ca.</h2><b>{num(m.steps)}</b></div>}<div><h2>kcal</h2><b>{num(m.kcal)}</b></div>{m.hr !== null && <div><h2>Puls</h2><b>{m.hr}</b></div>}</div></section>
     {t && <Scene name={track!.name} routeKey={key} track={t} pins={[{ id: 'me', ...at(t, d), color: '#d5dce8', name: 'Du', me: true, icon: m.sport }]} inset={wide ? 380 : 0} follow={{ d, v }} />}
     <section className="under">
@@ -42,6 +43,7 @@ export function Screen() {
         {m.status === 'paused' ? <span>Pause</span> : !m.rolling && <span>{bike ? 'Tritt los, dann läuft die Zeit.' : 'Sobald das Band läuft, läuft die Zeit.'}</span>}
         {m.demo && <span>Vorführung, {DEMO_SPEED}-mal so schnell. Wird nicht gespeichert.</span>}
         {key && track?.key === key && !t && <span>Diese Strecke liegt nur auf dem Handy. Speichere sie dort unter Strecken, dann erscheint hier die Karte.</span>}</div>}
+      {m.plan && <div className="step"><b>{m.plan.name}{m.target !== null && `, ${m.target} Watt`}</b><strong>{time(Math.max(0, m.plan.rest - (moving ? Math.min(6, age) : 0)))}</strong><span>{m.plan.note} Noch {time(m.plan.left)} insgesamt.</span></div>}
       {t && <RideProfile track={t} pos={d} />}
       <div className="bottom"><dl className="figs"><Fig k="Zeit" v={time(m.elapsed + (moving ? Math.min(6, age) * (m.demo ? DEMO_SPEED : 1) : 0))} /><Fig k="Strecke" v={km(d, 2)} u={t ? `von ${km(total)} km` : 'km'} /><Finish left={m.left == null ? null : Math.max(1, m.left - (moving ? Math.min(6, age) : 0))} demo={m.demo} /><Fig k="Bergauf" v={num(m.up)} u="m" /></dl>
         <p className="dim">Pause und Beenden drückst du am Handy.</p><Link className="btn big" to="/">Schließen</Link></div>

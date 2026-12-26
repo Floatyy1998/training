@@ -1,7 +1,7 @@
 // Handy als Brücke, PC als zweiter Bildschirm: node scripts/bridge-check.mjs <Bilderordner> [Adresse]. Testkonto wird am Ende gelöscht
 import { chromium } from 'playwright-core';
 import { mock } from './mock.mjs';
-const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', tag = Date.now().toString(36), pw = 'Test-' + crypto.randomUUID(); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
+const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pw = 'Test-' + crypto.randomUUID(); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] }), hc = await b.newContext({ viewport: { width: 390, height: 844 } }), pc = await b.newContext({ viewport: { width: 1440, height: 900 } });
 await hc.addInitScript(mock, 'run'); await pc.addInitScript(() => Object.defineProperty(navigator, 'bluetooth', { value: undefined, configurable: true }));
 const [H, P] = await Promise.all([hc.newPage(), pc.newPage()]); for (const [n, p] of [['Handy', H], ['PC', P]]) { p.setDefaultTimeout(15000); p.on('pageerror', e => ok('Seitenfehler ' + n, false, e.message)); }

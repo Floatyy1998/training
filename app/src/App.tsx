@@ -4,6 +4,7 @@ import { account } from './lib/data';
 import { session } from './lib/session';
 import { useStore } from './lib/store';
 import { Avatar, Icon, Mark } from './components/ui';
+import { Bell } from './components/Bell';
 import { Boundary } from './components/Update';
 import { Landing } from './pages/Landing';
 import { Auth } from './pages/Auth';
@@ -49,6 +50,7 @@ export function App() {
       </nav>
       <div className="me">
         {a.liveNow.length > 0 && <Link to="/live" className="livepill"><i />{a.liveNow.length} live</Link>}
+        {a.user && <Bell />}
         {a.user ? <Link to={'/sportler/' + a.uid} aria-label="Dein Profil"><Avatar p={a.profile!} /></Link> : <Link to="/anmelden" className="btn small">Anmelden</Link>}
       </div>
     </header>}

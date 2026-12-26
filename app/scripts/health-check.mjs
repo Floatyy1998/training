@@ -1,7 +1,7 @@
 // Schritte an Apple Health übergeben: node scripts/health-check.mjs <Bilderordner> [Adresse]. Testkonto wird am Ende gelöscht
 import { chromium } from 'playwright-core';
 import { mock } from './mock.mjs';
-const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', tag = Date.now().toString(36), pw = 'Test-' + crypto.randomUUID(); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
+const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pw = 'Test-' + crypto.randomUUID(); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] }), c = await b.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' });
 await c.addInitScript(mock, 'run'); const p = await c.newPage(); p.setDefaultTimeout(15000); p.on('pageerror', e => ok('Seitenfehler', false, e.message)); let made = false;
 try {

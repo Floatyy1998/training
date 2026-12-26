@@ -1,7 +1,7 @@
 // Zuschauen mit zwei Testkonten: node scripts/live-check.mjs <Bilderordner> [Adresse] [run|bike]. Konten werden am Ende gelöscht
 import { chromium } from 'playwright-core';
 import { mock } from './mock.mjs';
-const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', kind = process.argv[4] ?? 'run', route = kind === 'run' ? 'c.bastei' : 'c.alpe-dhuez', tag = Date.now().toString(36), pw = 'Test-' + crypto.randomUUID(); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
+const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', kind = process.argv[4] ?? 'run', route = kind === 'run' ? 'c.bastei' : 'c.alpe-dhuez', tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pw = 'Test-' + crypto.randomUUID(); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] }), ac = await b.newContext({ viewport: { width: 390, height: 844 } }), bc = await b.newContext({ viewport: { width: 1600, height: 900 } });
 await ac.addInitScript(mock, kind); const [A, B] = await Promise.all([ac.newPage(), bc.newPage()]), made = [];
 for (const [n, p] of [['Sportler', A], ['Zuschauer', B]]) { p.setDefaultTimeout(20000); p.on('pageerror', e => ok('Seitenfehler ' + n, false, e.message)); }

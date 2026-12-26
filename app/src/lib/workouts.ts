@@ -1,6 +1,7 @@
 // Block: [Anzahl, Dauer in s, Watt, Erholung in s, Watt in der Erholung]. Gleiches Format wie in der alten KICKR-Seite
 export type Block = [number, number, number, number, number];
-export type Workout = { id: string; name: string; b: Block[] };
+/** z2: pulsgeregeltes Training mit so vielen Minuten, siehe zone2.ts */
+export type Workout = { id: string; name: string; b: Block[]; z2?: number };
 export type Step = { s: number; w: number; j: number; part: 1 | 3; name: string };
 
 export const STARTER: Omit<Workout, 'id'>[] = [

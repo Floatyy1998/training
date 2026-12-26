@@ -1,6 +1,6 @@
 import { glide, type Glide } from './glide';
 import { createUserWithEmailAndPassword, deleteUser, EmailAuthProvider, onAuthStateChanged, reauthenticateWithCredential, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
-import { addDoc, arrayRemove, arrayUnion, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, startAt, endAt, updateDoc, where, writeBatch, type DocumentData, type Timestamp } from 'firebase/firestore';
+import { arrayRemove, arrayUnion, collection, collectionGroup, deleteDoc, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, startAt, endAt, updateDoc, where, writeBatch, type DocumentData, type Timestamp } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { Store } from './store';
 import { session, DEFAULTS, type Result, type RouteInfo, type Settings, type Sport } from './session';
@@ -8,10 +8,13 @@ import { decode, encode, length, sketch, ascent, type Track } from './geo';
 import type { Series } from './tcx';
 import { blockOk, STARTER, type Workout } from './workouts';
 import type { Part } from './parts';
+import { commentNotice, kudosNotice, notices, replyNotice } from './notices';
 import classicsRaw from './classics.json';
 
 export type Profile = { uid: string; name: string; handle: string; color: string; bio: string };
 export type Friendship = { id: string; other: string; incoming: boolean; ok: boolean };
+/** re: Kommentar, auf den geantwortet wird. to: wer ihn geschrieben hat */
+export type Comment = { id: string; uid: string; text: string; at: number; re?: string; to?: string };
 export type Activity = {
   id: string; uid: string; sport: Sport; name: string; start: number; parts?: Part[]; dur: number; dist: number; up: number; kcal: number; avgW: number; np: number; maxW: number; avgCad: number; avgV: number; tss: number;
   best: Record<string, number>; steps: number; vis: 'friends' | 'private'; hrShared: boolean; kudos: string[]; done: boolean; doneKey: string | null;
@@ -22,7 +25,7 @@ export type RouteDoc = { key: string; id: string; uid: string | null; name: stri
 /** at: Uhr des Servers, got: wann es hier ankam. still: steht gerade */
 export type Live = { uid: string; sport: Sport; at: number; got: number; still?: boolean; steps?: number; up?: number; left?: number | null; start: number; dist: number; elapsed: number; v: number; w: number; grade: number; routeKey: string | null; routeName: string | null; lat: number | null; lon: number | null };
 /** Was das Handy an den zweiten Bildschirm schickt */
-export type Mirror = { sport: Sport; status: 'running' | 'paused'; rolling: boolean; linked: boolean; demo: boolean; dist: number; elapsed: number; up: number; kcal: number; v: number; grade: number; w: number | null; cad: number | null; hr: number | null; target: number | null; steps: number; left?: number | null; routeKey: string | null; routeName: string | null };
+export type Mirror = { sport: Sport; status: 'running' | 'paused'; rolling: boolean; linked: boolean; demo: boolean; dist: number; elapsed: number; up: number; kcal: number; v: number; grade: number; w: number | null; cad: number | null; hr: number | null; target: number | null; steps: number; left?: number | null; /** Virtueller Gang */ gear?: number | null; /** Laufendes Training */ plan?: { name: string; rest: number; left: number; note: string } | null; routeKey: string | null; routeName: string | null };
 export const COLORS = ['#cbb27f', '#d09a68', '#c98474', '#c9a0a0', '#a9a1c0', '#8fa9bd', '#7fb0a8', '#9dba94'];
 /** Früher gespeicherte Profilfarben, gleiche Reihenfolge wie COLORS. Beim Lesen wird daraus der neue Ton */
 const OLD = ['#ffd12e', '#ff9838', '#ff6a5e', '#ff8fc7', '#b79bff', '#62b2ff', '#4fd1c5', '#4fd18a'];
@@ -59,7 +62,7 @@ class Account extends Store {
   }
   private async enter(u: User | null) {
     this.stops.forEach(f => f()); this.stops = []; this.liveStops.forEach(f => f()); this.liveStops.clear();
-    this.user = u; this.profile = null; this.friendships = []; this.live.clear(); this.people.clear();
+    notices.stop(); this.user = u; this.profile = null; this.friendships = []; this.live.clear(); this.people.clear();
     if (!u) { this.workouts = local(); this.ready = true; this.emit(); return; }
     try {
       this.profile = await this.person(u.uid);
@@ -67,7 +70,7 @@ class Account extends Store {
       if (s.exists()) session.setSettings({ ...DEFAULTS, ...s.data() });
     } catch { /* offline: Profil kommt später */ }
     if (this.user !== u) return;
-    this.ready = true; this.emit();
+    this.ready = true; this.emit(); notices.start(u.uid, id => this.person(id));
     this.stops.push(onSnapshot(query(collection(db, 'friendships'), where('members', 'array-contains', u.uid)), async snap => {
       const list = snap.docs.map(d => { const x = d.data(); return { id: d.id, other: (x.members as string[]).find(m => m !== u.uid)!, incoming: x.from !== u.uid, ok: x.status === 'ok' }; });
       await Promise.all(list.map(f => this.person(f.other).catch(() => null)));
@@ -164,20 +167,35 @@ class Account extends Store {
     if (own?.exists()) { a.route = own.data().route; a.name = own.data().name; }
     return { a, series: (ser.data() ?? null) as Series | null, hr: (hr?.data() ?? null) as HrData | null };
   }
-  async kudos(a: Activity, on: boolean) { await updateDoc(doc(db, 'users', a.uid, 'activities', a.id), { kudos: on ? arrayUnion(this.uid) : arrayRemove(this.uid) }); }
+  async kudos(a: Activity, on: boolean) {
+    const b = writeBatch(db), me = this.uid!, n = doc(db, 'users', a.uid, 'notices', kudosNotice(a.id, me)); b.update(doc(db, 'users', a.uid, 'activities', a.id), { kudos: on ? arrayUnion(me) : arrayRemove(me) });
+    if (on) b.set(n, { kind: 'kudos', from: me, aid: a.id, name: a.name, sport: a.sport, at: serverTimestamp() }); else b.delete(n); await b.commit();
+  }
   setVis = (a: Activity, vis: 'friends' | 'private') => updateDoc(doc(db, 'users', a.uid, 'activities', a.id), { vis });
   async deleteActivity(a: Activity) {
-    const ref = doc(db, 'users', a.uid, 'activities', a.id), c = await getDocs(collection(ref, 'comments')), b = writeBatch(db);
-    c.docs.forEach(d => b.delete(d.ref)); ['series', 'hr', 'own'].forEach(k => b.delete(doc(ref, 'data', k))); b.delete(ref); await b.commit();
+    const ref = doc(db, 'users', a.uid, 'activities', a.id), [c, n] = await Promise.all([getDocs(collection(ref, 'comments')), getDocs(query(collection(db, 'users', a.uid, 'notices'), where('aid', '==', a.id)))]), b = writeBatch(db);
+    c.docs.forEach(d => { const to = d.data().to; if (to && to !== a.uid) b.delete(doc(db, 'users', to, 'notices', replyNotice(d.id))); });
+    [...c.docs, ...n.docs].forEach(d => b.delete(d.ref)); ['series', 'hr', 'own'].forEach(k => b.delete(doc(ref, 'data', k))); b.delete(ref); await b.commit();
   }
-  comments(a: { uid: string; id: string }, fn: (c: { id: string; uid: string; text: string; at: number }[]) => void) {
+  comments(a: { uid: string; id: string }, fn: (c: Comment[]) => void) {
     return onSnapshot(query(collection(db, 'users', a.uid, 'activities', a.id, 'comments'), orderBy('at'), limit(100)), async s => {
-      const l = s.docs.map(d => ({ id: d.id, uid: d.data().uid as string, text: d.data().text as string, at: (d.data().at as Timestamp | null)?.toMillis() ?? Date.now() }));
-      await Promise.all(l.map(c => this.person(c.uid).catch(() => null))); fn(l);
+      const l = s.docs.map(d => ({ id: d.id, uid: d.data().uid as string, text: d.data().text as string, re: d.data().re as string | undefined, to: d.data().to as string | undefined, at: (d.data().at as Timestamp | null)?.toMillis() ?? Date.now() }));
+      await Promise.all([...new Set(l.flatMap(c => c.to ? [c.uid, c.to] : [c.uid]))].map(u => this.person(u).catch(() => null))); this.counts.set(a.id, l.length); fn(l);
     }, () => {});
   }
-  comment = (a: Activity, text: string) => addDoc(collection(db, 'users', a.uid, 'activities', a.id, 'comments'), { uid: this.uid, text, at: serverTimestamp() });
-  uncomment = (a: Activity, id: string) => deleteDoc(doc(db, 'users', a.uid, 'activities', a.id, 'comments', id));
+  /** Zuletzt bekannte Zahl der Kommentare je Training */
+  counts = new Map<string, number>();
+  async commentCount(a: Activity) { const n = (await getCountFromServer(collection(db, 'users', a.uid, 'activities', a.id, 'comments'))).data().count; this.counts.set(a.id, n); return n; }
+  /** Eine Antwort (re) meldet sich nur bei dem, dem man antwortet. Wie bei jedem Kommentar erfährt es auch, wem das Training gehört */
+  async comment(a: Activity, text: string, re?: Comment) {
+    const me = this.uid!, c = doc(collection(db, 'users', a.uid, 'activities', a.id, 'comments')), n = { from: me, aid: a.id, cid: c.id, name: a.name, sport: a.sport, text, at: serverTimestamp() };
+    const send = (tell: boolean) => { const b = writeBatch(db); b.set(c, { uid: me, text, at: serverTimestamp(), ...(re && { re: re.id, to: re.uid }) });
+      if (tell) b.set(doc(db, 'users', re!.uid, 'notices', replyNotice(c.id)), { ...n, kind: 'reply', owner: a.uid });
+      if (a.uid !== me && !(tell && re!.uid === a.uid)) b.set(doc(db, 'users', a.uid, 'notices', commentNotice(c.id)), { ...n, kind: 'comment' }); return b.commit(); };
+    // Darf der andere das Training nicht mehr sehen, geht die Antwort trotzdem raus, nur ohne Nachricht an ihn
+    if (re && re.uid !== me) await send(true).catch(e => { if (e.code !== 'permission-denied') throw e; return send(false); }); else await send(false);
+  }
+  async uncomment(a: Activity, c: Comment) { const b = writeBatch(db); b.delete(doc(db, 'users', a.uid, 'activities', a.id, 'comments', c.id)); b.delete(doc(db, 'users', a.uid, 'notices', commentNotice(c.id))); if (c.to) b.delete(doc(db, 'users', c.to, 'notices', replyNotice(c.id))); await b.commit(); }
 
   /** Bestzeiten auf einer Strecke: du und deine Freunde, je Person die schnellste */
   async times(key: string, sport: Sport) {
@@ -248,7 +266,7 @@ class Account extends Store {
   private async stopLive() { if (!this.liveOn || !this.uid) return; this.liveOn = false; this.lastLive = 0; this.liveBusy = false; await deleteDoc(doc(db, 'live', this.uid)).catch(() => {}); }
 
   // Zweiter Bildschirm: Das Gerät mit Bluetooth schickt nur, solange anderswo jemand mit demselben Konto zuschaut
-  private viewers: (() => void) | null = null; private wanted = 0; private mirrored = 0; private sending = false;
+  private viewers: (() => void) | null = null; private wanted = 0; private mirrored = 0; private sending = false; private sentGear: number | null = null;
   private pushMirror() {
     const s = session, uid = this.uid;
     if (!uid || !this.profile || s.status === 'idle') {
@@ -259,9 +277,9 @@ class Account extends Store {
       const at = (d.data({ serverTimestamps: 'estimate' })?.at as Timestamp | undefined)?.toMillis() ?? 0; this.wanted = Date.now() - at < 120000 ? Date.now() + 90000 : 0; this.pushMirror();
     }, () => { this.viewers = null; });
     // Ohne Netz nichts aufstauen: erst wieder schicken, wenn das Letzte angekommen ist
-    if (Date.now() > this.wanted || this.sending || Date.now() - this.mirrored < 2000) return;
-    this.mirrored = Date.now(); this.sending = true;
-    const m: Mirror = { sport: s.sport, status: s.status === 'paused' ? 'paused' : 'running', rolling: !s.autoPaused, linked: s.device.state === 'on', demo: s.demo, dist: Math.round(s.dist * 10) / 10, elapsed: Math.round(s.elapsed), up: Math.round(s.up), kcal: Math.round(s.kcal), v: Math.round(s.v * 100) / 100, grade: Math.round(s.grade * 10) / 10, w: s.power, cad: s.cadence === null ? null : Math.round(s.cadence), hr: s.hr, target: s.target, steps: s.sport === 'run' ? s.stepCount : 0, left: s.left, routeKey: s.route?.key ?? null, routeName: s.route?.name ?? null };
+    if (Date.now() > this.wanted || this.sending || Date.now() - this.mirrored < (s.shifted === this.sentGear ? 2000 : 600)) return;
+    this.mirrored = Date.now(); this.sending = true; this.sentGear = s.shifted;
+    const m: Mirror = { sport: s.sport, status: s.status === 'paused' ? 'paused' : 'running', rolling: !s.autoPaused, linked: s.device.state === 'on', demo: s.demo, dist: Math.round(s.dist * 10) / 10, elapsed: Math.round(s.elapsed), up: Math.round(s.up), kcal: Math.round(s.kcal), v: Math.round(s.v * 100) / 100, grade: Math.round(s.grade * 10) / 10, w: s.power, cad: s.cadence === null ? null : Math.round(s.cadence), hr: s.hr, target: s.target, steps: s.sport === 'run' ? s.stepCount : 0, left: s.left, gear: s.shifted, plan: s.planNow, routeKey: s.route?.key ?? null, routeName: s.route?.name ?? null };
     setDoc(doc(db, 'users', uid, 'private', 'screen'), { ...m, at: serverTimestamp() }).catch(() => {}).finally(() => { this.sending = false; });
   }
   /** Am großen Bildschirm zuschauen. null: gerade läuft nichts */
@@ -281,7 +299,7 @@ class Account extends Store {
     const friendships = this.friendships; this.stops.forEach(f => f()); this.stops = []; this.liveStops.forEach(f => f()); this.liveStops.clear();
     const acts = await getDocs(collection(db, 'users', uid, 'activities'));
     for (const d of acts.docs) await this.deleteActivity(activity(uid, d.id, d.data()));
-    for (const c of ['routes', 'workouts', 'private']) for (const d of (await getDocs(collection(db, 'users', uid, c))).docs) await deleteDoc(d.ref);
+    for (const c of ['routes', 'workouts', 'notices', 'private']) for (const d of (await getDocs(collection(db, 'users', uid, c))).docs) await deleteDoc(d.ref);
     // Hat der andere die Freundschaft schon gelöscht, lehnen die Regeln ab: dann ist nichts mehr zu tun
     for (const f of friendships) await deleteDoc(doc(db, 'friendships', f.id)).catch(e => { if (e.code !== 'permission-denied') throw e; });
     await deleteDoc(doc(db, 'live', uid));

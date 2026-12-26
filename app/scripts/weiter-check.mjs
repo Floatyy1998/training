@@ -1,7 +1,7 @@
 // Training nach dem Neuladen fortsetzen: node scripts/weiter-check.mjs <Bilderordner> [Adresse]. Testkonto wird am Ende gelöscht
 import { chromium } from 'playwright-core';
 import { mock } from './mock.mjs';
-const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', tag = Date.now().toString(36), pw = 'Test-' + crypto.randomUUID(); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
+const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pw = 'Test-' + crypto.randomUUID(); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] });
 const open = async (kind, w, h) => { const c = await b.newContext({ viewport: { width: w, height: h } }); if (kind) await c.addInitScript(mock, kind); else await c.addInitScript(() => Object.defineProperty(navigator, 'bluetooth', { value: undefined, configurable: true })); return [c, await tab(c, kind ?? 'PC')]; };
 const tab = async (c, n) => { const p = await c.newPage(); p.setDefaultTimeout(15000); p.on('pageerror', e => ok('Seitenfehler ' + n, false, e.message)); return p; };

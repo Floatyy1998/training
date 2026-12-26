@@ -1,4 +1,5 @@
 import { easing, paceStep } from './pace';
+import { clickPress, type Press } from './gears';
 import { Store, load, save } from './store';
 import { cmdGrade, cmdIncline, cmdPause, cmdPower, cmdSpeed, cmdStart, cmdStop, cyclingPower, heartRate, indoorBike, treadmill, type Crank } from './ftms';
 
@@ -27,11 +28,12 @@ abstract class Device extends Store {
   protected wanted = false; protected connecting = false; protected stage = '';
   protected vals: Record<string, { v: number; t: number }> = {};
   abstract label: string; abstract options(all: boolean): RequestDeviceOptions; protected abstract setup(g: BluetoothRemoteGATTServer): Promise<void>;
-  protected tries = 6;
+  protected tries = 6; /** So oft nach einem Abbruch neu verbinden */ protected rounds = 8;
   protected put(k: string, v: number | undefined) { if (v !== undefined && Number.isFinite(v)) this.vals[k] = { v, t: Date.now() }; }
   get(k: string): number | null { const m = this.vals[k]; return m && Date.now() - m.t < FRESH ? m.v : null; }
   protected set(state: State, text: string) { this.state = state; this.text = text; this.emit(); }
   protected lost() { /* für Unterklassen */ }
+  protected retryText(n: number) { return `Verbindung verloren, Versuch ${n} von ${this.rounds}`; }
 
   async connect(all = false) {
     if (this.state !== 'off') return;
@@ -49,7 +51,7 @@ abstract class Device extends Store {
       const err = e as Error;
       this.set('off', 'Nicht verbunden');
       if (/cancel/i.test(err.message) || (err.name === 'NotFoundError' && !this.log.length)) return;
-      this.error = err instanceof Unsupported && this.label === 'Pulsgurt' ? err.message : `${this.label}: Die Verbindung hat nicht geklappt. Schalte das Gerät ein und schließ andere Apps, die damit verbunden sind (Zwift, Wahoo, Hersteller-App). Meldung: ${err.message}`;
+      this.error = err instanceof Unsupported && this.label !== 'Laufband' ? err.message : `${this.label}: Die Verbindung hat nicht geklappt. Schalte das Gerät ein und schließ andere Apps, die damit verbunden sind (Zwift, Wahoo, Hersteller-App). Meldung: ${err.message}`;
       this.emit();
     }
   }
@@ -87,8 +89,8 @@ abstract class Device extends Store {
     if (this.connecting) return;
     this.lost();
     if (!this.wanted) { if (!this.demo) this.set('off', 'Nicht verbunden'); return; }
-    for (let n = 1; n <= 8 && this.wanted; n++) {
-      this.set('busy', `Verbindung verloren, Versuch ${n} von 8`);
+    for (let n = 1; n <= this.rounds && this.wanted; n++) {
+      this.set('busy', this.retryText(n));
       await wait(Math.min(1000 * n, 5000));
       if (!this.wanted) return;
       this.connecting = true;
@@ -100,7 +102,7 @@ abstract class Device extends Store {
     this.set('off', 'Nicht verbunden');
   };
   async disconnect() { this.wanted = false; this.demo = false; this.device?.gatt?.disconnect(); this.vals = {}; this.lost(); this.set('off', 'Nicht verbunden'); }
-  protected async sub(s: BluetoothRemoteGATTService, id: number, fn: (v: DataView) => void) {
+  protected async sub(s: BluetoothRemoteGATTService, id: number | string, fn: (v: DataView) => void) {
     const c = await s.getCharacteristic(uuid(id)); this.stage = 'Anmeldung für Messwerte';
     listen(c, fn); await c.startNotifications(); return c;
   }
@@ -159,7 +161,7 @@ export class Trainer extends Device {
   }
   protected async setup(g: BluetoothRemoteGATTServer) {
     const s = await g.getPrimaryService(FTMS);
-    await this.sub(s, 0x2AD2, d => { const r = indoorBike(d); this.put('w', r.w); this.put('cadF', r.cad); });
+    await this.sub(s, 0x2AD2, d => { const r = indoorBike(d); this.put('w', r.w); this.put('cadF', r.cad); this.put('v', r.v); });
     let ctl: Control | null = null;
     const cp = await this.sub(s, 0x2AD9, d => ctl?.answer(d)); ctl = new Control(cp, true);
     try { await this.sub(s, 0x2ADA, d => { if (d.getUint8(0) === 0xFF) { ctl?.revoke(); this.confirmed = null; if (this.desired) { this.taken = true; this.desired = null; } this.emit(); } }); } catch { /* optional */ }
@@ -175,6 +177,8 @@ export class Trainer extends Device {
   }
   protected lost() { this.ctl?.close(); this.ctl = null; this.confirmed = null; }
   get power() { return this.get('w') ?? this.get('wC'); }
+  /** Tempo der Rolle in m/s, im echten Gang */
+  get speed() { return this.get('v'); }
   get cadence() { const f = this.get('cadF'); return f ? f : this.get('cadC') ?? f; }
   /** Gewünschten Widerstand setzen. Gesendet wird immer nur der neueste Wert */
   want(t: Target) {
@@ -217,6 +221,8 @@ export class Treadmill extends Device {
   private turn = 0; private order = 0; private halted = false; private warnFor: 'start' | 'stop' = 'start'; private rolled = false;
   /** Tempo in km/h: base ist das eingestellte, goal das am Berg gerade gewollte */
   canSpeed = false; minV = 1; maxV = 6; base: number | null = null; goal: number | null = null; tilt: number | null = null;
+  /** cap: Höchsttempo aus einem pulsgeregelten Training. hands: so oft hat jemand das Tempo am Gerät verstellt */
+  cap: number | null = null; hands = 0;
   private stepV = .1; private own = false; private ref = 1; private sentV: number | null = null; private sentAt = 0; private arrived = false; private quick = false; private seenV = 0; private seenAt = 0; private vFails = 0; private ignored = 0; /** Tempo beim letzten Befehl und das beim Abriss der Verbindung */ private fromV = 0; private heldV: number | null = null;
   options(all: boolean): RequestDeviceOptions {
     const optionalServices = [FTMS, ...OTHER];
@@ -316,12 +322,13 @@ export class Treadmill extends Device {
     this.emit();
   }
   /** Tempo in m/s, das die Seite bei Steigung g einstellen wird. null: das Band wird von Hand bedient */
-  speedAt(g: number, k: number) { return this.demo || !this.canSpeed || this.base === null ? null : Math.min(this.base, this.maxV, Math.max(this.minV, this.base * Math.min(1, easing(g, k) / Math.max(this.ref, easing(g, k))))) / 3.6; }
+  speedAt(g: number, k: number) { return this.demo || !this.canSpeed || this.base === null ? null : Math.min(this.base, this.maxV, Math.max(this.minV, this.base * Math.min(1, easing(g, k) / Math.max(this.ref, easing(g, k)))), this.capped) / 3.6; }
+  private get capped() { return this.cap === null ? Infinity : Math.max(this.minV, this.cap); }
   /** Nach dem Neuladen: Läuft das Band noch so schnell, wie die Seite es zuletzt eingestellt hat, gilt das alte Tempo weiter.
    *  Hat es inzwischen jemand am Gerät verstellt, übernimmt steer() dessen Wert */
   takeOver(base: number, g: number, k: number) {
     this.base = Math.min(this.maxV, Math.max(this.minV, base)); this.own = false; if (!this.rolling) return;
-    const v = this.speed! * 3.6; if (Math.abs(v - this.base * easing(g, k)) > .35) return;
+    const v = this.speed! * 3.6; if (Math.abs(v - Math.min(this.base * easing(g, k), this.capped)) > .35) return;
     this.own = this.arrived = true; this.quick = false; this.ref = 1; this.sentV = this.fromV = v; this.sentAt = Date.now();
   }
   /** Tempo nachführen, regelmäßig aufrufen. Von selbst nie schneller als das eingestellte Tempo, nie bei stehendem Band.
@@ -332,6 +339,7 @@ export class Treadmill extends Device {
     if (Math.abs(v - this.seenV) > .1) { this.seenV = v; this.seenAt = now; }
     const calm = now - this.seenAt, hold = () => { this.sentV = this.fromV = v; this.sentAt = now; this.arrived = this.own = true; this.quick = false; this.heldV = null; };
     const adopt = () => {
+      this.hands++;
       // Am Berg schneller gedrückt, aber nicht über das eingestellte Tempo: nur hier weniger bremsen, danach geht es zum alten Tempo zurück
       if (this.own && this.base !== null && f < 1 && v < this.base - .05 && v > this.base * Math.min(1, f / this.ref) + .15) this.ref = f * this.base / v;
       else { this.base = Math.round(v * 10) / 10; this.ref = f; }
@@ -348,11 +356,11 @@ export class Treadmill extends Device {
     }
     const near = this.sentV === null || Math.abs(v - this.sentV) <= .2;
     this.ref = Math.max(this.ref, f);
-    const raw = Math.min(this.maxV, Math.max(this.minV, this.base * Math.min(1, f / this.ref))), goal = Math.min(this.base, Math.round(raw / this.stepV) * this.stepV), cur = this.sentV ?? v;
+    const raw = Math.min(this.maxV, this.capped, Math.max(this.minV, this.base * Math.min(1, f / this.ref))), goal = Math.min(this.base, Math.round(raw / this.stepV) * this.stepV), cur = this.sentV ?? v;
     this.goal = Math.round(goal * 100) / 100;
     if (Math.abs(this.goal - cur) < .05) { this.quick = false; return; }
     // Kleine Wellen im Gelände nicht mitmachen, aber genau zum eingestellten Tempo zurückkehren
-    if (!this.quick && Math.abs(this.goal - cur) < .2 && this.goal !== this.base) return;
+    if (!this.quick && Math.abs(this.goal - cur) < .19 && this.goal !== this.base) return;
     const up = this.goal > cur; if (up && !near) return;
     if (now - this.sentAt < (this.quick ? up ? 2000 : 800 : 4000)) return;
     const next = paceStep(cur, this.goal, this.quick);
@@ -415,4 +423,29 @@ export class HeartRate extends Device {
   get bpm() { return this.get('hr'); }
 }
 
-export const trainer = new Trainer(), belt = new Treadmill(), strap = new HeartRate();
+const ZWIFT = (n: number) => `0000000${n}-19ca-4651-86e5-fa29dcdd09d1`, ZWIFT2 = uuid(0xFC82);
+/** Zwift Click als Fernbedienung zum Schalten. Nach "RideOn" ohne Schlüssel schickt er seine Tasten unverschlüsselt */
+export class Clicker extends Device {
+  label = 'Zwift Click'; onShift: (d: 1 | -1) => void = () => {}; onReady: () => void = () => {}; /** Zuletzt gedrückt, zum Ausprobieren vor dem Start */ last: 1 | -1 | null = null;
+  private was: Press = { up: false, down: false }; protected rounds = 200;
+  options(all: boolean): RequestDeviceOptions { const optionalServices = [ZWIFT(1), ZWIFT2]; return all ? { acceptAllDevices: true, optionalServices } : { filters: [{ namePrefix: 'Zwift Click' }, { services: [ZWIFT(1)] }, { services: [ZWIFT2] }], optionalServices }; }
+  protected async setup(g: BluetoothRemoteGATTServer) {
+    let s: BluetoothRemoteGATTService | null = null, gone: Error | null = null;
+    for (const id of [ZWIFT2, ZWIFT(1)]) if (!s) try { s = await g.getPrimaryService(id); } catch (e) { gone = e as Error; }
+    if (!s) { if (!g.connected || gone!.name !== 'NotFoundError') throw gone; throw new Unsupported('Dieser Click gibt seine Tasten nicht frei. Aktualisiere ihn in der App „Zwift Companion“. Beim Click V2 brauchst du den rechten mit der Plus-Taste, den linken sperrt Zwift.'); }
+    this.was = { up: false, down: false };
+    await this.sub(s, ZWIFT(2), d => this.press(clickPress(d))); await this.sub(s, ZWIFT(4), () => {});
+    const rx = await s.getCharacteristic(ZWIFT(3)), hi = Uint8Array.from([0x52, 0x69, 0x64, 0x65, 0x4f, 0x6e]);
+    await (rx.writeValueWithoutResponse ? rx.writeValueWithoutResponse(hi) : rx.writeValue(hi));
+    this.onReady();
+  }
+  private press(p: Press | null) {
+    if (!p) return; const { up, down } = this.was; this.was = p;
+    const go = (d: 1 | -1) => { this.last = d; this.onShift(d); this.emit(); };
+    if (p.up && !up) go(1); if (p.down && !down) go(-1);
+  }
+  protected lost() { this.was = { up: false, down: false }; }
+  protected retryText() { return 'Schläft. Drück eine Taste am Click, dann verbindet er sich wieder'; }
+}
+
+export const trainer = new Trainer(), belt = new Treadmill(), strap = new HeartRate(), clicker = new Clicker();

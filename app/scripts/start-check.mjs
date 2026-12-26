@@ -1,7 +1,7 @@
 // Startseite mit Beispieltrainings: node scripts/start-check.mjs <Bilderordner> [Adresse]. Beide Testkonten werden am Ende gelöscht
 import { chromium } from 'playwright-core';
 import { readFileSync } from 'node:fs';
-const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', tag = Date.now().toString(36), pw = 'Test-' + crypto.randomUUID(); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
+const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pw = 'Test-' + crypto.randomUUID(); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
 const key = readFileSync(new URL('../src/lib/firebase.ts', import.meta.url), 'utf8').match(/apiKey: '([^']+)'/)[1], classics = JSON.parse(readFileSync(new URL('../src/lib/classics.json', import.meta.url)));
 const enc = v => v === null ? { nullValue: null } : Array.isArray(v) ? { arrayValue: { values: v.map(enc) } } : typeof v === 'object' ? { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)])) } } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }) : { stringValue: v };
 const seed = async (mail, list) => {

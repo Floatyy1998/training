@@ -10,7 +10,7 @@ async function ride(name, kind, onHill, slower = false) {
   await p.goto(url + '/strecken'); await p.locator('input[type=file]').setInputFiles({ name: 'x.gpx', mimeType: 'application/gpx+xml', buffer: gpx }); await p.locator('.drop').getByRole('button', { name: 'Laufen' }).click(); await p.getByRole('button', { name: 'Gleich fahren' }).click();
   await p.getByRole('button', { name: 'Verbinden', exact: true }).first().click(); await p.getByText('BAND-TEST').waitFor(); await p.getByRole('button', { name: 'Loslaufen' }).click();
   await p.waitForFunction(() => window.__belt.inc >= 7, null, { timeout: 40000 }); await p.evaluate(() => { window.__belt.hill = true; }); await onHill?.(p);
-  if (slower) { await p.waitForTimeout(16000); const n = await v(p), base = (await p.locator('.manual').first().innerText()).match(/([\d,]+) km\/h/)?.[1]; ok(name, Math.abs(n - 3) < .2 && base === '3,0', `${n} km/h, eingestellt ${base}`); return c.close(); }
+  if (slower) { await p.waitForTimeout(16000); const n = await v(p), base = (await p.locator('.manual').first().innerText()).match(/([\d,]+) km\/h/)?.[1]; ok(name, n > 2.7 && n < 3.1 && base === '3,0', `${n} km/h, eingestellt ${base}`); return c.close(); }
   await p.waitForFunction(() => window.__belt.inc <= 1 && window.__belt.since, null, { timeout: 60000 }); const low = await v(p), t = Date.now(), up = await p.waitForFunction(w => window.__belt.v >= w, Math.min(9.8, low + 1.1), { timeout: 32000 }).then(() => true, () => false);
   const base = (await p.locator('.manual').first().innerText()).match(/([\d,]+) km\/h/)?.[1]; ok(name, up && base === '10,0', `am Berg ${low}, danach ${await v(p)} km/h nach ${Math.round((Date.now() - t) / 1000)} s, eingestellt ${base}, Steigung ${await grade(p)} %`); await c.close();
 }

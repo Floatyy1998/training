@@ -1,6 +1,6 @@
 // Maximale Herzfrequenz eintragen, Zonen im Profil: node scripts/zonen-check.mjs <Bilderordner> [Adresse]. Das Testkonto wird am Ende gelöscht
 import { chromium } from 'playwright-core';
-const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', tag = Date.now().toString(36), pw = 'Test-' + crypto.randomUUID(); let bad = 0, made = false; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
+const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pw = 'Test-' + crypto.randomUUID(); let bad = 0, made = false; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
 const b = await chromium.launch({ channel: 'chrome' }), p = await (await b.newContext({ viewport: { width: 1366, height: 900 } })).newPage(); p.setDefaultTimeout(15000); p.on('pageerror', e => ok('Seitenfehler', false, e.message));
 const field = p.getByLabel('Maximale Herzfrequenz'), profile = async () => { await p.getByRole('link', { name: 'Dein Profil' }).click(); await p.getByRole('heading', { name: 'Gipfelsammlung' }).waitFor(); }, enter = async v => { await field.fill(v); await field.press('Enter'); await p.waitForTimeout(1200); };
 try {

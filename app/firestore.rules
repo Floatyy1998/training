@@ -54,11 +54,40 @@ service cloud.firestore {
         }
         match /comments/{cid} {
           allow read: if own(uid) || shared(parent());
-          allow create: if (own(uid) || shared(parent())) && request.resource.data.keys().hasOnly(['uid', 'text', 'at'])
+          allow create: if (own(uid) || shared(parent())) && request.resource.data.keys().hasOnly(['uid', 'text', 'at', 're', 'to'])
+            // Eine Antwort nennt den Kommentar und wer ihn geschrieben hat
+            && (request.resource.data.keys().hasAny(['re', 'to']) ? get(/databases/$(db)/documents/users/$(uid)/activities/$(aid)/comments/$(request.resource.data.re)).data.uid == request.resource.data.to : true)
             && request.resource.data.uid == request.auth.uid && request.resource.data.at == request.time
             && text(request.resource.data.text, 1, 500);
           allow delete: if own(uid) || (signed() && resource.data.uid == request.auth.uid);
         }
+      }
+
+      // Benachrichtigungen: Freunde legen sie zusammen mit ihrem Respekt oder Kommentar an, lesen kann sie nur der Empfänger
+      match /notices/{nid} {
+        function n() { return request.resource.data; }
+        function training() { return getAfter(/databases/$(db)/documents/users/$(uid)/activities/$(n().aid)).data; }
+        function said() { return getAfter(/databases/$(db)/documents/users/$(uid)/activities/$(n().aid)/comments/$(n().cid)).data; }
+        function real() {
+          return (n().kind == 'kudos' && n().keys().hasOnly(['kind', 'from', 'aid', 'name', 'sport', 'at'])
+              && nid == 'k_' + n().aid + '_' + request.auth.uid && request.auth.uid in training().kudos)
+            || (n().kind == 'comment' && n().keys().hasOnly(['kind', 'from', 'aid', 'cid', 'name', 'sport', 'text', 'at'])
+              && nid == 'c_' + n().cid && said().uid == request.auth.uid && said().text == n().text);
+        }
+        // Antwort: nur an den, dessen Kommentar gemeint ist, nur zusammen mit ihr und nur solange er das Training sehen darf
+        function answer() { return getAfter(/databases/$(db)/documents/users/$(n().owner)/activities/$(n().aid)/comments/$(n().cid)).data; }
+        function reply() {
+          return n().kind == 'reply' && n().keys().hasOnly(['kind', 'from', 'owner', 'aid', 'cid', 'name', 'sport', 'text', 'at'])
+            && nid == 'r_' + n().cid && signed() && n().from == request.auth.uid && uid != request.auth.uid && n().at == request.time
+            && n().sport in ['bike', 'run'] && text(n().name, 1, 80)
+            && answer().uid == request.auth.uid && answer().to == uid && answer().text == n().text && answer().at == request.time
+            && (uid == n().owner || (get(/databases/$(db)/documents/users/$(n().owner)/activities/$(n().aid)).data.vis == 'friends'
+              && get(/databases/$(db)/documents/friendships/$(pairId(uid, n().owner))).data.status == 'ok'));
+        }
+        allow read: if own(uid);
+        allow create, update: if own(uid) || reply() || (friend(uid) && n().from == request.auth.uid && n().at == request.time
+          && n().sport in ['bike', 'run'] && text(n().name, 1, 80) && training().vis == 'friends' && real());
+        allow delete: if own(uid) || (signed() && (resource == null || resource.data.from == request.auth.uid || resource.data.get('owner', '') == request.auth.uid));
       }
 
       match /routes/{rid} {
