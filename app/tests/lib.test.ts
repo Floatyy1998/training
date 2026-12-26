@@ -107,3 +107,9 @@ test('Ort: nächste Straße, Viertel mit der richtigen Stadt, kein Springen an K
   assert.deepEqual(pick([]), { street: null, area: null });
   assert.equal(label({ 'name:latin': 'Yanaka 3', name: '谷中三丁目' }, 'place'), 'Yanaka'); assert.equal(label({ name: '土古里' }, 'sight'), null);
 });
+
+test('Herzfrequenzzonen: fünf Stück, lückenlos bis zum Maximum', async () => {
+  const { hrZones } = await import('../src/lib/metrics.ts');
+  assert.deepEqual(hrZones(190).map(z => [z.lo, z.hi]), [[95, 113], [114, 132], [133, 151], [152, 170], [171, 190]]);
+  for (let m = 100; m <= 240; m++) { const z = hrZones(m); assert.equal(z.length, 5); assert.equal(z[4].hi, m); z.forEach((x, i) => { assert.ok(x.lo < x.hi); if (i) assert.equal(x.lo, z[i - 1].hi + 1); }); }
+});

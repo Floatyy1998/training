@@ -1,5 +1,18 @@
 export const GRADE_COLORS: [number, string][] = [[1, '#62b2ff'], [4, '#4fd18a'], [7, '#ffd12e'], [10, '#ff9838'], [Infinity, '#ff6a5e']];
 export const ZONES: [number, string, string][] = [[.55, '#b4bec8', 'Erholung'], [.75, '#62b2ff', 'Grundlage'], [.9, '#4fd18a', 'Tempo'], [1.05, '#ffd12e', 'Schwelle'], [1.2, '#ff9838', 'VO₂max'], [Infinity, '#ff6a5e', 'Anaerob']];
+/** Fünf Herzfrequenzzonen in Schritten von 10 % der maximalen Herzfrequenz */
+const HR_ZONES: [number, string, string, string][] = [
+  [50, '#b4bec8', 'Erholung', 'Ganz locker, zum Aufwärmen und Auslaufen.'],
+  [60, '#62b2ff', 'Grundlage', 'Für lange, ruhige Trainings. Du kannst dich dabei gut unterhalten.'],
+  [70, '#4fd18a', 'Tempo', 'Zügig, aber gleichmäßig. Reden geht nur noch in kurzen Sätzen.'],
+  [80, '#ffd12e', 'Schwelle', 'Hart. Für Intervalle von einigen Minuten.'],
+  [90, '#ff6a5e', 'Maximal', 'Alles geben. Nur für kurze Intervalle.']];
+export type HrZone = { n: number; name: string; color: string; use: string; pct: [number, number]; lo: number; hi: number };
+/** Grenzen in ganzen Schlägen, ohne Lücke und ohne Überschneidung */
+export function hrZones(max: number): HrZone[] {
+  const from = HR_ZONES.map(z => Math.round(max * z[0] / 100));
+  return HR_ZONES.map(([p, color, name, use], i) => ({ n: i + 1, name, color, use, pct: [p, p + 10], lo: from[i], hi: i < from.length - 1 ? from[i + 1] - 1 : max }));
+}
 export const gradeColor = (g: number) => GRADE_COLORS.find(s => g <= s[0])![1];
 export const zoneColor = (w: number, ftp: number) => ZONES.find(z => w / ftp <= z[0])![1];
 

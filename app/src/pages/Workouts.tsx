@@ -53,7 +53,8 @@ function Cell({ label, text, parse, lo, hi, v, by, set }: { label: string; text:
   const done = () => { if (t === null) return; const n = parse(t); if (ok(n) && n !== v) set(n); setT(null); };
   return <input aria-label={label} value={t ?? text} aria-invalid={t !== null && !ok(parse(t))} onFocus={e => e.target.select()} onChange={e => setT(e.target.value)} onBlur={done} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); const d = e.key === 'ArrowUp' ? by : e.key === 'ArrowDown' ? -by : 0; if (d) { e.preventDefault(); setT(null); set(Math.min(hi, Math.max(lo, (t !== null ? parse(t) ?? v : v) + d))); } }} />;
 }
-export function Num({ label, v, lo, hi, set, unit }: { label: string; v: number; lo: number; hi: number; set: (v: number) => void; unit?: string }) {
-  const [t, setT] = useState<string | null>(null), n = t === null ? v : +t.replace(',', '.'), bad = !(n >= lo && n <= hi);
-  return <label className="numfield"><span>{label}</span><span><input inputMode="decimal" value={t ?? String(v).replace('.', ',')} aria-invalid={bad} onFocus={e => e.target.select()} onChange={e => setT(e.target.value)} onBlur={() => { if (!bad && n !== v) set(n); setT(null); }} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />{unit}</span>{bad && <small role="alert">{lo} bis {hi}</small>}</label>;
+/** Mit `clear` darf das Feld auch leer sein */
+export function Num({ label, v, lo, hi, set, unit, clear }: { label: string; v: number | null; lo: number; hi: number; set: (v: number) => void; unit?: string; clear?: () => void }) {
+  const [t, setT] = useState<string | null>(null), none = t === null ? v === null : !!clear && !t.trim(), n = t === null ? v ?? NaN : +t.replace(',', '.'), bad = !none && !(n >= lo && n <= hi);
+  return <label className="numfield"><span>{label}</span><span><input inputMode="decimal" value={t ?? String(v ?? '').replace('.', ',')} aria-invalid={bad} onFocus={e => e.target.select()} onChange={e => setT(e.target.value)} onBlur={() => { if (none) { if (v !== null) clear?.(); } else if (!bad && n !== v) set(n); setT(null); }} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />{unit}</span>{bad && <small role="alert">{lo} bis {hi}</small>}</label>;
 }

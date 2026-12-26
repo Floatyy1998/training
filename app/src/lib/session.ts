@@ -10,8 +10,8 @@ import type { Series } from './tcx';
 export type Sport = 'bike' | 'run';
 export type RouteInfo = { key: string; name: string; track: Track; vis: 'private' | 'friends' | 'public'; poly: string };
 export type Ghost = { name: string; color: string; t: number[]; d: number[]; dur: number };
-export type Settings = { ftp: number; weight: number; bikeWeight: number; maxHr: number; stride: number; feel: number; live: boolean; shareHr: boolean; vis: 'friends' | 'private'; sound: boolean; pace: number; ease: number; /** Höchste Neigung des Laufbands in %, falls es sie nicht selbst meldet */ maxInc: number };
-export const DEFAULTS: Settings = { ftp: 200, weight: 75, bikeWeight: 9, maxHr: 185, stride: 80, feel: 100, live: true, shareHr: false, vis: 'friends', sound: true, pace: 3, ease: 4, maxInc: 12 };
+export type Settings = { ftp: number; weight: number; bikeWeight: number; /** Maximale Herzfrequenz, null solange nichts eingetragen ist */ hrMax: number | null; stride: number; feel: number; live: boolean; shareHr: boolean; vis: 'friends' | 'private'; sound: boolean; pace: number; ease: number; /** Höchste Neigung des Laufbands in %, falls es sie nicht selbst meldet */ maxInc: number };
+export const DEFAULTS: Settings = { ftp: 200, weight: 75, bikeWeight: 9, hrMax: null, stride: 80, feel: 100, live: true, shareHr: false, vis: 'friends', sound: true, pace: 3, ease: 4, maxInc: 12 };
 export type Result = {
   sport: Sport; name: string; start: number; parts?: Part[]; dur: number; dist: number; up: number; kcal: number;
   avgW: number; np: number; maxW: number; avgCad: number; avgV: number; tss: number; best: Record<string, number>;
