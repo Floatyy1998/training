@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { account, failText, toInfo } from '../lib/data';
+import { PulseFigs, ZoneTimes } from '../components/HrZones';
 import { useStore } from '../lib/store';
 import { at, interp } from '../lib/geo';
 import { km, num, pace, time, when } from '../lib/format';
@@ -24,9 +25,10 @@ export function ActivityPage() {
   const cp = { xs: s?.t ?? [], hover, setHover, xfmt: time };
   const parts = a.parts?.length ? a.parts : [{ von: a.start, bis: a.start + a.dur * 1000, m: a.dist }];
   return <main className="page"><header className="athlete"><Link to={'/sportler/' + uid}><Avatar p={p} big /></Link><div><h1>{a.name}</h1><p className="dim">{p.name}, {when(a.start)}{a.workoutName && a.workoutName !== a.name ? `, Training „${a.workoutName}“` : ''}</p></div><Kudos a={a} /></header>
-    <dl className="figs wide"><Fig k="Strecke" v={km(a.dist, 2)} u="km" /><Fig k="Zeit" v={time(a.dur)} /><Fig k="Bergauf" v={num(a.up)} u="m" />{bike ? <><Fig k="Leistung" v={a.avgW} u="W" /><Fig k="Gewichtet" v={a.np} u="W" /><Fig k="Tempo" v={num(a.avgV * 3.6, 1)} u="km/h" /><Fig k="Belastung" v={a.tss} /></> : <><Fig k="Pro Kilometer" v={pace(a.avgV)} /><Fig k="Schritte ca." v={num(a.steps)} /></>}{hr && <Fig k="Puls" v={hr.avg} u={`max. ${hr.max}`} />}<Fig k="Energie" v={num(a.kcal)} u="kcal" /></dl>
+    <dl className="figs wide"><Fig k="Strecke" v={km(a.dist, 2)} u="km" /><Fig k="Zeit" v={time(a.dur)} /><Fig k="Bergauf" v={num(a.up)} u="m" />{bike ? <><Fig k="Leistung" v={a.avgW} u="W" /><Fig k="Gewichtet" v={a.np} u="W" /><Fig k="Tempo" v={num(a.avgV * 3.6, 1)} u="km/h" /><Fig k="Belastung" v={a.tss} /></> : <><Fig k="Pro Kilometer" v={pace(a.avgV)} /><Fig k="Schritte ca." v={num(a.steps)} /></>}<Fig k="Energie" v={num(a.kcal)} u="kcal" />{hr && <PulseFigs avg={hr.avg} max={hr.max} />}</dl>
     {track ? <><Suspense fallback={<div className="map" />}><MapView track={track} pins={spot ? [{ id: 'me', ...spot, color: p.color, name: p.name, me: true }] : []} /></Suspense><Profile track={track} pos={pos} className="tall" onScrub={x => setHover(x === null || !s ? null : Math.max(0, s.d.findIndex(v => v >= x)))} /></> : a.route && <Sketch poly={a.route.poly} />}
-    {s && s.t.length > 1 && <div className="charts">{bike && <Line title="Leistung" unit="W" ys={s.w} color="#ffd12e" fmt={v => num(v)} {...cp} />}<Line title="Tempo" unit="km/h" ys={s.v.map(v => v * 3.6)} color="#62b2ff" fmt={v => num(v, 1)} {...cp} />{bike && <Line title="Trittfrequenz" unit="U/min" ys={s.c} color="#4fd18a" fmt={v => num(v)} {...cp} />}{hr && <Line title="Puls" unit="Schläge/min" ys={hr.hr} color="#ff6a5e" fmt={v => num(v)} zero={false} {...cp} />}</div>}
+    {s && s.t.length > 1 && <div className="charts">{bike && <Line title="Leistung" unit="W" ys={s.w} color="#d5dce8" fmt={v => num(v)} {...cp} />}<Line title="Tempo" unit="km/h" ys={s.v.map(v => v * 3.6)} color="#8296b5" fmt={v => num(v, 1)} {...cp} />{bike && <Line title="Trittfrequenz" unit="U/min" ys={s.c} color="#a9a1c0" fmt={v => num(v)} {...cp} />}{hr && <Line title="Puls" unit="Schläge/min" ys={hr.hr} color="#d06a58" fmt={v => num(v)} zero={false} {...cp} />}</div>}
+    {mine && s && hr && <ZoneTimes t={s.t} hr={hr.hr} dur={a.dur} />}
     {mine && a.kcal > 0 && <Kcal key={'k' + id} id={id} kcal={a.kcal} dur={a.dur} start={a.start} />}
     {mine && !bike && a.steps > 0 && <Health key={id} id={id} steps={a.steps} parts={parts} />}
     {mine && !bike && a.dist >= 10 && <Distance key={'d' + id} id={id} dist={a.dist} parts={parts} />}

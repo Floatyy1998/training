@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { account, classics, toInfo } from '../lib/data';
 import { load, save, useStore } from '../lib/store';
+import scharf from '../lib/scharf.json';
 import { session, type Sport } from '../lib/session';
 import { km, num, weekStart } from '../lib/format';
 import { Icon, Note, Seg, useLoad } from '../components/ui';
@@ -11,9 +12,9 @@ import { Board, Week, type Metric, type Which } from '../components/Week';
 import { Profile } from '../components/Profile';
 import { LiveList } from '../components/LiveList';
 
-/** Vorschlag des Tages, für jede Sportart einer */
+/** Vorschlag des Tages, für jede Sportart einer. Nur Strecken mit scharfem Luftbild, das Bild ist hier groß */
 function Pick({ sport }: { sport: Sport }) {
-  const r = useMemo(() => { const l = classics.filter(c => c.sport === sport); return l[Math.floor(Date.now() / 864e5) % l.length]; }, [sport]), t = toInfo(r).track;
+  const r = useMemo(() => { const l = classics.filter(c => c.sport === sport && scharf.includes(c.id)); return l[Math.floor(Date.now() / 864e5) % l.length]; }, [sport]), t = toInfo(r).track;
   return <Link to={'/fahren?strecke=' + r.key} className={'sug ' + sport}><Aerial id={r.key} track={t} pad={[.12, .12, .32, .5]} />
     <div className="sugtext"><h2>{r.name}</h2><p>{r.place}</p><p><b>{km(r.len)}</b> km, <b>{num(r.up)}</b> Höhenmeter</p><span className="btn main big"><Icon n={sport} />{sport === 'run' ? 'Strecke laufen' : 'Strecke fahren'}</span></div><Profile track={t} /></Link>;
 }

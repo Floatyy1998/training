@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { belt, hasBluetooth, strap, trainer } from '../lib/ble';
 import { account, classics, failText, GROUPS, toInfo, type RouteDoc } from '../lib/data';
@@ -17,6 +17,7 @@ import { Confirm, Fig, Finish, Icon, Note, Seg, useLoad } from '../components/ui
 import type { Pin } from '../components/MapView';
 import Scene from '../components/Scene';
 import { Where } from '../components/Where';
+import { PulseFigs, ZoneNow } from '../components/HrZones';
 
 export function Ride() {
   const s = useStore(session);
@@ -133,7 +134,7 @@ function Cockpit() {
   const color = target !== null ? zoneColor(target, s.settings.ftp) : gradeColor(s.grade), gap = s.ghostGap, climb = t ? s.climb : null;
   const mates = a.liveNow.filter(l => s.route && l.routeKey === s.route.key && l.sport === s.sport).map(l => ({ d: a.where(l, s.total).d, p: a.who(l.uid) }));
   const runners: Runner[] = [...(s.ghost ? [{ d: s.ghostDist, color: s.ghost.color, name: s.ghost.name }] : []), ...mates.map(m => ({ d: m.d, color: m.p.color, name: m.p.name }))];
-  const pins: Pin[] = t ? [...(s.ghost ? [{ id: 'ghost', ...at(t, s.ghostDist), color: s.ghost.color, name: s.ghost.name, ghost: true }] : []), ...mates.map(m => ({ id: m.p.uid, ...at(t, m.d), color: m.p.color, name: m.p.name })), { id: 'me', ...at(t, s.dist), color: '#ffd12e', name: 'Du', me: true, icon: s.sport }] : [];
+  const pins: Pin[] = t ? [...(s.ghost ? [{ id: 'ghost', ...at(t, s.ghostDist), color: s.ghost.color, name: s.ghost.name, ghost: true }] : []), ...mates.map(m => ({ id: m.p.uid, ...at(t, m.d), color: m.p.color, name: m.p.name })), { id: 'me', ...at(t, s.dist), color: '#d5dce8', name: 'Du', me: true, icon: s.sport }] : [];
   const wide = useWide(), [dark, setDark] = useState(false);
   const st = s.steps[s.step], nx = s.steps[s.step + 1];
   const most = bike ? trainer.maxG : s.maxSlope, over = !!t && (bike || most > 0) && !s.demo && dev.state === 'on' && s.grade > most + .5 && !(bike && target !== null), wantInc = !bike && t ? Math.round(Math.max(0, Math.min(most, s.grade)) * 2) / 2 : null, setInc = belt.incline;
@@ -148,9 +149,9 @@ function Cockpit() {
   </>;
   return <main className={'cockpit' + (t ? '' : ' nomap')}>
     {s.count > 0 && <div className="count" role="alert"><p>Das Laufband startet gleich</p><strong key={s.count}>{s.count}</strong>{belt.canSpeed && <p>Es geht langsam auf {num(belt.base ?? s.settings.pace, 1)} km/h.</p>}<button className="btn big" autoFocus onClick={() => s.pause()}>Abbrechen</button></div>}
-    <section className="field-main" style={{ background: color }}>
+    <section className="field-main" style={{ '--c': color } as CSSProperties}>
       <div className="wedge" style={{ height: Math.min(60, Math.max(0, s.grade) * 4) + '%' }} aria-hidden="true" />
-      <div className="lead"><h2>{bike ? 'Watt' : 'Tempo'}</h2><strong>{bike ? w ?? '–' : belt.speed !== null ? num(s.v * 3.6, 1) : '–'}</strong>{bike ? target !== null && <p>Ziel {target} Watt</p> : <p>{pace(s.v)} pro Kilometer</p>}</div>
+      <div className="lead"><h2>{bike ? 'Watt' : 'Tempo'}</h2><strong>{bike ? w ?? '–' : belt.speed !== null ? num(s.v * 3.6, 1) : '–'}</strong>{bike ? target !== null && <p>Ziel {target} Watt</p> : <p>{pace(s.v)} pro Kilometer</p>}<ZoneNow hr={s.hr} /></div>
       <div className="trio"><div><h2>Steigung</h2><b>{num(s.grade, 1)} %</b></div>{bike ? <><div><h2>Trittfrequenz</h2><b>{c === null ? '–' : Math.round(c)}</b></div><div><h2>km/h</h2><b>{num(s.v * 3.6, 1)}</b></div></> : <div><h2>Schritte ca.</h2><b>{num(s.stepCount)}</b></div>}<div><h2>kcal</h2><b>{num(s.kcal)}</b></div>{s.hr !== null && <div><h2>Puls</h2><b>{s.hr}</b></div>}</div>
       {wantInc !== null && !belt.following && dev.state === 'on' && setInc !== null && Math.abs(wantInc - setInc) >= .5 && <p className="todo">Stell das Band auf <b>{num(wantInc, 1)} %</b></p>}
       {over && <p className="todo">{bike ? 'Dein Trainer' : 'Dein Band'} schafft höchstens {num(most)} %</p>}
@@ -186,7 +187,7 @@ function Summary() {
   return <main className="page mid"><h1>{r.done ? 'Geschafft!' : 'Training beendet'}</h1>{r.route && <p>{r.done ? `Du hast ${r.route.name} komplett ${bike ? 'gefahren' : 'gelaufen'}.` : `${r.route.name}, ${km(r.dist)} Kilometer weit.`}</p>}
     {!bike && !r.demo && <BeltStop />}
     {track && <Profile track={track} pos={r.dist} className="mid" />}
-    <dl className="figs wide"><Fig k="Zeit" v={time(r.dur)} /><Fig k="Strecke" v={km(r.dist, 2)} u="km" /><Fig k="Bergauf" v={num(r.up)} u="m" />{bike ? <><Fig k="Leistung" v={r.avgW} u="W" /><Fig k="Gewichtet" v={r.np} u="W" /><Fig k="Belastung" v={r.tss} /></> : <Fig k="Pro Kilometer" v={pace(r.avgV)} />}<Fig k="Energie" v={num(r.kcal)} u="kcal" />{r.avgHr > 0 && <Fig k="Puls" v={r.avgHr} u={`max. ${r.maxHr}`} />}</dl>
+    <dl className="figs wide"><Fig k="Zeit" v={time(r.dur)} /><Fig k="Strecke" v={km(r.dist, 2)} u="km" /><Fig k="Bergauf" v={num(r.up)} u="m" />{bike ? <><Fig k="Leistung" v={r.avgW} u="W" /><Fig k="Gewichtet" v={r.np} u="W" /><Fig k="Belastung" v={r.tss} /></> : <Fig k="Pro Kilometer" v={pace(r.avgV)} />}<Fig k="Energie" v={num(r.kcal)} u="kcal" /><PulseFigs avg={r.avgHr} max={r.maxHr} /></dl>
     {r.demo ? <><Note>Das war die Vorführung. Sie wird nicht gespeichert, damit Bestzeiten echt bleiben.</Note><div className="row"><button className="btn main big" onClick={() => { s.clearResult(); }}>Zurück zur Auswahl</button>{!a.user && <Link to="/anmelden" state={{ neu: true }} className="btn big">Konto anlegen</Link>}</div></>
       : !a.user ? <><Note>Melde dich an, um das Training zu speichern. Es bleibt so lange auf diesem Gerät.</Note><div className="row"><Link to="/anmelden" state={{ to: '/fahren' }} className="btn main big">Anmelden und speichern</Link><Confirm className="btn big" ask="Wirklich verwerfen?" run={() => s.clearResult()}>Verwerfen</Confirm></div></>
       : <div className="form"><label>Name<input value={name} maxLength={80} onChange={e => setName(e.target.value)} /></label><Seg label="Sichtbarkeit" value={vis} set={setVis} items={[['friends', 'Freunde sehen es'], ['private', 'Nur ich']]} />

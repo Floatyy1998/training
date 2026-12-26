@@ -18,7 +18,7 @@ type Look = 'luft' | 'fiord' | 'liberty';
 const LOOKS: [Look, string][] = [['luft', 'Luftbild'], ['fiord', 'Nacht'], ['liberty', 'Hell']];
 const SKY: Record<Look, SkySpecification> = {
   luft: { 'sky-color': '#3f86d8', 'horizon-color': '#d3e4f4', 'fog-color': '#c2d3e6', 'sky-horizon-blend': .7, 'horizon-fog-blend': .7, 'fog-ground-blend': .72, 'atmosphere-blend': 0 },
-  fiord: { 'sky-color': '#151a3d', 'horizon-color': '#6a5aa6', 'fog-color': '#3a3f82', 'sky-horizon-blend': .8, 'horizon-fog-blend': .7, 'fog-ground-blend': .6, 'atmosphere-blend': 0 },
+  fiord: { 'sky-color': '#0b1220', 'horizon-color': '#46587a', 'fog-color': '#2c3b58', 'sky-horizon-blend': .8, 'horizon-fog-blend': .7, 'fog-ground-blend': .6, 'atmosphere-blend': 0 },
   liberty: { 'sky-color': '#7db6ee', 'horizon-color': '#eef5fb', 'fog-color': '#e6eef5', 'sky-horizon-blend': .7, 'horizon-fog-blend': .7, 'fog-ground-blend': .7, 'atmosphere-blend': 0 },
 };
 const styleOf = (l: Look) => `https://tiles.openfreemap.org/styles/${l === 'luft' ? 'fiord' : l}`;
@@ -72,15 +72,15 @@ export default function MapView({ track, pins = [], follow, className = '', inse
       const layers = m.getStyle().layers, symbol = layers.find(l => l.type === 'symbol')?.id;
       if (s.look === 'luft') {
         for (const l of layers) {
-          if (l.type === 'background') m.setPaintProperty(l.id, 'background-color', '#1a2340');
+          if (l.type === 'background') m.setPaintProperty(l.id, 'background-color', '#111a2c');
           else if (l.type !== 'symbol') m.setLayoutProperty(l.id, 'visibility', 'none');
-          else { m.setPaintProperty(l.id, 'text-color', '#ffffff'); m.setPaintProperty(l.id, 'text-halo-color', 'rgba(12,16,48,.8)'); m.setPaintProperty(l.id, 'text-halo-width', 1.4); }
+          else { m.setPaintProperty(l.id, 'text-color', '#ffffff'); m.setPaintProperty(l.id, 'text-halo-color', 'rgba(6,11,20,.8)'); m.setPaintProperty(l.id, 'text-halo-width', 1.4); }
         }
         m.addSource('sat', { type: 'raster', tiles: SATELLITE.tiles, tileSize: 256, maxzoom: SATELLITE.max, attribution: SATELLITE.credit });
         m.addLayer({ id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-saturation': .1, 'raster-brightness-min': .04 } }, symbol);
       }
-      if (s.look === 'fiord') for (const l of layers) { if (l.type === 'background') m.setPaintProperty(l.id, 'background-color', '#262e66'); else if (l.type === 'fill' && /water/.test(l.id)) m.setPaintProperty(l.id, 'fill-color', '#151a3d'); }
-      m.addLayer({ id: 'shade', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': s.look === 'luft' ? .18 : .35, 'hillshade-shadow-color': s.look === 'liberty' ? '#5a5f80' : '#0c1030' } }, symbol);
+      if (s.look === 'fiord') for (const l of layers) { if (l.type === 'background') m.setPaintProperty(l.id, 'background-color', '#1d2a42'); else if (l.type === 'fill' && /water/.test(l.id)) m.setPaintProperty(l.id, 'fill-color', '#0b1220'); }
+      m.addLayer({ id: 'shade', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': s.look === 'luft' ? .18 : .35, 'hillshade-shadow-color': s.look === 'liberty' ? '#5f6f66' : '#060b14' } }, symbol);
       m.setSky(SKY[s.look]);
       setReady(x => x + 1);
     });
@@ -138,14 +138,14 @@ export default function MapView({ track, pins = [], follow, className = '', inse
     if (!track) return;
     m.addSource('route', { type: 'geojson', lineMetrics: true, data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: track.lat.map((la, i) => [track.lon[i], la]) } } });
     const lay = { 'line-cap': 'round', 'line-join': 'round' } as const;
-    m.addLayer({ id: 'r-case', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#0c1030', 'line-width': width(1.55), 'line-opacity': .75 } });
+    m.addLayer({ id: 'r-case', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#060b14', 'line-width': width(1.55), 'line-opacity': .75 } });
     m.addLayer({ id: 'r-line', type: 'line', source: 'route', layout: lay, paint: { 'line-width': width(1), 'line-gradient': gradient(track) } });
     const key = track.lat[0] + ',' + track.d.length; if (s.fitted !== key) { s.fitted = key; s.cam = null; s.shown = -1; overview(m, 0); }
   }, [track, ready]);
   useEffect(() => { const m = map.current; if (!m || !ready || s.swap) return; m.setTerrain(tilt ? { source: 'dem', exaggeration: 1.15 } : null); if (!eased) save('raum', tilt); s.zoom = null; if (!s.follow && !s.fly) m.easeTo({ pitch: tilt ? 48 : 0, bearing: tilt ? m.getBearing() : 0, duration: 900 }); }, [tilt, ready]);
   useEffect(() => {
     const m = map.current, list = marks.current; if (!m) return; const seen = new Set<string>();
-    const all = flying && track && !pins.some(p => p.me) ? [...pins, { id: 'me', ...at(track, 0), color: '#ffd12e', name: '', me: true, icon }] : pins;
+    const all = flying && track && !pins.some(p => p.me) ? [...pins, { id: 'me', ...at(track, 0), color: '#d5dce8', name: '', me: true, icon }] : pins;
     for (const p of all) {
       seen.add(p.id); const x = list.get(p.id); if (x) { x.to = p; continue; }
       const el = document.createElement('div'); el.className = 'pin' + (p.me ? ' me' : '') + (p.lead ? ' lead' : '') + (p.ghost ? ' ghost' : ''); el.style.setProperty('--c', p.color);

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { account, toInfo, type Mirror } from '../lib/data';
 import { at, length, type Track } from '../lib/geo';
@@ -9,6 +9,7 @@ import { RideProfile } from '../components/RideProfile';
 import { Fig, Finish } from '../components/ui';
 import Scene from '../components/Scene';
 import { Where } from '../components/Where';
+import { ZoneNow } from '../components/HrZones';
 
 /** Zweiter Bildschirm: zeigt das Training, das auf einem anderen Gerät mit demselben Konto läuft */
 export function Screen() {
@@ -29,10 +30,10 @@ export function Screen() {
   const v = moving && !lost ? m.v * (m.demo ? DEMO_SPEED : 1) : 0, t = track && track.key === key ? track.track : null, total = t ? length(t) : 0, d = Math.min(t ? total : Infinity, m.dist + v * Math.min(6, age));
   const color = m.target !== null ? zoneColor(m.target, session.settings.ftp) : gradeColor(m.grade);
   return <main className={'cockpit mirror' + (t ? '' : ' nomap')}>
-    <section className="field-main" style={{ background: color }}><div className="wedge" style={{ height: Math.min(60, Math.max(0, m.grade) * 4) + '%' }} aria-hidden="true" />
-      <div className="lead"><h2>{bike ? 'Watt' : 'Tempo'}</h2><strong>{bike ? m.w ?? '–' : num(m.v * 3.6, 1)}</strong>{bike ? m.target !== null && <p>Ziel {m.target} Watt</p> : <p>{pace(m.v)} pro Kilometer</p>}</div>
+    <section className="field-main" style={{ '--c': color } as CSSProperties}><div className="wedge" style={{ height: Math.min(60, Math.max(0, m.grade) * 4) + '%' }} aria-hidden="true" />
+      <div className="lead"><h2>{bike ? 'Watt' : 'Tempo'}</h2><strong>{bike ? m.w ?? '–' : num(m.v * 3.6, 1)}</strong>{bike ? m.target !== null && <p>Ziel {m.target} Watt</p> : <p>{pace(m.v)} pro Kilometer</p>}<ZoneNow hr={m.hr} /></div>
       <div className="trio"><div><h2>Steigung</h2><b>{num(m.grade, 1)} %</b></div>{bike ? <><div><h2>Trittfrequenz</h2><b>{m.cad ?? '–'}</b></div><div><h2>km/h</h2><b>{num(m.v * 3.6, 1)}</b></div></> : <div><h2>Schritte ca.</h2><b>{num(m.steps)}</b></div>}<div><h2>kcal</h2><b>{num(m.kcal)}</b></div>{m.hr !== null && <div><h2>Puls</h2><b>{m.hr}</b></div>}</div></section>
-    {t && <Scene name={track!.name} routeKey={key} track={t} pins={[{ id: 'me', ...at(t, d), color: '#ffd12e', name: 'Du', me: true, icon: m.sport }]} inset={wide ? 380 : 0} follow={{ d, v }} />}
+    {t && <Scene name={track!.name} routeKey={key} track={t} pins={[{ id: 'me', ...at(t, d), color: '#d5dce8', name: 'Du', me: true, icon: m.sport }]} inset={wide ? 380 : 0} follow={{ d, v }} />}
     <section className="under">
       {t && !wide && <Where name={track!.name} routeKey={key!} track={t} d={d} />}
       {(lost || !m.linked || m.status === 'paused' || !m.rolling || m.demo || (key && track?.key === key && !t)) && <div className="notes">

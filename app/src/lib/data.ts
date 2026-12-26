@@ -23,7 +23,10 @@ export type RouteDoc = { key: string; id: string; uid: string | null; name: stri
 export type Live = { uid: string; sport: Sport; at: number; got: number; still?: boolean; steps?: number; up?: number; left?: number | null; start: number; dist: number; elapsed: number; v: number; w: number; grade: number; routeKey: string | null; routeName: string | null; lat: number | null; lon: number | null };
 /** Was das Handy an den zweiten Bildschirm schickt */
 export type Mirror = { sport: Sport; status: 'running' | 'paused'; rolling: boolean; linked: boolean; demo: boolean; dist: number; elapsed: number; up: number; kcal: number; v: number; grade: number; w: number | null; cad: number | null; hr: number | null; target: number | null; steps: number; left?: number | null; routeKey: string | null; routeName: string | null };
-export const COLORS = ['#ffd12e', '#ff9838', '#ff6a5e', '#ff8fc7', '#b79bff', '#62b2ff', '#4fd1c5', '#4fd18a'];
+export const COLORS = ['#cbb27f', '#d09a68', '#c98474', '#c9a0a0', '#a9a1c0', '#8fa9bd', '#7fb0a8', '#9dba94'];
+/** Früher gespeicherte Profilfarben, gleiche Reihenfolge wie COLORS. Beim Lesen wird daraus der neue Ton */
+const OLD = ['#ffd12e', '#ff9838', '#ff6a5e', '#ff8fc7', '#b79bff', '#62b2ff', '#4fd1c5', '#4fd18a'];
+const person = (uid: string, d: DocumentData) => ({ uid, ...d, color: COLORS[OLD.indexOf(d.color)] ?? d.color }) as Profile;
 
 export const classics: RouteDoc[] = (classicsRaw as { id: string; name: string; sport: string; place: string; len: number; up: number; top: number; poly: string; pts: string; group: string; land: string }[])
   .map(r => ({ ...r, sport: r.sport as Sport, key: 'c.' + r.id, uid: null, vis: 'public' as const }));
@@ -79,11 +82,11 @@ class Account extends Store {
   get friends() { return this.friendships.filter(f => f.ok).map(f => this.people.get(f.other)).filter((p): p is Profile => !!p); }
   get requests() { return this.friendships.filter(f => !f.ok && f.incoming); }
   relation(uid: string) { return this.friendships.find(f => f.other === uid) ?? null; }
-  who(uid: string): Profile { return (uid === this.uid ? this.profile : null) ?? this.people.get(uid) ?? { uid, name: 'Gelöschtes Konto', handle: '', color: '#a9b0dc', bio: '' }; }
+  who(uid: string): Profile { return (uid === this.uid ? this.profile : null) ?? this.people.get(uid) ?? { uid, name: 'Gelöschtes Konto', handle: '', color: '#a3aec2', bio: '' }; }
   async person(uid: string): Promise<Profile | null> {
     const hit = this.people.get(uid); if (hit) return hit;
     const s = await getDoc(doc(db, 'users', uid)); if (!s.exists()) return null;
-    const p = { uid, ...s.data() } as Profile; this.people.set(uid, p); return p;
+    const p = person(uid, s.data()); this.people.set(uid, p); return p;
   }
 
   async signUp(email: string, password: string, name: string, handle: string) {
@@ -112,7 +115,7 @@ class Account extends Store {
   async search(text: string) {
     const q = text.trim().toLowerCase().replace(/^@/, ''); if (q.length < 2) return [];
     const s = await getDocs(query(collection(db, 'users'), orderBy('handle'), startAt(q), endAt(q + '\uf8ff'), limit(10)));
-    const r = s.docs.map(d => ({ uid: d.id, ...d.data() }) as Profile).filter(p => p.uid !== this.uid);
+    const r = s.docs.map(d => person(d.id, d.data())).filter(p => p.uid !== this.uid);
     r.forEach(p => this.people.set(p.uid, p)); return r;
   }
   async befriend(uid: string) {

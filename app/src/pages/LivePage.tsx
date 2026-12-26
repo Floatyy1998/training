@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { LiveList } from '../components/LiveList';
 import MapView from '../components/MapView';
@@ -34,7 +34,7 @@ function Watch({ l, name, track }: { l: Live; name: string; track: Track }) {
   // Andere auf derselben Strecke fahren im Bild mit
   const mates = a.liveNow.filter(x => x.uid !== l.uid && x.routeKey === l.routeKey).map(x => ({ x, p: a.who(x.uid), d: a.where(x, total).d }));
   return <div className="cockpit watch">
-    <section className="field-main" style={{ background: gradeColor(p.g) }}><div className="wedge" style={{ height: Math.min(60, Math.max(0, p.g) * 4) + '%' }} aria-hidden="true" />
+    <section className="field-main" style={{ '--c': gradeColor(p.g) } as CSSProperties}><div className="wedge" style={{ height: Math.min(60, Math.max(0, p.g) * 4) + '%' }} aria-hidden="true" />
       <div className="lead"><h2>{bike ? 'Watt' : 'Tempo'}</h2><strong>{bike ? l.w : num(l.v * 3.6, 1)}</strong><p>{l.still ? 'Macht gerade Pause' : bike ? `${num(l.v * 3.6, 1)} km/h` : `${pace(l.v)} pro Kilometer`}</p></div>
       <div className="trio"><div><h2>Steigung</h2><b>{num(p.g, 1)} %</b></div>{!bike && l.steps !== undefined && <div><h2>Schritte ca.</h2><b>{num(l.steps)}</b></div>}</div></section>
     <Scene name={name} routeKey={l.routeKey} track={track} inset={wide ? 380 : 0} follow={{ d, v: g.v }} pins={[...mates.map(m => ({ id: m.x.uid, ...at(track, m.d), color: m.p.color, name: m.p.name, icon: m.x.sport })), { id: l.uid, lat: p.lat, lon: p.lon, color: who.color, name: who.name, lead: true, icon: l.sport }]} />

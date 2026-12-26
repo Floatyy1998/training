@@ -10,7 +10,7 @@ type Side = View & { hit: Hit | null; since: number };
 export type GoogleState = { on: boolean; next: boolean | null };
 const STEP = 10, REACH = 32;
 
-/** Street View entlang der Strecke. Am großen Bildschirm lädt ein zweiter, verdeckter Betrachter das nächste Bild vor */
+/** Street View entlang der Strecke. Ein zweiter, verdeckter Betrachter lädt das nächste Bild vor. Mit nur einem wäre das Bild bei jedem Wechsel kurz schwarz */
 export default function GoogleView({ track, follow, inset = 0, shown, onState }: { track: Track; follow: Follow; inset?: number; shown: boolean; onState: (s: GoogleState) => void }) {
   const box = useRef<HTMLDivElement>(null), now = useRef({ track, inset, follow: { ...follow, t: 0 }, onState }), s = now.current;
   s.track = track; s.inset = inset; s.follow = { ...follow, t: performance.now() }; s.onState = onState;
@@ -28,7 +28,7 @@ export default function GoogleView({ track, follow, inset = 0, shown, onState }:
       finally { busy--; }
     };
     const show = (x: Side, hit: Hit) => { x.hit = hit; x.since = performance.now(); x.pano.setPano(hit.id); };
-    (async () => { for (let i = 0; i < (innerWidth > 900 ? 2 : 1); i++) { const v = await view(i); if (!live) return; el.append(v.el); v.el.classList.remove('top'); sides.push({ ...v, hit: null, since: 0 }); } })().catch(() => { if (live) google.stop(); });
+    (async () => { for (let i = 0; i < 2; i++) { const v = await view(i); if (!live) return; el.append(v.el); v.el.classList.remove('top'); sides.push({ ...v, hit: null, since: 0 }); } })().catch(() => { if (live) google.stop(); });
     const turn = (i: number, t: number) => { cur = i; turned = t; sides.forEach((x, k) => x.el.classList.toggle('top', k === i)); };
     /** Passt ein Bild an der Stelle d zur jetzigen Position? */
     const fits = (d: number) => pos - d <= Math.max(REACH, vel * 2.5) && d - pos <= Math.max(15, vel * 2);
@@ -36,16 +36,18 @@ export default function GoogleView({ track, follow, inset = 0, shown, onState }:
       const far = Math.min(total, pos + Math.max(60, vel * 10)); let open = false;
       for (let k = Math.max(0, Math.floor((pos - 20) / STEP)); k <= Math.ceil(far / STEP); k++) { if (asked.get(k)) continue; open = true; if (!asked.has(k) && busy < 4 && t > wait) ask(k); }
       const c = sides[cur]?.hit ?? null, good = !!c && fits(c.d);
-      const two = sides.length > 1, o = two ? 1 - Math.max(0, cur) : 0, side = sides[o];
+      const o = 1 - Math.max(0, cur), side = sides[o];
+      // Laden dauert knapp eine Sekunde: das Bild nehmen, an dem man dann ist, und dabei bleiben, solange kein näheres dazukommt
+      const later = c ? hits.filter(h => h.d >= c.d + Math.max(6, vel * 1.3)) : [], want = later.find(h => h.d >= pos + vel * .9) ?? later.at(-1) ?? null;
+      const keep = !!c && !!side?.hit && side.hit.d > c.d && (!want || side.hit.d <= want.d) && pos - side.hit.d <= Math.max(REACH, vel * 2.5);
       // Ohne passendes Bild eins nehmen, an dem man beim Erscheinen gerade ist, und dabei bleiben, bis es geladen hat
-      const next = good ? hits.find(h => h.d >= c!.d + Math.max(6, vel * 1.3)) ?? null : side?.hit && side.hit.id !== c?.id && fits(side.hit.d) ? side.hit : hits.find(h => h.d >= pos + vel * 1.2 - 8 && fits(h.d)) ?? hits.filter(h => fits(h.d)).pop() ?? null;
+      const next = good ? keep ? side.hit : want : side?.hit && side.hit.id !== c?.id && fits(side.hit.d) ? side.hit : hits.find(h => h.d >= pos + vel * 1.2 - 8 && fits(h.d)) ?? hits.filter(h => fits(h.d)).pop() ?? null;
       if (side && next && next.id !== c?.id) {
-        if (!two) { if (!good || next.d <= pos + 1) { show(side, next); turn(0, t); } }
-        else if (side.hit?.id === next.id) { if ((!good || next.d <= pos + 1) && t - side.since > 900) turn(o, t); }
+        if (side.hit?.id === next.id) { if ((!good || next.d <= pos + 1) && t - side.since > 900) turn(o, t); }
         // Während der Überblendung gehört das verdeckte Bild noch dazu
         else if (t - turned > 700) show(side, next);
       }
-      const shownHit = sides[cur]?.hit, on = !!shownHit && fits(shownHit.d) && t - sides[cur].since > (two ? 0 : 500);
+      const shownHit = sides[cur]?.hit, on = !!shownHit && fits(shownHit.d);
       const more = hits.some(h => h.d > pos + 12 + vel * 3) || far >= total && on, state = { on, next: more ? true : open ? null : false }, key = JSON.stringify(state); if (key !== told) { told = key; s.onState(state); }
     };
     const frame = (t: number) => {

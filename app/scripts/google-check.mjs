@@ -1,4 +1,4 @@
-// Google Street View mit echten Bildern: node scripts/google-check.mjs <Bilderordner> [Adresse] [gehen,schnell,handy,luecke,aus]. Jede Seite zählt bei Google als ein bis zwei Aufrufe
+// Google Street View mit echten Bildern: node scripts/google-check.mjs <Bilderordner> [Adresse] [gehen,schnell,handy,handynetz,handylauf,luecke,aus]. Jede Seite zählt bei Google als zwei Aufrufe
 import { chromium } from 'playwright-core'; import { mock } from './mock.mjs';
 const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179'; let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] });
@@ -10,11 +10,21 @@ async function open(tag, route, w, h, walk, block) {
 }
 const G = '.street.google.on', shot = (p, n) => p.screenshot({ path: `${out}/google-${n}.png` });
 const fps = p => p.evaluate(() => new Promise(done => { let n = 0, max = 0, t0 = performance.now(), l = t0; const f = t => { n++; max = Math.max(max, t - l); l = t; t - t0 > 8000 ? done([Math.round(n / 8), Math.round(max)]) : requestAnimationFrame(f); }; requestAnimationFrame(f); }));
+/** Am Handy darf zwischen zwei Bildern weder die Karte noch Schwarz zu sehen sein. mbit drosselt wie im Mobilfunknetz */
+async function handy(tag, mbit, kmh) {
+  const p = await open(tag, 'c.shibuya', 390, 844, !!kmh); if (kmh) { await p.waitForTimeout(12000); await p.evaluate(v => window.__hand(v), kmh); } if (mbit) { const n = await p.context().newCDPSession(p); await n.send('Network.enable'); await n.send('Network.emulateNetworkConditions', { offline: false, latency: 85, downloadThroughput: mbit * 125000, uploadThroughput: 250000 }); }
+  await p.locator(G).waitFor(); await p.waitForTimeout(6000); await shot(p, tag); ok(tag + ': zwei Betrachter', await p.locator('.gview').count() === 2);
+  const seen = p.evaluate(() => new Promise(done => { const e = document.querySelector('.street.google'); let off = 0, turns = 0, min = 1, was = true, top = null; const t0 = performance.now(), f = t => { const on = e.classList.contains('on'), x = e.querySelector('.gview.top'); min = Math.min(min, +getComputedStyle(e).opacity); if (was && !on) off++; was = on; if (top && x !== top) turns++; top = x; t - t0 > 20000 ? done([off, min, turns]) : requestAnimationFrame(f); }; requestAnimationFrame(f); }));
+  // Ein leeres Bild ist als PNG viel kleiner als ein Foto
+  const clip = await p.locator('.street.google').boundingBox(), shots = [], end = Date.now() + 20000; while (Date.now() < end) { shots.push(await p.screenshot({ clip })); await p.waitForTimeout(60); }
+  const [off, min, turns] = await seen, mid = shots.map(x => x.length).sort((a, b) => a - b)[shots.length >> 1], empty = shots.filter(x => x.length < mid * .25); if (empty[0]) (await import('node:fs')).writeFileSync(`${out}/google-${tag}-leer.png`, empty[0]);
+  ok(tag + ': Karte scheint nicht durch', off === 0 && min > .99, `${off} mal ausgeblendet, kleinste Deckkraft ${min.toFixed(2)}, ${turns} Bildwechsel`); ok(tag + ': kein leeres Bild', turns > 2 && !empty.length, `${empty.length} von ${shots.length} Aufnahmen leer`);
+}
 const cases = {
   async gehen() { const p = await open('gehen', 'c.yanaka', 2550, 1360, true), t = Date.now(); await p.locator(G).waitFor(); ok('gehen: Google erscheint', true, Date.now() - t + ' ms'); await p.waitForTimeout(9000); await shot(p, 'gehen-0'); const f = await fps(p); ok('gehen: läuft flüssig', f[0] > 25 && f[1] < 400, f.join(' Bilder/s, längste Pause ') + ' ms'); await p.waitForTimeout(6000); await shot(p, 'gehen-1'); ok('gehen: höchstens zwei Betrachter', await p.locator('.gview').count() === 2); ok('gehen: Google-Hinweis sichtbar', await p.locator('.gview.top a[href*="terms"]').first().isVisible());
     const seg = p.getByRole('group', { name: 'Ansicht' }); await seg.getByRole('button', { name: 'Karte' }).click(); await p.locator('.maplibregl-canvas').waitFor(); ok('gehen: Karte räumt auf', await p.locator('.gview').count() === 0); await seg.getByRole('button', { name: 'Straße' }).click(); await p.locator(G).waitFor(); ok('gehen: zurück ohne neue Betrachter', await p.locator('.gview').count() === 2); },
   async schnell() { const p = await open('schnell', 'c.alpe-dhuez', 1440, 860, false); await p.locator(G).waitFor(); let on = 0; for (let i = 0; i < 16; i++) { await p.waitForTimeout(1000); on += await p.locator(G).count(); if (i % 5 === 1) await shot(p, 'schnell-' + (i / 5 | 0)); } ok('schnell: bleibt meist sichtbar', on >= 13, on + ' von 16'); },
-  async handy() { const p = await open('handy', 'c.shibuya', 390, 844, false); await p.locator(G).waitFor(); await p.waitForTimeout(6000); await shot(p, 'handy'); ok('handy: nur ein Betrachter', await p.locator('.gview').count() === 1); },
+  handy: () => handy('handy'), handynetz: () => handy('handynetz', 9), handylauf: () => handy('handylauf', 0, 12),
   async luecke() { const p = await open('lücke', 'c.peking', 1000, 700, false); await p.locator('.street.on:not(.google)').waitFor(); ok('lücke: Mapillary springt ein', true); await shot(p, 'luecke'); const q = await open('lücke', 'c.eibsee', 1000, 700, false); await q.waitForTimeout(6000); ok('lücke: sonst die Karte', await q.locator('.maplibregl-canvas').count() > 0, await q.locator('.maplibregl-canvas').count() + ' Karten, ' + await q.locator('.viewctl p').innerText().catch(() => 'Bild da')); },
   async aus() { const p = await open('aus', 'c.yanaka', 1000, 700, false, true); await p.locator('.street.on:not(.google)').waitFor(); ok('aus: ohne Google übernimmt Mapillary', true); },
 };

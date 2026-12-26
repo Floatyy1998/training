@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { at, length } from '../lib/geo';
 import { classics, toInfo } from '../lib/data';
@@ -35,7 +35,7 @@ export function Landing() {
         <p>Verbinde Radtrainer oder Laufband mit dem Browser. Lade deine GPX-Strecke hoch, und der Widerstand folgt jeder Rampe. Deine Freunde fahren live mit.</p>
         <div className="row"><Link to="/anmelden" state={{ neu: true }} className="btn main big">Konto anlegen</Link><Link to={'/fahren?strecke=' + key} className="btn big">Ohne Gerät ausprobieren</Link></div>
       </div>
-      <div className="sign" style={{ background: gradeColor(p.g) }}><b>{num(p.g, 1)} %</b><span>Kilometer {km(d)}</span><span>{num(p.ele)} m hoch</span><span>{num(84 * 9.81 * (g / 100 + .004) * 12 / 3.6 / .976 + 7)} W bei 12 km/h</span></div>
+      <div className="sign" style={{ '--c': gradeColor(p.g) } as CSSProperties}><b>{num(p.g, 1)} %</b><span>Kilometer {km(d)}</span><span>{num(p.ele)} m hoch</span><span>{num(84 * 9.81 * (g / 100 + .004) * 12 / 3.6 / .976 + 7)} W bei 12 km/h</span></div>
       <Profile track={info.track} pos={Math.min(d, L)} className="heroprofile" onScrub={x => { hold.current = x !== null; if (x !== null) setD(x); }} />
     </section>
     <div className="passes" role="group" aria-label="Pass wählen">{HERO.map(k => { const c = classics.find(x => x.key === k)!; return <button key={k} aria-pressed={k === key} onClick={() => { setKey(k); setD(0); }}><b>{c.name}</b><span>{km(c.len)} km, {num(c.up)} Hm</span></button>; })}</div>

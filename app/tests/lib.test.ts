@@ -113,3 +113,9 @@ test('Herzfrequenzzonen: fünf Stück, lückenlos bis zum Maximum', async () => 
   assert.deepEqual(hrZones(190).map(z => [z.lo, z.hi]), [[95, 113], [114, 132], [133, 151], [152, 170], [171, 190]]);
   for (let m = 100; m <= 240; m++) { const z = hrZones(m); assert.equal(z.length, 5); assert.equal(z[4].hi, m); z.forEach((x, i) => { assert.ok(x.lo < x.hi); if (i) assert.equal(x.lo, z[i - 1].hi + 1); }); }
 });
+
+test('Zone jetzt und Zeit in jeder Zone', async () => {
+  const { zoneAt, zoneTimes } = await import('../src/lib/metrics.ts');
+  assert.deepEqual([80, 95, 113, 114, 152, 190, 200].map(h => zoneAt(h, 190)), [0, 1, 1, 2, 4, 5, 5]);
+  assert.deepEqual(zoneTimes([0, 10, 20, 30], [80, 120, 0, 175], 45, 190), [10, 0, 10, 0, 0, 15]);
+});
