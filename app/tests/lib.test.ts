@@ -171,6 +171,21 @@ test('Sammlung: 10 bis 15 Einheiten je Kategorie, und jede passt hinein', async 
   }
 });
 
+test('Regler vor dem Start: 100 % ist genau der Plan, sonst ändern sich alle Watt gemeinsam', async () => {
+  const { LIBRARY, toWorkout } = await import('../src/lib/library.ts'), { stepsOf, zoneWorkout } = await import('../src/lib/zones.ts');
+  for (const u of LIBRARY) for (const ftp of [120, 200, 287]) {
+    const base = stepsOf(toWorkout(u), 'bike', ftp); assert.deepEqual(stepsOf({ ...toWorkout(u), scale: 100 }, 'bike', ftp), base, u.name);
+    for (const scale of [50, 73, 110, 150]) {
+      const l = stepsOf({ ...toWorkout(u), scale }, 'bike', ftp), n = `${u.name}, ${scale} %`, rung = l.filter(x => x.ladder);
+      if (rung.length) { const by = rung[1].w - rung[0].w; assert.ok(by > 0 && rung.every((x, i) => !i || x.w - rung[i - 1].w === by), n); assert.ok(rung.at(-1)!.w >= ftp * 1.9 - by, n + ': reicht bis ganz oben'); assert.ok(Math.abs(rung[0].w - base.find(x => x.ladder)!.w * scale / 100) <= .5, n); continue; }
+      assert.deepEqual(l.map(x => [x.s, x.name, x.part, x.free, x.test]), base.map(x => [x.s, x.name, x.part, x.free, x.test]), n);
+      l.forEach((x, i) => { assert.ok(Math.abs(x.w - base[i].w * scale / 100) <= .5 && Number.isInteger(x.w), n); if (x.to !== undefined) { assert.ok(Math.abs(x.to - base[i].to! * scale / 100) <= .5, n); for (const [r, w] of [[x.s, x.w], [0, x.to]]) assert.ok(Math.abs(wattsAt(x, r) - w) <= 2.5, n); } });
+    }
+  }
+  const z = (scale: number | undefined, sport: 'bike' | 'run') => stepsOf({ ...zoneWorkout(2, 60), scale }, sport, 200).map(x => x.w); assert.deepEqual(z(undefined, 'bike'), [90, 110, 130, 90]); assert.deepEqual(z(110, 'bike'), [99, 121, 143, 99]); assert.deepEqual(z(110, 'run'), z(100, 'run'));
+  assert.deepEqual(stepsOf({ id: 'x', name: 'x', b: [[2, 60, 205, 60, 100]], scale: 90 }, 'bike', 200).map(x => x.w), [185, 90, 185, 90]);
+});
+
 test('Leistungstests auswerten', async () => {
   const { judge } = await import('../src/lib/results.ts'), flat = (...p: [number, number][]) => p.flatMap(([s, w]) => Array(s).fill(w)), none: number[] = [];
   const ramp = judge('ramp', flat([300, 90], [60, 100], [60, 120], [60, 140], [60, 160], [30, 180], [300, 80]), none, [[300, 570, -1]], 80); assert.equal(ramp.ftp, Math.round((160 * 30 + 180 * 30) / 60 * .75)); assert.equal(ramp.figs[2].v, '1,60');

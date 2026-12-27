@@ -2,7 +2,7 @@
 export type Block = [number, number, number, number, number];
 export type TestKind = 'ramp' | 'min20' | 'min8' | 'min60' | 'cp' | 'min5' | 'min1' | 'sprint' | 'profil' | 'puls';
 /** Genau eins davon: b selbst gebaut, plan aus der Sammlung in Prozent der FTP, pulse nach Herzfrequenzzone geregelt */
-export type Workout = { id: string; name: string; b?: Block[]; plan?: string; pulse?: { zone: number; min: number }; test?: TestKind };
+export type Workout = { id: string; name: string; b?: Block[]; plan?: string; pulse?: { zone: number; min: number }; test?: TestKind; /** Vor dem Start gewählt: alle Watt in Prozent der vorgesehenen */ scale?: number };
 /** w: Watt, auf dem Laufband Prozent des Tempos. to: gleichmäßig bis zu diesem Wert. free: Der Trainer hält keine Watt, w ist nur ein Richtwert.
  *  test: zählt für die Auswertung. ladder: Stufe eines Stufentests. hr: Hier regelt der Puls. pct: gewollte Prozent der FTP, ungerundet */
 export type Step = { s: number; w: number; to?: number; j: number; part: 1 | 3; name: string; free?: true; test?: true; ladder?: true; hr?: true; pct?: number };
@@ -50,11 +50,16 @@ export function parse(plan: string): Item[] {
 }
 /** Prozent der FTP in Watt, auf 5 gerundet */
 export const watts = (pct: number, ftp: number) => Math.round(ftp * pct / 500) * 5;
+/** Grenzen für die Anpassung vor dem Start */
+export const SCALE = [50, 150] as const;
+export const scaled = (w: number, scale: number) => Math.round(w * scale / 100);
+/** Alle Watt anpassen. Stufentests haben ihre Stufen schon angepasst, damit sie gleich hoch bleiben */
+export const sized = (l: Step[], scale = 100): Step[] => scale === 100 ? l : l.map(z => z.ladder ? z : { ...z, w: scaled(z.w, scale), ...(z.to !== undefined && { to: scaled(z.to, scale) }), ...(z.pct !== undefined && { pct: z.pct * scale / 100 }) });
 const EASY = 60, WORDS: [number, string][] = [[75, 'Grundlage'], [87, 'Tempo'], [94, 'Sweetspot'], [105, 'Schwelle'], [120, 'VO₂max'], [Infinity, 'Antritt']];
 /** Stufen eines Stufentests: hoch genug, dass niemand oben ankommt */
-export const rungs = (from: number, by: number, ftp: number) => Array.from({ length: Math.max(10, Math.ceil((ftp * 1.9 - from) / by) + 1) }, (_, k) => from + k * by);
+export const rungs = (first: number, more: number, ftp: number, scale = 100) => { const from = scaled(first, scale), by = Math.max(1, scaled(more, scale)); return Array.from({ length: Math.max(10, Math.ceil((ftp * 1.9 - from) / by) + 1) }, (_, k) => from + k * by); };
 export const bitName = (b: Bit, first: boolean, last: boolean) => b.name ?? (first ? 'Einfahren' : last && b.a <= 65 ? 'Ausfahren' : b.a <= EASY ? 'Erholung' : WORDS.find(z => Math.max(b.a, b.to ?? 0) <= z[0])![1]);
-export function planSteps(plan: string, ftp: number): Step[] {
+export function planSteps(plan: string, ftp: number, scale = 100): Step[] {
   const out: Step[] = [], top = parse(plan);
   const bit = (b: Bit, j: number, count: string, first = false, last = false) => {
     const name = bitName(b, first, last), part = !first && !last && !b.name && b.a <= EASY ? 3 : 1;
@@ -65,12 +70,12 @@ export function planSteps(plan: string, ftp: number): Step[] {
   });
   top.forEach((x, j) => {
     if ('of' in x) for (let k = 1; k <= x.n; k++) walk(x.of, j, k, x.n, '');
-    else if ('from' in x) rungs(x.from, x.by, ftp).forEach((w, k) => out.push({ s: 60, w, j, part: 1, name: `Stufe ${k + 1}`, test: true, ladder: true }));
+    else if ('from' in x) rungs(x.from, x.by, ftp, scale).forEach((w, k) => out.push({ s: 60, w, j, part: 1, name: `Stufe ${k + 1}`, test: true, ladder: true }));
     else bit(x, j, '', !j, j === top.length - 1);
   });
-  return out;
+  return sized(out, scale);
 }
 /** Watt eines Abschnitts, wenn er noch rest Sekunden dauert. In Schritten von 5, damit der Trainer nicht ständig nachregelt */
-export const wattsAt = (z: Step, rest: number) => z.to === undefined ? z.w : Math.round((z.w + (z.to - z.w) * Math.min(1, Math.max(0, 1 - rest / z.s))) / 5) * 5;
+export const wattsAt = (z: Step, rest: number) => z.to === undefined ? z.w : z.w + Math.round((z.to - z.w) * Math.min(1, Math.max(0, 1 - rest / z.s)) / 5) * 5;
 /** Watt für jede Sekunde, für Schnitt und Belastung */
 export const perSecond = (l: Step[]) => l.flatMap(z => Array.from({ length: Math.min(z.s, 36000) }, (_, i) => z.to === undefined ? z.w : z.w + (z.to - z.w) * i / z.s));

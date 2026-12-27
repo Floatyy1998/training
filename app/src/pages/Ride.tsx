@@ -16,6 +16,7 @@ import { RideProfile } from '../components/RideProfile';
 import { Dark } from '../components/Dark';
 import { DebugBox } from '../components/DebugBox';
 import { Gear } from '../components/Gear';
+import { Intensity } from '../components/Intensity';
 import { Profile, type Runner } from '../components/Profile';
 import { Plan } from '../components/Plan';
 import { Confirm, Fig, Finish, Icon, Note, Seg, useLoad } from '../components/ui';
@@ -114,8 +115,8 @@ function Setup() {
       </section>
       <section><h2>Training</h2>
         {!wk ? <><p className="dim">Ohne Training fährst du frei{s.route && ' auf deiner Strecke'}.</p><Link className="btn" to={bike ? '/trainings' : '/trainings/zonen'}>{bike ? 'Training aussuchen' : 'Zonentraining aussuchen'}</Link></> : <div className="chosen"><h3>{wk.name}<small>{time(totalTime(s.plan))}</small></h3>
-          {zone ? <><ZoneSetup sport={s.sport} zone={zone.zone} min={zone.min} set={m => { keepZone(zone.zone, m); s.setWorkout(zoneWorkout(zone.zone, m)); }} />{(!bike && belt.state === 'on' && !belt.canSpeed || s.route) && <p className="dim">{!bike && belt.state === 'on' && !belt.canSpeed && 'Dein Band lässt sich nicht steuern, deshalb sagt dir Rampe, wann du langsamer werden sollst. '}{s.route && 'Ist die Strecke vorher zu Ende, endet auch das Training.'}</p>}</>
-            : <><Plan steps={s.plan} ftp={s.settings.ftp} /><p className="dim">{wk.test ? s.route ? 'Fahr den Test besser ohne Strecke, sonst stört die Steigung.' : 'Nach dem Test siehst du gleich dein Ergebnis.' : `Der Trainer hält die Watt des Plans. ${s.route ? 'Die Steigung bestimmt dann nur dein Tempo, nicht den Widerstand.' : ''}`}</p></>}
+          {zone ? <><ZoneSetup sport={s.sport} zone={zone.zone} min={zone.min} set={m => { keepZone(zone.zone, m); s.setWorkout({ ...zoneWorkout(zone.zone, m), scale: wk.scale }); }} scale={wk.scale ?? 100} setScale={scale => s.setWorkout({ ...wk, scale })} />{(!bike && belt.state === 'on' && !belt.canSpeed || s.route) && <p className="dim">{!bike && belt.state === 'on' && !belt.canSpeed && 'Dein Band lässt sich nicht steuern, deshalb sagt dir Rampe, wann du langsamer werden sollst. '}{s.route && 'Ist die Strecke vorher zu Ende, endet auch das Training.'}</p>}</>
+            : <><Plan steps={s.plan} ftp={s.settings.ftp} /><Intensity v={wk.scale ?? 100} set={scale => s.setWorkout({ ...wk, scale })} free={s.plan.some(z => z.free)} /><p className="dim">{wk.test ? s.route ? 'Fahr den Test besser ohne Strecke, sonst stört die Steigung.' : 'Nach dem Test siehst du gleich dein Ergebnis.' : `Der Trainer hält die Watt des Plans. ${s.route ? 'Die Steigung bestimmt dann nur dein Tempo, nicht den Widerstand.' : ''}`}</p></>}
           <div className="row"><Link className="btn small" to="/trainings">Anderes Training</Link><button className="btn small" onClick={() => s.setWorkout(null)}>Ohne Training</button></div></div>}</section>
     </div>
     <div className="startbar"><button className="btn main huge" disabled={dev.state !== 'on' || !!wanted || lack.length > 0} onClick={() => s.begin()}>{bike ? 'Losfahren' : 'Loslaufen'}</button>

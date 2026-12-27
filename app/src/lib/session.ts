@@ -156,7 +156,7 @@ class Session extends Store {
     this.climbs = this.route ? climbs(this.route.track) : [];
     try { this.audio ??= new AudioContext(); this.audio.resume(); } catch { /* ohne Ton */ }
     if (!this.demo) { const r = this.route; save('draftFix', { start: this.start, pts: r && encode(r.track), ghost: this.ghost, workout: this.steps.length ? this.workout : null, steps: this.steps } satisfies Fixed); this.tabs?.postMessage('meins'); }
-    debug.add(`Training: los, ${this.sport}, ${this.route?.name ?? 'ohne Strecke'}, ${this.steps.length ? 'Plan ' + this.did : 'ohne Plan'}, Schaltung ${this.gears ? 'an' : 'aus'}, Gewicht ${this.settings.weight}+${this.settings.bikeWeight} kg, Gefühl ${this.settings.feel} %`);
+    debug.add(`Training: los, ${this.sport}, ${this.route?.name ?? 'ohne Strecke'}, ${this.steps.length ? `Plan ${this.did} mit ${this.workout?.scale ?? 100} %` : 'ohne Plan'}, Schaltung ${this.gears ? 'an' : 'aus'}, Gewicht ${this.settings.weight}+${this.settings.bikeWeight} kg, Gefühl ${this.settings.feel} %`);
     this.status = 'running'; this.locate(); this.drive(); this.wake(); this.launch(); this.emit();
   }
   /** Zwischenstand sichern, damit nach Neuladen oder Absturz nichts fehlt */

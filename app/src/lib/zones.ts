@@ -1,4 +1,4 @@
-import { planSteps, unfold, type Step, type Workout } from './workouts.ts';
+import { planSteps, sized, unfold, type Step, type Workout } from './workouts.ts';
 
 /** Zonentraining: Der Puls hält dich in der gewählten Herzfrequenzzone. Rad: Watt aus der FTP. Laufband: Prozent des eingestellten Tempos.
  *  watt: Startwert als Anteil der FTP. warm: Aufwärmen in Abschnitten von 5 Minuten. plans: Gesamtdauer in Minuten, dazu Blöcke, Sekunden je Block und Pause.
@@ -14,15 +14,15 @@ export const minutesOf = (zone: number) => Object.keys(ZONE_PLANS[zone - 1].plan
 /** Dauer, die es in dieser Zone gibt und die am nächsten liegt */
 export const fitMinutes = (zone: number, min: number) => minutesOf(zone).reduce((a, m) => Math.abs(m - min) < Math.abs(a - min) ? m : a);
 export const zoneWorkout = (zone: number, min: number): Workout => ({ id: 'zone', name: `Zonentraining Zone ${zone}`, pulse: { zone, min: fitMinutes(zone, min) } });
-export function zoneSteps(sport: 'bike' | 'run', ftp: number, zone: number, min: number): Step[] {
+export function zoneSteps(sport: 'bike' | 'run', ftp: number, zone: number, min: number, scale = 100): Step[] {
   const z = ZONE_PLANS[zone - 1], [n, s, rest] = z.plans[fitMinutes(zone, min)], bike = sport === 'bike', w = (f: number) => Math.round(ftp * f / 5) * 5, out: Step[] = [];
   const add = (s: number, w: number, name: string, x: Partial<Step> = {}) => out.push({ s, w, j: 0, part: 1, name, ...x });
   z.warm.forEach((f, i) => add(300, bike ? w(f) : 85 - 10 * (z.warm.length - 1 - i), 'Aufwärmen'));
   for (let k = 1; k <= n; k++) { add(s, bike ? w(z.watt) : 100, `Zone ${zone}${n > 1 ? `, Block ${k} von ${n}` : ''}`, { hr: true }); if (k < n) add(rest, bike ? w(.45) : 60, 'Erholung', { part: 3 }); }
-  add(300, bike ? w(Math.min(.45, z.watt - .1)) : 70, 'Ausklang'); return out;
+  add(300, bike ? w(Math.min(.45, z.watt - .1)) : 70, 'Ausklang'); return sized(out, bike ? scale : 100);
 }
 /** Abschnitte eines Trainings mit den aktuellen Werten des Fahrers */
-export const stepsOf = (w: Workout, sport: 'bike' | 'run', ftp: number): Step[] => w.pulse ? zoneSteps(sport, ftp, w.pulse.zone, w.pulse.min) : sport === 'run' ? [] : w.plan ? planSteps(w.plan, ftp) : unfold(w.b ?? []);
+export const stepsOf = (w: Workout, sport: 'bike' | 'run', ftp: number): Step[] => w.pulse ? zoneSteps(sport, ftp, w.pulse.zone, w.pulse.min, w.scale) : sport === 'run' ? [] : w.plan ? planSteps(w.plan, ftp, w.scale) : sized(unfold(w.b ?? []), w.scale);
 /** So weit geht es höchstens herunter: Anteil des Startwerts */
 export const floor = (sport: 'bike' | 'run') => sport === 'bike' ? .6 : .5;
 

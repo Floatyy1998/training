@@ -7,6 +7,7 @@ import { avg, hrZones, normalized, tss } from '../lib/metrics';
 import { session, type Sport } from '../lib/session';
 import { useStore } from '../lib/store';
 import { parse, perSecond, planSteps, totalTime, type Workout } from '../lib/workouts';
+import { Intensity } from '../components/Intensity';
 import { Num } from '../components/Num';
 import { Plan } from '../components/Plan';
 import { Structure } from '../components/Structure';
@@ -43,14 +44,15 @@ export function Category() {
   return <main className="page"><div><Back to="/trainings">Alle Kategorien</Back><div className="titlerow cathead"><div><h1>{c.name}</h1><p>{c.text}</p>{c.pct && <p className="dim">{c.pct[0]} bis {c.pct[1]} % deiner FTP, bei dir {Math.round(ftp * c.pct[0] / 100)} bis {Math.round(ftp * c.pct[1] / 100)} Watt.</p>}</div><Ftp cat={c} /></div></div>
     <ul className="units">{l.map(({ u, s, t }) => <li key={u.id}><Link to={`/trainings/${c.id}/${u.id}`}><div><h2>{u.name}</h2><p>{u.text}</p></div><div className="scale"><div style={{ width: t / most * 100 + '%' }}><Plan steps={s} ftp={ftp} hi={hi} line={false} /></div></div><strong>{u.plan.includes('@') && <small>bis </small>}{Math.round(t / 60)}<small> Min.</small></strong></Link></li>)}</ul></main>;
 }
-/** Eine Einheit mit Ablauf in den eigenen Watt */
+/** Eine Einheit mit Ablauf in den eigenen Watt. Der Regler steht jedes Mal zuerst auf 100 % */
 export function UnitPage() {
-  const { cat = '', id = '' } = useParams(), ftp = useStore(session).settings.ftp, u = LIBRARY.find(x => x.cat === cat && x.id === id), c = CATS.find(x => x.id === cat); if (!u || !c) return <Navigate to={c ? '/trainings/' + cat : '/trainings'} replace />;
-  const s = planSteps(u.plan, ftp), t = totalTime(s), sec = perSecond(s), open = u.plan.includes('@');
+  const { cat = '', id = '' } = useParams(), ftp = useStore(session).settings.ftp, [scale, setScale] = useState(100), u = LIBRARY.find(x => x.cat === cat && x.id === id), c = CATS.find(x => x.id === cat); if (!u || !c) return <Navigate to={c ? '/trainings/' + cat : '/trainings'} replace />;
+  const s = planSteps(u.plan, ftp, scale), t = totalTime(s), sec = perSecond(s), open = u.plan.includes('@');
   return <main className="page mid"><div><Back to={'/trainings/' + c.id}>{c.name}</Back><h1>{u.name}</h1><p>{u.text}</p></div>
     <div className="bigplan"><Plan steps={s} ftp={ftp} /></div>
+    <Intensity v={scale} set={setScale} free={s.some(z => z.free)} />
     <dl className="figs wide"><Fig k={open ? 'Dauer höchstens' : 'Dauer'} v={time(t)} />{!u.test && <><Fig k="Watt im Schnitt" v={Math.round(avg(sec))} /><Fig k="Belastung" v={Math.round(tss(t, normalized(sec), ftp))} /></>}<Fig k="Deine FTP" v={ftp} u="W" /></dl>
     {u.test && <p className="dim">{open ? 'Kannst du nicht mehr, drück „Ich kann nicht mehr“ oder hör einfach auf zu treten. ' : 'In den Testabschnitten hält der Trainer keine Watt, dort bestimmst du selbst mit Gang und Trittfrequenz. '}Fahr den Test ohne Strecke. Das Ergebnis siehst du direkt danach.</p>}
-    <Start w={() => toWorkout(u)} />
-    <section><h2>Ablauf</h2><Structure items={parse(u.plan)} ftp={ftp} /></section></main>;
+    <Start w={() => ({ ...toWorkout(u), scale })} />
+    <section><h2>Ablauf</h2><Structure items={parse(u.plan)} ftp={ftp} scale={scale} /></section></main>;
 }
