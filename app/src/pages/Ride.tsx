@@ -14,6 +14,7 @@ import { stepsOf, zone2, Z2 } from '../lib/zone2';
 import { z2Minutes, Zone2Setup } from '../components/Zone2';
 import { RideProfile } from '../components/RideProfile';
 import { Dark } from '../components/Dark';
+import { DebugBox } from '../components/DebugBox';
 import { Gear } from '../components/Gear';
 import { Profile, type Runner } from '../components/Profile';
 import { Plan } from '../components/Plan';
@@ -25,17 +26,22 @@ import { PulseFigs, ZoneNow } from '../components/HrZones';
 
 export function Ride() {
   const s = useStore(session);
-  if (s.result && s.status === 'idle') return <Summary />;
-  return s.status !== 'idle' ? <Cockpit /> : s.held ? <Resume /> : <Setup />;
+  if (s.status !== 'idle') return <Cockpit />;
+  return <>{s.result ? <Summary /> : s.held ? <Resume /> : <Setup />}<DebugBox /></>;
 }
 
+/** Was zwischen Seite und Gerät passiert ist, zum Weitergeben bei Problemen */
+function Protocol({ log }: { log: string[] }) {
+  const [copied, setCopied] = useState(false);
+  return <details className="proto"><summary>Protokoll für die Fehlersuche</summary><pre>{log.join('\n')}</pre><button className="btn small" onClick={() => navigator.clipboard.writeText(log.join('\n')).then(() => setCopied(true), () => {})}>{copied ? 'Kopiert' : 'Protokoll kopieren'}</button></details>;
+}
 function DeviceRow({ d, name, hint, other }: { d: typeof trainer | typeof belt | typeof strap | typeof clicker; name: string; hint: string; other?: boolean }) {
-  useStore(d as typeof trainer); const [copied, setCopied] = useState(false);
+  useStore(d as typeof trainer);
   return <li className="device" data-state={d.state}><div className="devrow"><i /><div><b>{name}</b><small>{d.state === 'off' ? hint : d.text}</small></div>
     {d.state === 'off' ? <button className="btn main" disabled={!hasBluetooth()} onClick={() => d.connect()}>Verbinden</button> : <button className="btn" disabled={d.state === 'busy'} onClick={() => d.disconnect()}>Trennen</button>}</div>
     {d.state === 'off' && other && hasBluetooth() && <button className="link" onClick={() => d.connect(true)}>Nicht in der Liste? Alle Geräte zeigen</button>}
     <Note bad>{d.error}</Note>
-    {d.error && d.log.length > 2 && <details><summary>Protokoll für die Fehlersuche</summary><pre>{d.log.join('\n')}</pre><button className="btn small" onClick={() => navigator.clipboard.writeText(d.log.join('\n')).then(() => setCopied(true), () => {})}>{copied ? 'Kopiert' : 'Protokoll kopieren'}</button></details>}</li>;
+    {d.error && d.log.length > 2 && <Protocol log={d.log} />}</li>;
 }
 
 /** Virtuelle Schaltung: einschalten und, wenn vorhanden, den Zwift Click verbinden */
@@ -176,6 +182,7 @@ function Cockpit() {
     {dark && <Dark close={() => setDark(false)} />}
     {t && dark && <div className="map" />}{t && !dark && <Scene name={s.route!.name} routeKey={s.route!.key} track={t} pins={pins} inset={wide ? 380 : 0} follow={{ d: s.dist, v: s.status === 'running' && !s.autoPaused && dev.state === 'on' ? s.v * (s.demo ? DEMO_SPEED : 1) : 0 }} />}
     <section className="under">
+      <DebugBox small />
       {!wide && shifter}
       {t && !wide && !dark && <Where name={s.route!.name} routeKey={s.route!.key} track={t} d={s.dist} />}
       {(dev.state !== 'on' || bike && s.gears && clicker.state === 'busy' || s.autoPaused || s.status === 'paused' || trainer.error || trainer.taken || belt.error || belt.warn || s.demo) && <div className="notes">
@@ -186,7 +193,7 @@ function Cockpit() {
         {!bike && belt.warn && <span className="bad">{belt.warn}</span>}
         {bike && trainer.taken && <span className="bad">Eine andere App steuert den Trainer. Schließ sie, dann übernimmt Rampe wieder.</span>}
         {s.shifted !== null && clicker.state === 'busy' && <span>Der Click schläft. Drück eine Taste daran, dann verbindet er sich wieder.</span>}
-        {bike && trainer.error && <span className="bad">{trainer.error}</span>}{!bike && belt.error && <span className="bad">{belt.error}</span>}{!bike && belt.error && belt.log.length > 2 && <details className="proto"><summary>Protokoll</summary><pre>{belt.log.join('\n')}</pre></details>}</div>}
+        {bike && trainer.error && <><span className="bad">{trainer.error}</span>{trainer.log.length > 2 && <Protocol log={trainer.log} />}</>}{!bike && belt.error && <span className="bad">{belt.error}</span>}{!bike && belt.error && belt.log.length > 2 && <details className="proto"><summary>Protokoll</summary><pre>{belt.log.join('\n')}</pre></details>}</div>}
       {st && <div className="step"><b>{st.name}{bike && `, ${s.target} Watt`}</b><strong>{time(Math.ceil(s.rest))}</strong><span>{s.z2Note ?? (nx ? `Danach ${nx.name}, ${nx.w} Watt für ${time(nx.s)}.` : 'Danach ist der Plan zu Ende.')} Noch {time(s.workoutLeft)} insgesamt.</span><button className="btn small" onClick={() => s.skip()}>Überspringen</button><Plan steps={stepsOf(s.workout!)} ftp={bike ? s.settings.ftp : 150} line={bike} pos={totalTime(s.steps.slice(0, s.step)) + st.s - s.rest} /></div>}
       {t && <RideProfile track={t} pos={s.dist} others={runners}>{climb && (s.dist >= climb.from ? <span><b>Anstieg:</b> noch {km(climb.to - s.dist)} km und {num(interp(t.d, t.ele, climb.to) - s.ele)} Höhenmeter, im Schnitt {num(climb.avg, 1)} %</span> : <span><b>Nächster Anstieg</b> in {km(climb.from - s.dist)} km: {km(climb.to - climb.from)} km mit {num(climb.avg, 1)} %</span>)}
           {gap !== null && s.ghost && <span className="gap"><b>{gap >= 0 ? '−' : '+'}{time(Math.abs(gap))}</b> {gap >= 0 ? 'vor' : 'hinter'} {s.ghost.name}</span>}</RideProfile>}

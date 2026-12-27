@@ -1,7 +1,8 @@
+import { debug } from './debug';
 import { easing, paceStep } from './pace';
 import { clickPress, type Press } from './gears';
 import { Store, load, save } from './store';
-import { cmdGrade, cmdIncline, cmdPause, cmdPower, cmdSpeed, cmdStart, cmdStop, cyclingPower, heartRate, indoorBike, treadmill, type Crank } from './ftms';
+import { cmdGrade, cmdIncline, cmdPause, cmdPower, cmdSpeed, cmdStart, cmdStop, cyclingPower, heartRate, indoorBike, treadmill, wahooCalm, wahooGrade, wahooOpen, wahooPower, wahooSim, type Crank } from './ftms';
 
 // Volle UUID und addEventListener: verstehen auch iOS-Browser wie Bluefy
 const uuid = (n: number | string) => typeof n === 'number' ? '0000' + n.toString(16).padStart(4, '0') + '-0000-1000-8000-00805f9b34fb' : n;
@@ -10,10 +11,11 @@ function listen(c: Listening, fn: (v: DataView) => void) {
   const fresh = !c._fn; c._fn = fn; // dasselbe Objekt nie doppelt anmelden
   if (fresh) c.addEventListener('characteristicvaluechanged', e => {
     const v = (e.target as Listening | null)?.value || c.value;
+    if (v) debug.bytes('←', c.uuid, v);
     if (v) try { c._fn!(v); } catch { /* unvollständiges Paket überspringen */ }
   });
 }
-const FTMS = uuid(0x1826), CPS = uuid(0x1818), HRS = uuid(0x180D);
+const FTMS = uuid(0x1826), CPS = uuid(0x1818), HRS = uuid(0x180D), INFO = uuid(0x180A), WAHOO = 'a026e005-0a7d-4ab3-97fa-f1500f9feb8b';
 const OTHER = [0x180A, 0x1814, 0xFFF0, 0xFFE0, 0xFFE5, 0xFFB0, 0xFFC0, 0xFF00, 0xFEE0, 0xFEE7, 0xFAE7, 0xAE00, 0xAE30,
   '49535343-fe7d-4ae5-8fa9-9fafd205e455', '6e400001-b5a3-f393-e0a9-e50e24dcca9e'].map(uuid);
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -25,13 +27,13 @@ const FRESH = 4000;
 abstract class Device extends Store {
   state: State = 'off'; text = 'Nicht verbunden'; error = ''; log: string[] = []; demo = false;
   device: BluetoothDevice | null = null;
-  protected wanted = false; protected connecting = false; protected stage = '';
+  protected wanted = false; protected connecting = false; protected stage = ''; private stageAt = 0;
   protected vals: Record<string, { v: number; t: number }> = {};
   abstract label: string; abstract options(all: boolean): RequestDeviceOptions; protected abstract setup(g: BluetoothRemoteGATTServer): Promise<void>;
   protected tries = 6; /** So oft nach einem Abbruch neu verbinden */ protected rounds = 8;
   protected put(k: string, v: number | undefined) { if (v !== undefined && Number.isFinite(v)) this.vals[k] = { v, t: Date.now() }; }
   get(k: string): number | null { const m = this.vals[k]; return m && Date.now() - m.t < FRESH ? m.v : null; }
-  protected set(state: State, text: string) { this.state = state; this.text = text; this.emit(); }
+  protected set(state: State, text: string) { debug.add(`${this.label}: ${text}`); this.state = state; this.text = text; this.emit(); }
   protected lost() { /* für Unterklassen */ }
   protected retryText(n: number) { return `Verbindung verloren, Versuch ${n} von ${this.rounds}`; }
 
@@ -57,6 +59,7 @@ abstract class Device extends Store {
   }
   // Manche Geräte brechen die erste Verbindung sofort ab (häufig unter Windows): mehrmals versuchen,
   // abwechselnd sofort wieder anklopfen oder sauber neu beginnen
+  protected step(stage: string) { this.stage = stage; this.stageAt = Date.now(); }
   private async retry() {
     let last: unknown; this.connecting = true;
     try {
@@ -65,23 +68,26 @@ abstract class Device extends Store {
           this.set('busy', `Verbindung abgebrochen, Versuch ${n} von ${this.tries}`);
           if (n % 2) { this.device!.gatt!.disconnect(); await wait(2500); }
         }
-        const start = Date.now(); let timer = 0; this.stage = 'Verbindungsaufbau';
+        const start = Date.now(); let timer = 0, late = false; this.step('Verbindungsaufbau'); const open = this.open();
         try {
-          await Promise.race([this.open(), new Promise((_, no) => { timer = window.setTimeout(() => no(new Error('Das Gerät antwortet nicht.')), 15000); })]);
+          // Ältere Rechner brauchen für alles zusammen schon mal 15 Sekunden: Es zählt nur die Zeit ohne Fortschritt
+          await Promise.race([open, new Promise((_, no) => { timer = window.setInterval(() => { if (Date.now() - this.stageAt > 15000) { late = true; no(new Error('Das Gerät antwortet nicht.')); } }, 500); })]);
           if (!this.device!.gatt!.connected) throw new Error('Das Gerät hat die Verbindung wieder getrennt.');
           return;
         } catch (e) {
           last = e;
-          this.log.push(`Versuch ${n}: Abbruch nach ${Date.now() - start} ms bei ${this.stage}: ${(e as Error).name}: ${(e as Error).message}`);
+          const why = `Versuch ${n}: Abbruch nach ${Date.now() - start} ms bei ${this.stage}: ${(e as Error).name}: ${(e as Error).message}`; this.log.push(why); debug.add(why);
           if (e instanceof Unsupported) throw e;
-        } finally { clearTimeout(timer); }
+          // Den hängenden Aufbau erst beenden, sonst laufen gleich zwei nebeneinander
+          if (late) { this.device!.gatt!.disconnect(); await Promise.race([open.catch(() => {}), wait(3000)]); }
+        } finally { clearInterval(timer); }
       }
       throw last;
     } finally { this.connecting = false; }
   }
   private async open() {
     const g = await this.device!.gatt!.connect();
-    this.stage = 'Dienstsuche';
+    this.step('Dienstsuche');
     await this.setup(g);
     if (!g.connected) throw new Error('Verbindung abgebrochen.');
   }
@@ -103,8 +109,8 @@ abstract class Device extends Store {
   };
   async disconnect() { this.wanted = false; this.demo = false; this.device?.gatt?.disconnect(); this.vals = {}; this.lost(); this.set('off', 'Nicht verbunden'); }
   protected async sub(s: BluetoothRemoteGATTService, id: number | string, fn: (v: DataView) => void) {
-    const c = await s.getCharacteristic(uuid(id)); this.stage = 'Anmeldung für Messwerte';
-    listen(c, fn); await c.startNotifications(); return c;
+    const c = await s.getCharacteristic(uuid(id)); this.step('Anmeldung für Messwerte');
+    listen(c, fn); await c.startNotifications(); this.step('Anmeldung für Messwerte'); return c;
   }
 }
 class Unsupported extends Error {}
@@ -112,35 +118,38 @@ class Unsupported extends Error {}
 const CODES: Record<number, string> = { 2: 'Befehl nicht unterstützt', 3: 'ungültiger Wert', 4: 'Befehl fehlgeschlagen', 5: 'Steuerung nicht erlaubt' };
 type CtlError = Error & { code?: number };
 class Superseded extends Error {}
-/** FTMS-Steuerpunkt: immer nur ein Befehl gleichzeitig, auf Antwort warten. Ein neuer Befehl löst den alten ab, damit ein Stopp nie warten muss */
-class Control {
+/** Geschrieben, aber nicht beantwortet: Der Befehl ist angekommen, das Gerät sagt nur nichts dazu */
+class Silent extends Error {}
+/** Steuerpunkt: immer nur ein Befehl gleichzeitig, auf Antwort warten. Ein neuer Befehl löst den alten ab, damit ein Stopp nie warten muss */
+abstract class Point {
   private pending: { op: number; ok: () => void; no: (e: Error) => void; timer: number } | null = null;
-  private granted = false; private io: Promise<unknown> = Promise.resolve();
-  constructor(private cp: BluetoothRemoteGATTCharacteristic, private start: boolean) {}
+  protected granted = false; private io: Promise<unknown> = Promise.resolve();
+  /** mark: erstes Byte jeder Antwort */
+  constructor(private cp: BluetoothRemoteGATTCharacteristic, private mark = 0x80) {}
   answer = (d: DataView) => {
-    if (d.getUint8(0) !== 0x80 || !this.pending || this.pending.op !== d.getUint8(1)) return;
+    if (d.getUint8(0) !== this.mark || !this.pending || this.pending.op !== d.getUint8(1)) return;
     const p = this.pending, code = d.getUint8(2); this.pending = null; clearTimeout(p.timer);
-    code === 1 ? p.ok() : p.no(Object.assign(new Error(CODES[code] || 'Fehlercode ' + code), { code }));
+    code === 1 ? p.ok() : p.no(Object.assign(new Error((this.mark === 0x80 && CODES[code]) || 'Fehlercode ' + code), { code }));
   };
   revoke() { this.granted = false; }
   close() { const p = this.pending; this.pending = null; this.granted = false; if (p) { clearTimeout(p.timer); p.no(new Error('Verbindung getrennt')); } }
-  private write(bytes: number[], ms = 4000) {
+  /** after: so lange nach dem Schreiben noch auf die Antwort warten, sonst zählt ms für beides zusammen */
+  protected write(bytes: number[], ms = 4000, after?: number) {
     const old = this.pending; if (old) { clearTimeout(old.timer); old.no(new Superseded('Abgelöst')); }
     return new Promise<void>((ok, no) => {
-      const p = { op: bytes[0], ok, no, timer: 0 }; this.pending = p;
-      p.timer = window.setTimeout(() => { if (this.pending === p) this.pending = null; no(new Error('Gerät antwortet nicht')); }, ms);
+      const p = { op: bytes[0], ok, no, timer: 0 }; this.pending = p; let sent = false;
+      const over = () => { if (this.pending === p) this.pending = null; debug.add(sent ? 'keine Antwort' : 'Schreiben hängt'); no(sent ? new Silent('Gerät antwortet nicht') : new Error('Gerät nimmt den Befehl nicht an')); };
+      p.timer = window.setTimeout(over, ms);
       const data = Uint8Array.from(bytes);
-      // Der Browser erlaubt nur einen Schreibvorgang gleichzeitig
-      const io = this.io.then(() => this.cp.writeValueWithResponse ? this.cp.writeValueWithResponse(data) : this.cp.writeValue(data)); this.io = io.catch(() => {});
-      io.catch(e => { clearTimeout(p.timer); if (this.pending === p) this.pending = null; no(e); });
+      // Der Browser erlaubt nur einen Schreibvorgang gleichzeitig. Bleibt einer hängen, dürfen die nächsten trotzdem irgendwann los
+      const io = this.io.then(() => { debug.bytes('→', this.cp.uuid, data); return this.cp.writeValueWithResponse ? this.cp.writeValueWithResponse(data) : this.cp.writeValue(data); }); this.io = Promise.race([io.catch(() => {}), wait(8000)]);
+      io.then(() => { sent = true; if (after !== undefined && this.pending === p) { clearTimeout(p.timer); p.timer = window.setTimeout(over, after); } }, e => { debug.add('Schreiben fehlgeschlagen: ' + (e as Error).message); clearTimeout(p.timer); if (this.pending === p) this.pending = null; no(e); });
     });
   }
-  private async claim(ms?: number) {
-    if (this.granted) return;
-    await this.write([0x00], ms); this.granted = true;
-    // Startbefehl gleich mitschicken nur beim Radtrainer. Das Laufband startet allein durch Treadmill.go()
-    if (this.start) try { await this.write([0x07]); } catch (e) { if (!(e as CtlError).code) throw e; }
-  }
+}
+/** Steuerpunkt des Laufbands. Starten darf es allein durch Treadmill.go() */
+class Control extends Point {
+  private async claim(ms?: number) { if (this.granted) return; await this.write([0x00], ms); this.granted = true; }
   /** force: Befehl auch dann schicken, wenn das Gerät die Anmeldung nicht beantwortet */
   async send(bytes: number[], force = false) {
     try { await this.claim(force ? 800 : undefined); } catch (e) { if (!force || e instanceof Superseded) throw e; }
@@ -149,22 +158,64 @@ class Control {
   }
 }
 
-export type Target = { kind: 'erg' | 'sim'; value: number } | null;
+type Order = { kind: 'erg' | 'sim'; value: number };
+export type Target = Order | null;
+/** Bremse eines Radtrainers */
+abstract class Brake extends Point {
+  /** So oft hintereinander blieb die Antwort aus */ mute = 0; abstract name: string;
+  constructor(cp: BluetoothRemoteGATTCharacteristic, mark: number, private note: (text: string) => void) { super(cp, mark); }
+  /** kg: Gewicht von Fahrer und Rad */
+  abstract set(t: Order, kg: number): Promise<void>;
+  /** Eine fehlende Antwort hält nichts auf: Das Schreiben selbst ist bestätigt. Denselben Befehl noch einmal zu schicken, würde die Bremse nur neu anfahren lassen.
+   *  Auf ein Gerät, das nie antwortet, wird nur noch kurz gewartet, sonst hinkt jeder Gang hinterher */
+  protected async order(bytes: number[], soft = false) {
+    const from = Date.now(), tell = (end: 'good' | 'mute' | 'refused' | 'failed') => { if (debug.on) debug.check.command(this.name, bytes, bytes[0] === 0x05 || bytes[0] === 0x42, end, Date.now() - from); }, log = (text: string) => this.note(`${this.name} ${bytes.map(b => b.toString(16).padStart(2, '0')).join(' ')}: ${text} (${Date.now() - from} ms)`);
+    try { await this.write(bytes, 4000, this.mute > 1 ? 500 : 2000); this.mute = 0; tell('good'); log('bestätigt'); }
+    catch (e) { if (!(e instanceof Silent)) { if (!(e instanceof Superseded)) tell(!(e as CtlError).code ? 'failed' : soft ? 'good' : 'refused'); log((e as Error).message); throw e; } this.mute++; tell('mute'); log('geschrieben, keine Antwort'); }
+  }
+  /** Wie order, aber eine Ablehnung ist egal */
+  protected async offer(bytes: number[]) { try { await this.order(bytes, true); } catch (e) { if (!(e as CtlError).code) throw e; } }
+}
+class FtmsBrake extends Brake {
+  name = 'FTMS';
+  constructor(cp: BluetoothRemoteGATTCharacteristic, note: (text: string) => void, private start: boolean) { super(cp, 0x80, note); }
+  private async claim() { if (this.granted) return; await this.order([0x00]); this.granted = true; if (this.start) await this.offer(cmdStart); }
+  async set(t: Order) {
+    const go = async () => { await this.claim(); await this.order(t.kind === 'erg' ? cmdPower(t.value) : cmdGrade(t.value)); };
+    try { await go(); } catch (e) { if ((e as CtlError).code !== 5) throw e; this.granted = false; await go(); }
+  }
+}
+/** KICKR und andere Trainer von Wahoo: über ihren eigenen Kanal, nicht über FTMS. Manche beantworten FTMS-Befehle nicht */
+class WahooBrake extends Brake {
+  name = 'Wahoo'; /** Gewicht, mit dem die Simulation läuft. 0: Sie muss erst eingeschaltet werden */ private sim = 0;
+  constructor(cp: BluetoothRemoteGATTCharacteristic, note: (text: string) => void) { super(cp, 1, note); }
+  async set(t: Order, kg: number) {
+    try {
+      const fresh = !this.granted; if (fresh) { this.sim = 0; await this.offer(wahooOpen); this.granted = true; }
+      if (t.kind === 'erg') { this.sim = 0; await this.order(wahooPower(t.value)); return; }
+      if (this.sim !== kg) { await this.order(wahooSim(kg)); if (fresh) await this.offer(wahooCalm); this.sim = kg; }
+      await this.order(wahooGrade(t.value));
+    } catch (e) { this.granted = false; throw e; } // beim nächsten Versuch ganz von vorn
+  }
+}
 const same = (a: Target, b: Target) => a === b || (!!a && !!b && a.kind === b.kind && a.value === b.value);
 
+export const WAYS = ['auto', 'Wahoo', 'FTMS'] as const; export type Way = typeof WAYS[number];
 export class Trainer extends Device {
-  label = 'Radtrainer'; min = 0; max = 1800; maxG = 20; confirmed: Target = null; taken = false;
-  private desired: Target = null; private ctl: Control | null = null; private crank: Crank = null; private busy = false; private lastTry = 0;
+  label = 'Radtrainer'; min = 0; max = 1800; maxG = 20; confirmed: Target = null; taken = false; /** Gewicht von Fahrer und Rad in kg */ mass = 84;
+  private desired: Target = null; private ctl: Brake | null = null; /** Zweiter Weg, falls der erste nur ablehnt. Nie beide zugleich, sonst springt der Widerstand */ private spare: Brake | null = null;
+  private crank: Crank = null; private busy = false; private lastTry = 0; private fails = 0; private seenAt = 0; private brakes: Brake[] = [];
+  /** Welcher Kanal steuert. Ändern lässt sich das nur im Debug-Modus */ way: Way = load<Way>('kanal', 'auto');
   options(all: boolean): RequestDeviceOptions {
-    const optionalServices = [FTMS, CPS];
+    const optionalServices = [FTMS, CPS, INFO];
     return all ? { acceptAllDevices: true, optionalServices } : { filters: [{ services: [FTMS] }, { namePrefix: 'KICKR' }, { namePrefix: 'Wahoo' }], optionalServices };
   }
   protected async setup(g: BluetoothRemoteGATTServer) {
     const s = await g.getPrimaryService(FTMS);
     await this.sub(s, 0x2AD2, d => { const r = indoorBike(d); this.put('w', r.w); this.put('cadF', r.cad); this.put('v', r.v); });
-    let ctl: Control | null = null;
-    const cp = await this.sub(s, 0x2AD9, d => ctl?.answer(d)); ctl = new Control(cp, true);
-    try { await this.sub(s, 0x2ADA, d => { if (d.getUint8(0) === 0xFF) { ctl?.revoke(); this.confirmed = null; if (this.desired) { this.taken = true; this.desired = null; } this.emit(); } }); } catch { /* optional */ }
+    let ftms: FtmsBrake | null = null, wahoo: WahooBrake | null = null; const note = (text: string) => this.note(text);
+    const cp = await this.sub(s, 0x2AD9, d => ftms?.answer(d));
+    try { await this.sub(s, 0x2ADA, d => { if (d.getUint8(0) === 0xFF && ftms && this.ctl === ftms) { ftms.revoke(); this.confirmed = null; if (this.desired) { this.taken = true; this.desired = null; } this.emit(); } }); } catch { /* optional */ }
     try {
       const b = await (await s.getCharacteristic(uuid(0x2AD8))).readValue(), lo = b.getInt16(0, true), hi = b.getInt16(2, true);
       if (hi > lo && hi > 0) { this.min = Math.max(0, lo); this.max = hi; }
@@ -172,10 +223,36 @@ export class Trainer extends Device {
     // Die meisten Trainer, auch der KICKR, bilden höchstens 20 % nach. Nennt einer mehr, bekommt er es
     this.maxG = 20; try { const hi = (await (await s.getCharacteristic(uuid(0x2AD5))).readValue()).getInt16(2, true) / 10; if (hi > 20 && hi <= 60) this.maxG = hi; } catch { /* optional */ }
     this.crank = null;
-    try { await this.sub(await g.getPrimaryService(CPS), 0x2A63, d => { const r = cyclingPower(d, this.crank, Date.now()); this.crank = r.crank; this.put('wC', r.w); this.put('cadC', r.cad); }); } catch { /* optional */ }
-    this.ctl = ctl; this.confirmed = null; this.pump();
+    let power: BluetoothRemoteGATTService | null = null; try { power = await g.getPrimaryService(CPS); } catch { /* optional */ }
+    if (power) {
+      try { await this.sub(power, 0x2A63, d => { const r = cyclingPower(d, this.crank, Date.now()); this.crank = r.crank; this.put('wC', r.w); this.put('cadC', r.cad); }); } catch { /* optional */ }
+      try { const c = await this.sub(power, WAHOO, d => wahoo?.answer(d)); wahoo = new WahooBrake(c, note); } catch { /* kein Trainer von Wahoo */ }
+    }
+    ftms = new FtmsBrake(cp, note, !wahoo);
+    // Hilft bei der Fehlersuche, darf den Aufbau aber nicht aufhalten
+    const info = async (name: string, id: number) => { const v = await (await (await g.getPrimaryService(INFO)).getCharacteristic(uuid(id))).readValue(); note(name + ' ' + new TextDecoder().decode(v).replace(/\0/g, '')); };
+    for (const [name, id] of [['Modell', 0x2A24], ['Firmware', 0x2A26]] as const) try { await Promise.race([info(name, id), wait(1500)]); } catch { /* optional */ }
+    if (debug.on) await Promise.race([this.describe(g), wait(4000)]);
+    if (!g.connected) throw new Error('Verbindung abgebrochen.');
+    this.brakes = wahoo ? [wahoo, ftms] : [ftms]; this.choose();
   }
-  protected lost() { this.ctl?.close(); this.ctl = null; this.confirmed = null; }
+  private choose() {
+    const own = debug.on ? this.brakes.find(b => b.name === this.way) : undefined; this.ctl = own ?? this.brakes[0]; this.spare = own ? null : this.brakes[1] ?? null;
+    this.ctl.revoke(); this.fails = 0; this.confirmed = null; this.error = ''; this.note('Steuerung über ' + this.ctl.name); this.pump();
+  }
+  setWay(w: Way) { this.way = w; save('kanal', w === 'auto' ? null : w); if (this.brakes.length) this.choose(); this.emit(); }
+  get wayNow() { return this.ctl?.name ?? null; }
+  /** Was der Trainer gerade tun soll */ get wish() { return this.desired; }
+  /** Für den Debug-Modus: alles, was der Trainer anbietet */
+  private async describe(g: BluetoothRemoteGATTServer) {
+    try {
+      for (const s of await g.getPrimaryServices()) { debug.add('Dienst ' + s.uuid); for (const c of await s.getCharacteristics()) debug.add('  ' + c.uuid + ' ' + (['read', 'write', 'writeWithoutResponse', 'notify', 'indicate'] as const).filter(k => c.properties[k]).join(', ')); }
+      const s = await g.getPrimaryService(FTMS); for (const id of [0x2ACC, 0x2AD8, 0x2AD5, 0x2AD6]) try { const v = await (await s.getCharacteristic(uuid(id))).readValue(); debug.bytes('←', uuid(id), v); } catch (e) { debug.add(id.toString(16) + ' nicht lesbar: ' + (e as Error).message); }
+    } catch (e) { debug.add('Dienste nicht lesbar: ' + (e as Error).message); }
+  }
+  protected lost() { this.brakes.forEach(b => b.close()); this.brakes = []; this.ctl = this.spare = null; this.confirmed = null; }
+  /** Der Anfang bleibt stehen, danach die letzten paar Minuten */
+  private note(text: string) { debug.add(text); this.log.push(new Date().toLocaleTimeString('de-DE') + ' ' + text); if (this.log.length > 300) this.log.splice(30, 1); }
   get power() { return this.get('w') ?? this.get('wC'); }
   /** Tempo der Rolle in m/s, im echten Gang */
   get speed() { return this.get('v'); }
@@ -190,21 +267,28 @@ export class Trainer extends Device {
   release() { this.want({ kind: 'sim', value: 0 }); }
   /** Regelmäßig aufrufen: wiederholt, was nicht angekommen ist */
   pump() {
+    if (this.ctl && this.desired && Date.now() - this.seenAt > 10000) { this.seenAt = Date.now(); this.note(`Soll ${num(this.desired.value)} ${this.desired.kind === 'erg' ? 'Watt' : '%'}, gemessen ${this.power ?? '–'} Watt, ${num(this.cadence ?? 0)} U/min, ${num((this.speed ?? 0) * 3.6)} km/h`); }
     if (this.busy || !this.ctl || !this.desired || same(this.desired, this.confirmed)) return;
-    const wait = Math.max(0, 400 - (Date.now() - this.lastTry)); this.busy = true;
+    const pause = Math.max(0, 400 * (1 + Math.min(4, this.fails)) - (Date.now() - this.lastTry)); this.busy = true;
     setTimeout(async () => {
       const t = this.desired, ctl = this.ctl; this.lastTry = Date.now();
-      let ok = false;
-      try { if (t && ctl) { await ctl.send(t.kind === 'erg' ? cmdPower(t.value) : cmdGrade(t.value)); this.confirmed = t; ok = true; if (this.error) this.error = ''; } }
-      catch (e) { if (ctl === this.ctl && ctl) this.error = 'Der Widerstand wurde nicht übernommen: ' + (e as Error).message; }
+      let again = false;
+      try { if (t && ctl) { await ctl.set(t, this.mass); if (ctl === this.ctl) { this.confirmed = t; again = true; this.fails = 0; this.error = ''; } } }
+      catch (e) { if (ctl && ctl === this.ctl && !(e instanceof Superseded)) again = this.failed(e as Error); }
       this.busy = false; this.emit();
-      if (ok) this.pump();
-    }, wait);
+      if (again) this.pump();
+    }, pause);
+  }
+  /** Einzelne Fehler kommen beim KICKR vor: erst wiederholen, dann den anderen Weg nehmen, erst danach melden. Gibt zurück, ob es gleich weitergeht */
+  private failed(e: Error) {
+    if (++this.fails < 3) return true;
+    if (this.spare) { this.ctl = this.spare; this.spare = null; this.fails = 0; this.confirmed = null; this.note('Steuerung ab jetzt über ' + this.ctl.name); return true; }
+    this.error = 'Der Widerstand wurde nicht übernommen: ' + e.message; return false;
   }
   // Vorführung ohne Gerät
   startDemo() { this.demo = true; this.error = ''; this.set('on', 'Vorführgerät'); }
   feed(w: number, cad: number) { this.put('w', w); this.put('cadF', cad); }
-  async disconnect() { if (this.ctl && this.desired) { try { await this.ctl.send(cmdGrade(0)); } catch { /* trennt ohnehin */ } } this.desired = null; await super.disconnect(); }
+  async disconnect() { if (this.ctl && this.desired) { try { await this.ctl.set({ kind: 'sim', value: 0 }, this.mass); } catch { /* trennt ohnehin */ } } this.desired = null; await super.disconnect(); }
 }
 
 /** So steil können es die meisten Bänder. Lehnt eins mehr ab, gilt dieser Wert */
@@ -235,7 +319,7 @@ export class Treadmill extends Device {
     await this.sub(s, 0x2ACD, d => { const r = treadmill(d); this.put('v', r.v); this.put('inc', r.incline); this.put('kcal', r.kcal); this.moved(); });
     // Steuern lässt sich nicht jedes Band. Fehlt der Steuerpunkt, zeigt die App nur an
     this.canIncline = this.canDrive = this.canSpeed = false; this.ctl = null;
-    try { let ctl: Control | null = null; const cp = await this.sub(s, 0x2AD9, d => ctl?.answer(d)); this.ctl = ctl = new Control(cp, false); this.canDrive = true; }
+    try { let ctl: Control | null = null; const cp = await this.sub(s, 0x2AD9, d => ctl?.answer(d)); this.ctl = ctl = new Control(cp); this.canDrive = true; }
     catch { if (!g.connected) throw new Error('Verbindung abgebrochen.'); }
     if (this.ctl) {
       this.canSpeed = true; this.minV = 1; this.maxV = 6; this.stepV = .1; // vorsichtig, falls das Band keinen Bereich nennt
@@ -441,7 +525,7 @@ export class Clicker extends Device {
   }
   private press(p: Press | null) {
     if (!p) return; const { up, down } = this.was; this.was = p;
-    const go = (d: 1 | -1) => { this.last = d; this.onShift(d); this.emit(); };
+    const go = (d: 1 | -1) => { debug.add('Click: ' + (d > 0 ? 'schwerer' : 'leichter')); this.last = d; this.onShift(d); this.emit(); };
     if (p.up && !up) go(1); if (p.down && !down) go(-1);
   }
   protected lost() { this.was = { up: false, down: false }; }

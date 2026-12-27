@@ -9,7 +9,7 @@ const sim = p => p.evaluate(() => { const s = window.__sent.filter(b => b[0] ===
 const gear = p => p.locator('.lead .gear b').innerText().then(t => +t.match(/\d+/)[0]);
 const row = (p, n) => p.locator('.device', { hasText: n }), link = (p, n) => row(p, n).getByRole('button', { name: 'Verbinden', exact: true }).click();
 const slope = p => p.locator('.trio div', { hasText: 'Steigung' }).locator('b').innerText().then(t => +t.replace(',', '.').replace('−', '-').replace(/[^\d.-]/g, ''));
-const ready = async (p, route = 'c.alpe-dhuez') => { await p.goto(url + '/fahren' + (route ? '?strecke=' + route : '')); if (!route) await p.getByRole('button', { name: 'Rad', exact: true }).click().catch(() => {}); await link(p, 'Radtrainer'); await p.getByText('KICKR TEST').waitFor(); };
+const ready = async (p, route = 'c.alpe-dhuez') => { await p.goto(url + '/fahren' + (route ? '?strecke=' + route : '')); if (!route) await p.getByRole('button', { name: 'Rad', exact: true }).click().catch(() => {}); await link(p, 'Radtrainer'); await p.getByText('KICKR TEST', { exact: true }).waitFor(); };
 const cases = {
   async click() {
     const p = await open('bike'); await ready(p); ok('Schaltung ist zuerst aus', !await p.getByLabel('Virtuell schalten').isChecked());
