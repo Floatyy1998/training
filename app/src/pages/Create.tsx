@@ -6,6 +6,7 @@ import { useStore } from '../lib/store';
 import { time } from '../lib/format';
 import { avg, normalized, tss, zoneColor, ZONES } from '../lib/metrics';
 import { parseTime, PARTS, perSecond, totalTime, unfold, type Block } from '../lib/workouts';
+import { Load } from '../components/Load';
 import { Num } from '../components/Num';
 import { Confirm, Fig, Note } from '../components/ui';
 import { Start } from './Workouts';
@@ -30,7 +31,7 @@ export function Create() {
       {a.workouts.length > 0 && <label>Früher gespeichert<select value="" onChange={e => { const w = a.workouts.find(q => q.id === e.target.value); if (w) take({ name: w.name, b: clone(w.b) }); }}><option value="">Plan laden</option>{a.workouts.map(w => <option key={w.id} value={w.id}>{w.name}, {time(totalTime(unfold(w.b)))}</option>)}</select></label>}
       <div className="row"><button className="btn" disabled={!past.length} onClick={() => { keep({ ...draft, b: past[past.length - 1] }); setPast(past.slice(0, -1)); }}>Rückgängig</button><Confirm className="btn" ask="Alles verwerfen?" run={() => take(fresh(ftp))}>Neu anfangen</Confirm></div></div>
     <Note bad>{err}</Note>
-    <dl className="figs wide"><Fig k="Dauer" v={time(sum)} /><Fig k="Watt im Schnitt" v={Math.round(avg(sec))} /><Fig k="Belastung" v={Math.round(tss(sum, np, ftp))} /><Num label="Deine FTP" unit="W" v={ftp} lo={50} hi={600} set={v => account.saveSettings({ ftp: v }).catch(e => setErr(failText(e)))} /></dl>
+    <dl className="figs wide"><Fig k="Dauer" v={time(sum)} /><Fig k="Watt im Schnitt" v={Math.round(avg(sec))} /><Load v={Math.round(tss(sum, np, ftp))} /><Num label="Deine FTP" unit="W" v={ftp} lo={50} hi={600} set={v => account.saveSettings({ ftp: v }).catch(e => setErr(failText(e)))} /></dl>
     <section><div ref={box} className="canvas" onPointerMove={move} onPointerUp={up} onPointerCancel={up}>{steps.map((z, i) => { const l = x; x += z.s; return <i key={i} className={z.j === sel ? 'sel' : ''} onPointerDown={e => down(e, i)} style={{ left: l / sum * 100 + '%', width: `calc(${z.s / sum * 100}% - 2px)`, height: Math.max(3, z.w / hi * 100) + '%', background: zoneColor(z.w, ftp) }}>{z.s / sum > .045 && z.w / hi > .14 && <span>{z.w}</span>}</i>; })}<u style={{ bottom: ftp / hi * 100 + '%' }}><span>FTP {ftp}</span></u></div>
       <p className="dim">Zieh einen Balken hoch oder runter für die Watt, am rechten Rand für die Dauer.</p>
       <ul className="legend">{ZONES.map(z => <li key={z[1]}><i style={{ background: z[1] }} />{z[2]}</li>)}</ul></section>

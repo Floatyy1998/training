@@ -11,6 +11,7 @@ import { DEMO_SPEED, session, type Result, type Sport } from '../lib/session';
 import { useStore } from '../lib/store';
 import { totalTime } from '../lib/workouts';
 import { zoneWorkout } from '../lib/zones';
+import { Load } from '../components/Load';
 import { keepZone, ZoneSetup } from '../components/ZoneSetup';
 import { RideProfile } from '../components/RideProfile';
 import { Dark } from '../components/Dark';
@@ -221,7 +222,7 @@ function Summary() {
   return <main className="page mid"><h1>{r.done ? 'Geschafft!' : 'Training beendet'}</h1>{r.route && <p>{r.done ? `Du hast ${r.route.name} komplett ${bike ? 'gefahren' : 'gelaufen'}.` : `${r.route.name}, ${km(r.dist)} Kilometer weit.`}</p>}
     {!bike && !r.demo && <BeltStop />}
     {track && <Profile track={track} pos={r.dist} className="mid" />}
-    <dl className="figs wide"><Fig k="Zeit" v={time(r.dur)} /><Fig k="Strecke" v={km(r.dist, 2)} u="km" /><Fig k="Bergauf" v={num(r.up)} u="m" />{bike ? <><Fig k="Leistung" v={r.avgW} u="W" /><Fig k="Gewichtet" v={r.np} u="W" /><Fig k="Belastung" v={r.tss} /></> : <Fig k="Pro Kilometer" v={pace(r.avgV)} />}<Fig k="Energie" v={num(r.kcal)} u="kcal" /><PulseFigs avg={r.avgHr} max={r.maxHr} /></dl>
+    <dl className="figs wide"><Fig k="Zeit" v={time(r.dur)} /><Fig k="Strecke" v={km(r.dist, 2)} u="km" /><Fig k="Bergauf" v={num(r.up)} u="m" />{bike ? <><Fig k="Leistung" v={r.avgW} u="W" /><Fig k="Gewichtet" v={r.np} u="W" /><Load v={r.tss} /></> : <Fig k="Pro Kilometer" v={pace(r.avgV)} />}<Fig k="Energie" v={num(r.kcal)} u="kcal" /><PulseFigs avg={r.avgHr} max={r.maxHr} /></dl>
     {r.test && <TestResult r={r} />}
     {r.demo ? <><Note>Das war die Vorführung. Sie wird nicht gespeichert, damit Bestzeiten echt bleiben.</Note><div className="row"><button className="btn main big" onClick={() => { s.clearResult(); }}>Zurück zur Auswahl</button>{!a.user && <Link to="/anmelden" state={{ neu: true }} className="btn big">Konto anlegen</Link>}</div></>
       : !a.user ? <><Note>Melde dich an, um das Training zu speichern. Es bleibt so lange auf diesem Gerät.</Note><div className="row"><Link to="/anmelden" state={{ to: '/fahren' }} className="btn main big">Anmelden und speichern</Link><Confirm className="btn big" ask="Wirklich verwerfen?" run={() => s.clearResult()}>Verwerfen</Confirm></div></>

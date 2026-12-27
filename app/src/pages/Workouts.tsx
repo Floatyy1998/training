@@ -7,6 +7,7 @@ import { avg, hrZones, normalized, tss } from '../lib/metrics';
 import { session, type Sport } from '../lib/session';
 import { useStore } from '../lib/store';
 import { parse, perSecond, planSteps, totalTime, type Workout } from '../lib/workouts';
+import { Load } from '../components/Load';
 import { Intensity } from '../components/Intensity';
 import { Num } from '../components/Num';
 import { Plan } from '../components/Plan';
@@ -51,7 +52,7 @@ export function UnitPage() {
   return <main className="page mid"><div><Back to={'/trainings/' + c.id}>{c.name}</Back><h1>{u.name}</h1><p>{u.text}</p></div>
     <div className="bigplan"><Plan steps={s} ftp={ftp} /></div>
     <Intensity v={scale} set={setScale} free={s.some(z => z.free)} />
-    <dl className="figs wide"><Fig k={open ? 'Dauer höchstens' : 'Dauer'} v={time(t)} />{!u.test && <><Fig k="Watt im Schnitt" v={Math.round(avg(sec))} /><Fig k="Belastung" v={Math.round(tss(t, normalized(sec), ftp))} /></>}<Fig k="Deine FTP" v={ftp} u="W" /></dl>
+    <dl className="figs wide"><Fig k={open ? 'Dauer höchstens' : 'Dauer'} v={time(t)} />{!u.test && <><Fig k="Watt im Schnitt" v={Math.round(avg(sec))} /><Load v={Math.round(tss(t, normalized(sec), ftp))} /></>}<Fig k="Deine FTP" v={ftp} u="W" /></dl>
     {u.test && <p className="dim">{open ? 'Kannst du nicht mehr, drück „Ich kann nicht mehr“ oder hör einfach auf zu treten. ' : 'In den Testabschnitten hält der Trainer keine Watt, dort bestimmst du selbst mit Gang und Trittfrequenz. '}Fahr den Test ohne Strecke. Das Ergebnis siehst du direkt danach.</p>}
     <Start w={() => ({ ...toWorkout(u), scale })} />
     <section><h2>Ablauf</h2><Structure items={parse(u.plan)} ftp={ftp} scale={scale} /></section></main>;
