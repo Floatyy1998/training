@@ -25,4 +25,4 @@ const cases = {
   'bike-wahoo-stumm': async (p, t) => { const x = await brake(p); t('Kein Wechsel des Kanals', x.ftms === 0, 'FTMS ' + x.ftms); },
   'bike-wahoo-nein': async (p, t) => { const x = await brake(p); t('Ausweichen auf FTMS', x.ftms > 0); },
 };
-await Promise.all(Object.entries(cases).filter(([k]) => !only || only.includes(k)).map(([k, f]) => run(k, f).catch(e => ok('Ablauf ' + k, false, e.message.slice(0, 300))))); await b.close(); process.exit(bad ? 1 : 0);
+await Promise.all(Object.entries(cases).filter(([k]) => !only || only.includes(k)).map(([k, f]) => run(k, f).catch(e => ok('Ablauf ' + k, false, e.message.slice(0, 300))))); await Promise.race([b.close(), new Promise(r => setTimeout(r, 3000))]); process.exit(bad ? 1 : 0);

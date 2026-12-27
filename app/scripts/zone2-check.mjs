@@ -43,4 +43,4 @@ const bridge = async () => {
   if (made) { await H.goto(url + '/einstellungen'); await H.getByRole('button', { name: 'Konto löschen' }).click(); await H.getByLabel('Passwort zur Bestätigung').fill(pw); await H.getByRole('button', { name: 'Konto endgültig löschen' }).click(); await H.locator('text=Melde dich an').waitFor().then(() => ok('Testkonto gelöscht', true), () => ok('Testkonto gelöscht', false)); }
 };
 const only = process.argv[4]?.split(',');
-await Promise.all(Object.entries({ rad: bike, laufband: walk, sonder: fixed, bruecke: bridge }).filter(([n]) => !only || only.includes(n)).map(([n, f]) => f().catch(e => ok(n, false, e.message.slice(0, 500))))); await b.close(); process.exit(bad ? 1 : 0);
+await Promise.all(Object.entries({ rad: bike, laufband: walk, sonder: fixed, bruecke: bridge }).filter(([n]) => only ? only.includes(n) : n !== 'bruecke').map(([n, f]) => f().catch(e => ok(n, false, e.message.slice(0, 500))))); await Promise.race([b.close(), new Promise(r => setTimeout(r, 3000))]); process.exit(bad ? 1 : 0);

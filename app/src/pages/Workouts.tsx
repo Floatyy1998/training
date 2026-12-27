@@ -2,7 +2,7 @@ import { useState, type CSSProperties } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { account, failText } from '../lib/data';
 import { time } from '../lib/format';
-import { CATS, LIBRARY, toWorkout, unitsOf, type Cat } from '../lib/library';
+import { CATS, toWorkout, unitByRef, unitsOf, type Cat } from '../lib/library';
 import { avg, hrZones, normalized, tss } from '../lib/metrics';
 import { session, type Sport } from '../lib/session';
 import { useStore } from '../lib/store';
@@ -47,9 +47,9 @@ export function Category() {
 }
 /** Eine Einheit mit Ablauf in den eigenen Watt. Der Regler steht jedes Mal zuerst auf 100 % */
 export function UnitPage() {
-  const { cat = '', id = '' } = useParams(), ftp = useStore(session).settings.ftp, [scale, setScale] = useState(100), u = LIBRARY.find(x => x.cat === cat && x.id === id), c = CATS.find(x => x.id === cat); if (!u || !c) return <Navigate to={c ? '/trainings/' + cat : '/trainings'} replace />;
+  const { cat = '', id = '' } = useParams(), ftp = useStore(session).settings.ftp, [scale, setScale] = useState(100), u = unitByRef(cat + '/' + id), c = CATS.find(x => x.id === cat); if (!u) return <Navigate to={c ? '/trainings/' + cat : '/trainings'} replace />;
   const s = planSteps(u.plan, ftp, scale), t = totalTime(s), sec = perSecond(s), open = u.plan.includes('@');
-  return <main className="page mid"><div><Back to={'/trainings/' + c.id}>{c.name}</Back><h1>{u.name}</h1><p>{u.text}</p></div>
+  return <main className="page mid"><div>{c ? <Back to={'/trainings/' + c.id}>{c.name}</Back> : <Back to="/plan">Trainingsplan</Back>}<h1>{u.name}</h1><p>{u.text}</p></div>
     <div className="bigplan"><Plan steps={s} ftp={ftp} /></div>
     <Intensity v={scale} set={setScale} free={s.some(z => z.free)} />
     <dl className="figs wide"><Fig k={open ? 'Dauer höchstens' : 'Dauer'} v={time(t)} />{!u.test && <><Fig k="Watt im Schnitt" v={Math.round(avg(sec))} /><Load v={Math.round(tss(t, normalized(sec), ftp))} /></>}<Fig k="Deine FTP" v={ftp} u="W" /></dl>

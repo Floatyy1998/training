@@ -1,4 +1,4 @@
-// Virtuelle Gänge und Zwift Click: node scripts/gang-check.mjs <Bilderordner> [Adresse] [Fälle]. Das Testkonto der Brücke wird am Ende gelöscht
+// Virtuelle Gänge und Zwift Click: node scripts/gang-check.mjs <Bilderordner> [Adresse] [Fälle]. Der Fall bruecke legt ein echtes Testkonto an und läuft deshalb nur, wenn er genannt wird
 import { chromium } from 'playwright-core';
 import { mock } from './mock.mjs';
 const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', only = process.argv[4]?.split(','); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
@@ -64,4 +64,4 @@ const cases = {
     await P.close(); if (made) { await H.goto(url + '/einstellungen'); await H.getByRole('button', { name: 'Konto löschen' }).click(); await H.getByLabel('Passwort zur Bestätigung').fill(pw); await H.getByRole('button', { name: 'Konto endgültig löschen' }).click(); await H.locator('text=Melde dich an').waitFor().then(() => ok('Testkonto gelöscht', true), () => ok('Testkonto gelöscht', false)); }
   },
 };
-await Promise.all(Object.entries(cases).filter(([k]) => !only || only.includes(k)).map(([k, f]) => f().catch(e => ok('Ablauf ' + k, false, e.message.slice(0, 300))))); await b.close(); process.exit(bad ? 1 : 0);
+await Promise.all(Object.entries(cases).filter(([k]) => only ? only.includes(k) : k !== 'bruecke').map(([k, f]) => f().catch(e => ok('Ablauf ' + k, false, e.message.slice(0, 300))))); await Promise.race([b.close(), new Promise(r => setTimeout(r, 3000))]); process.exit(bad ? 1 : 0);

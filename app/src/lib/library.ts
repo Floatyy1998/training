@@ -11,7 +11,7 @@ export const CATS: Cat[] = [
   { id: 'kurz', name: 'Unter 35 Minuten', line: 'Kurz und wirksam, wenn die Zeit knapp ist', text: 'Alles hier ist in weniger als 35 Minuten geschafft, Ein- und Ausfahren eingerechnet.' },
   { id: 'tests', name: 'Tests', line: 'FTP, Maximalpuls und Bestwerte messen', text: 'Aus deiner FTP rechnet Rampe die Watt aller Trainings aus. Miss sie alle sechs bis acht Wochen, am besten ausgeruht und immer mit demselben Test. Nach dem Fahren bekommst du das Ergebnis und kannst es übernehmen.' },
 ];
-export type Unit = { id: string; cat: CatId; name: string; text: string; plan: string; test?: TestKind };
+export type Unit = { id: string; cat: CatId | 'locker'; name: string; text: string; plan: string; test?: TestKind };
 type Row = [id: string, name: string, text: string, plan: string, test?: TestKind];
 const W = '10m 45>70', C = '5m 50>40';
 const ROWS: Record<CatId, Row[]> = {
@@ -20,6 +20,7 @@ const ROWS: Record<CatId, Row[]> = {
     ['tabata', 'Tabata', 'Acht Mal 20 Sekunden hart mit nur 10 Sekunden Pause. Die vier Minuten ziehen sich.', '10m 45>80, 2m 50, 8x(20s 150, 10s 40), 6m 50>40'],
     ['spinning', '30/30', 'Zwölf Mal 30 Sekunden hart, 30 Sekunden locker. Ein guter Einstieg in schnelle Intervalle.', '8m 45>80, 2m 50, 12x(30s 120, 30s 50), 4m 50>40'],
     ['sprints', 'Acht Sprints', 'Zehn Sekunden mit allem, was du hast, dann knapp zwei Minuten Ruhe. In den Sprints fährst du frei.', '8m 45>75, 8x(10s ~200 Sprint, 1m50s 50), 4m 50>40'],
+    ['kraft', 'Schwerer Gang, kurz', 'Vier Mal drei Minuten kräftig treten mit nur 55 Umdrehungen. Bei Knieschmerzen lieber leichter schalten.', '7m 45>75, 4x(3m 88 Mit 55 U/min, 2m 50), 3m 50>40'],
     ['schwelle', 'Zwölf Minuten Schwelle', 'Ein einziger Block an der Schwelle. Kurz genug für die Mittagspause.', '8m 45>80, 2m 50, 12m 98, 6m 50>40'],
     ['pyramide', 'Kleine Pyramide', 'Eine, zwei, drei, zwei, eine Minute. Die Pausen sind so lang wie die Belastung davor.', '7m 45>80, 1m 50, 1m 112, 1m 50, 2m 107, 2m 50, 3m 103, 3m 50, 2m 107, 2m 50, 1m 112, 4m 50>40'],
     ['feierabend', 'Feierabendrunde', 'Ruhig fahren und den Kopf frei bekommen, mit kleinen Wellen gegen die Langeweile.', '5m 45>65, 4x(4m 68, 1m 75), 5m 55>40'],
@@ -55,6 +56,7 @@ const ROWS: Record<CatId, Row[]> = {
     ['zwei-20', 'Zwei Mal 20 Minuten', 'Der Klassiker unter den Tempoeinheiten.', `${W}, 2x(20m 82, 5m 55), ${C}`],
     ['wechsel', 'Tempowechsel', 'Innerhalb des Bereichs hin und her, wie in einer Gruppe, die nicht ganz gleichmäßig fährt.', `${W}, 2x(4x(3m 78, 2m 86), 5m 55), ${C}`],
     ['spitzen', 'Tempo mit Spitzen', 'Alle fünf Minuten 30 Sekunden kräftiger, danach sofort wieder ins Tempo.', `${W}, 2x(4x(4m30s 80, 30s 105 Spitze), 5m 55), ${C}`],
+    ['kraft-lang', 'Schwerer Gang, lang', 'Drei Mal zehn Minuten mit etwa 60 Umdrehungen. Schalte schwer und tritt rund, nicht ruckartig.', `${W}, 3x(10m 84 Mit 60 U/min, 5m 55), ${C}`],
     ['drei-20', 'Drei Mal 20 Minuten', 'Eine Stunde Tempo in einer Einheit. Dafür solltest du die kürzeren schon kennen.', `${W}, 3x(20m 80, 5m 55), ${C}`],
   ],
   sweetspot: [
@@ -67,6 +69,7 @@ const ROWS: Record<CatId, Row[]> = {
     ['drei-12', 'Drei Mal zwölf Minuten', 'Der nächste Schritt nach drei Mal zehn.', `${W}, 3x(12m 91, 4m 50), ${C}`],
     ['leiter', 'Leiter', 'Die Blöcke werden kürzer und dafür härter: zwölf, zehn, acht, sechs Minuten.', `${W}, 12m 88, 4m 50, 10m 90, 4m 50, 8m 92, 4m 50, 6m 94, ${C}`],
     ['wechsel', 'Rauf und runter', 'Alle zwei Minuten zwischen unterem und oberem Rand. Das lenkt ab und trainiert den Wechsel.', `${W}, 3x(3x(2m 88, 2m 94), 5m 50), ${C}`],
+    ['kraft', 'Schwerer Gang', 'Fünf Mal fünf Minuten mit nur 55 Umdrehungen. Bei Knieschmerzen lieber leichter schalten.', `${W}, 5x(5m 90 Mit 55 U/min, 4m 50), ${C}`],
     ['zwei-20', 'Zwei Mal 20 Minuten', 'Der Klassiker. Wer das sauber schafft, ist gut in Form.', `${W}, 2x(20m 90, 8m 50), ${C}`],
     ['vier-10', 'Vier Mal zehn Minuten', 'Am oberen Rand des Bereichs. Die letzten Minuten werden zäh.', `${W}, 4x(10m 93, 5m 50), ${C}`],
     ['drei-15', 'Drei Mal 15 Minuten', '45 Minuten im Sweetspot. Iss vorher etwas.', `${W}, 3x(15m 90, 5m 50), ${C}`],
@@ -120,4 +123,8 @@ const ROWS: Record<CatId, Row[]> = {
 export const LIBRARY: Unit[] = (Object.keys(ROWS) as CatId[]).flatMap(cat => ROWS[cat].map(([id, name, text, plan, test]) => ({ id, cat, name, text, plan, ...(test && { test }) })));
 /** Einheiten einer Kategorie, kurze zuerst. Tests stehen in der Reihenfolge, in der man sie braucht */
 export const unitsOf = (cat: CatId) => { const l = LIBRARY.filter(u => u.cat === cat), t = (u: Unit) => totalTime(planSteps(u.plan, 200)); return cat === 'tests' ? l : l.sort((a, b) => t(a) - t(b)); };
+/** Lockere Fahrt mit beliebiger Dauer, für ruhige Tage im Trainingsplan */
+export const lockerUnit = (min: number): Unit => ({ id: String(min), cat: 'locker', name: `Locker fahren, ${min} Minuten`, text: 'Ganz entspannt, du kannst dich dabei gut unterhalten. Ruhige Tage machen die harten erst wirksam.', plan: `5m 45>62, ${min - 10}m 65, 5m 55>40` });
+/** Einheit zu „kategorie/name“ oder „locker/minuten“ */
+export const unitByRef = (ref: string): Unit | null => { const [cat, id] = ref.split('/'); if (cat === 'locker') return /^\d{2,3}$/.test(id) && +id >= 20 && +id <= 300 ? lockerUnit(+id) : null; return LIBRARY.find(u => u.cat === cat && u.id === id) ?? null; };
 export const toWorkout = (u: Unit): Workout => ({ id: `${u.cat}/${u.id}`, name: u.name, plan: u.plan, ...(u.test && { test: u.test }) });

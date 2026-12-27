@@ -17,6 +17,9 @@ const Category = lazy(() => import('./pages/Workouts').then(m => ({ default: m.C
 const UnitPage = lazy(() => import('./pages/Workouts').then(m => ({ default: m.UnitPage })));
 const Zones = lazy(() => import('./pages/Zones').then(m => ({ default: m.Zones })));
 const Create = lazy(() => import('./pages/Create').then(m => ({ default: m.Create })));
+const Coach = lazy(() => import('./pages/Coach').then(m => ({ default: m.Coach })));
+const Stats = lazy(() => import('./pages/Stats').then(m => ({ default: m.Stats })));
+const CoachNew = lazy(() => import('./pages/CoachNew').then(m => ({ default: m.CoachNew })));
 const Friends = lazy(() => import('./pages/Friends').then(m => ({ default: m.Friends })));
 const Athlete = lazy(() => import('./pages/Athlete').then(m => ({ default: m.Athlete })));
 const ActivityPage = lazy(() => import('./pages/ActivityPage').then(m => ({ default: m.ActivityPage })));
@@ -50,6 +53,7 @@ export function App() {
         <NavLink to="/strecken"><Icon n="route" /><span>Strecken</span></NavLink>
         <NavLink to="/fahren" className="go"><Icon n="go" /><span>{s.status !== 'idle' ? 'Läuft' : 'Losfahren'}</span></NavLink>
         <NavLink to="/trainings"><Icon n="bars" /><span>Trainings</span></NavLink>
+        <NavLink to="/plan"><Icon n="plan" /><span>Plan</span></NavLink>
         {a.user && <NavLink to="/freunde"><Icon n="friends" /><span>Freunde</span>{a.requests.length > 0 && <b className="badge">{a.requests.length}</b>}</NavLink>}
       </nav>
       <div className="me">
@@ -70,6 +74,9 @@ export function App() {
         <Route path="/trainings/eigenes" element={<Create />} />
         <Route path="/trainings/:cat" element={<Category />} />
         <Route path="/trainings/:cat/:id" element={<UnitPage />} />
+        <Route path="/plan" element={<Coach />} />
+        <Route path="/plan/auswertung" element={<Stats />} />
+        <Route path="/plan/neu" element={<CoachNew />} />
         <Route path="/freunde" element={need(<Friends />)} />
         <Route path="/live" element={need(<LivePage />)} />
         <Route path="/bildschirm" element={need(<Screen />)} />

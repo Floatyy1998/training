@@ -5,6 +5,8 @@ import type { TestKind } from './workouts.ts';
 export type Span = [number, number, number];
 export type Found = { figs: { k: string; v: string; u: string }[]; ftp?: number; hrMax?: number; text: string };
 const de = (v: number, n = 0) => v.toLocaleString('de-DE', { minimumFractionDigits: n, maximumFractionDigits: n });
+/** Der eine Wert, an dem man zwei Tests vergleicht. Puls, Profil und Critical Power taugen dafür nicht */
+export const headline = (kind: TestKind, f: Found) => f.ftp ?? (['min5', 'min1', 'sprint'].includes(kind) && f.figs[0] ? +f.figs[0].v.replace(/\D/g, '') : null);
 /** Leistungstest auswerten. w und h: Watt und Puls für jede Sekunde, kg: Körpergewicht */
 export function judge(kind: TestKind, w: number[], h: number[], spans: Span[], kg: number): Found {
   const parts = spans.map(([a, b]) => w.slice(Math.round(a), Math.round(b))), watt = (k: string, v: number) => ({ k, v: de(Math.round(v)), u: 'W' }), perKg = (v: number) => ({ k: 'Pro Kilogramm', v: de(v / kg, 2), u: 'W/kg' });

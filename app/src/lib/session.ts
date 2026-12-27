@@ -5,8 +5,9 @@ import { rideTime, runTime } from './eta';
 import { MOVING, belt, strap, trainer, clicker } from './ble';
 import { gearGrade, median, OWN, RATIOS, START_GEAR, Steady, WHEEL } from './gears';
 import { ascent, at, climbs, decode, encode, interp, length, type Climb, type Track } from './geo';
-import { avg, bestAvg, hrZones, normalized, rideStep, runKcalMin, tss } from './metrics';
-import { judge, type Found, type Span } from './results';
+import { effortOf, type Effort } from './adapt';
+import { avg, bestAvg, hrZones, normalized, powerZones, rideStep, runKcalMin, tss } from './metrics';
+import { headline, judge, type Found, type Span } from './results';
 import { totalTime, wattsAt, type Step, type TestKind, type Workout } from './workouts';
 import { floor, guard, stepsOf, watch, zoneWorkout, ZONE_PLANS, type Guard } from './zones';
 import type { Series } from './tcx';
@@ -20,12 +21,12 @@ export type Result = {
   sport: Sport; name: string; start: number; parts?: Part[]; dur: number; dist: number; up: number; kcal: number;
   avgW: number; np: number; maxW: number; avgCad: number; avgV: number; tss: number; best: Record<string, number>;
   avgHr: number; maxHr: number; hr: number[] | null; series: Series; done: boolean; demo: boolean; steps: number;
-  route: { key: string; name: string; vis: RouteInfo['vis']; poly: string } | null; workoutName: string | null; /** Ergebnis eines Leistungstests */ test?: Found | null;
+  route: { key: string; name: string; vis: RouteInfo['vis']; poly: string } | null; workoutName: string | null; /** Einheit der Sammlung, daran erkennt der Trainingsplan sie wieder */ workoutId?: string | null; /** Sekunden je Leistungszone */ zones?: number[] | null; /** Ergebnis eines Leistungstests */ test?: Found | null; /** Puls bei gleichmäßiger Leistung, nur für einen selbst */ effort?: Effort | null; /** Der Wert zum Vergleichen */ testResult?: { kind: TestKind; w: number } | null;
 };
 type Status = 'idle' | 'running' | 'paused' | 'done';
 type Raw = Series & { h: number[]; e: number[] };
 /** Laufendes Training, wie es alle paar Sekunden gesichert wird. Ältere Fassungen kannten die letzten Felder noch nicht */
-type Meta = Pick<Result, 'sport' | 'start' | 'demo' | 'route' | 'workoutName' | 'done'> & { elapsed: number; dist: number; up: number; kcal: number; parts?: Part[]; at?: number; step?: number; rest?: number; mode?: 'grade' | 'erg'; manual?: number; base?: number | null; /** Pulsgeregelt: Anteil und Startwert des Abschnitts */ k?: number; w?: number; /** Leistungstest und seine Abschnitte bisher */ test?: TestKind | null; spans?: Span[] };
+type Meta = Pick<Result, 'sport' | 'start' | 'demo' | 'route' | 'workoutName' | 'done'> & { elapsed: number; dist: number; up: number; kcal: number; parts?: Part[]; workoutId?: string | null; at?: number; step?: number; rest?: number; mode?: 'grade' | 'erg'; manual?: number; base?: number | null; /** Pulsgeregelt: Anteil und Startwert des Abschnitts */ k?: number; w?: number; /** Leistungstest und seine Abschnitte bisher */ test?: TestKind | null; spans?: Span[] };
 /** Was sich unterwegs nicht ändert, wird nur beim Start gesichert */
 type Fixed = { start: number; pts: string | null; ghost: Ghost | null; workout: Workout | null; steps?: Step[] };
 export type Held = { raw: Raw; meta: Meta; at: number; track: Track | null; ghost: Ghost | null; workout: Workout | null; steps: Step[] };
@@ -40,7 +41,7 @@ class Session extends Store {
   /** Virtuell schalten, gemerkt pro Gerät */ gears = load('gears', false); gear = load('gear', START_GEAR); /** Steigung, die der Trainer nachbilden soll, vor seiner Grenze */ load = 0;
   private own = load('eigengang2', OWN); private owns: number[] = []; private steady = new Steady(); /** Zuletzt feste Watt, in ms */ private heldAt = 0; private roll = 0;
   mode: 'grade' | 'erg' = 'grade'; manual = 0; erg = load('erg', 150);
-  /** Name des Trainings, bleibt auch nach dessen Ende */ private did: string | null = null; private pulse: Guard = guard(); private hands = 0; private demoHr = 0;
+  /** Name des Trainings, bleibt auch nach dessen Ende */ private did: string | null = null; private didId: string | null = null; private pulse: Guard = guard(); private hands = 0; private demoHr = 0;
   /** Leistungstest, der gerade läuft, und seine Abschnitte */ private test: TestKind | null = null; private spans: Span[] = []; private weak = 0; private freeGrade = 2;
   steps: Step[] = []; step = 0; rest = 0; climbs: Climb[] = [];
   result: Result | null = load<Result | null>('result', null);
@@ -148,7 +149,7 @@ class Session extends Store {
     this.demo = this.device.demo; this.raw = emptyRaw();
     Object.assign(this, { elapsed: 0, dist: 0, up: 0, kcal: 0, v: 0, step: 0, start: Date.now(), parts: [], last: Date.now(), still: 0, finished: false, goalLeft: null, goalAt: -99, meanV: 0, meanW: 0, autoPaused: false, strideFrom: null, manual: 0, mode: 'grade', gear: START_GEAR, roll: 0, owns: [], heldAt: 0, spans: [], weak: 0, freeGrade: 2 }); this.steady.clear();
     this.steps = this.plan; this.rest = this.steps[0]?.s ?? 0; this.test = this.steps.length ? this.workout!.test ?? null : null;
-    this.did = this.steps.length ? this.workout!.name : null; this.pulse = guard(); this.hands = belt.hands; this.demoHr = this.workout?.pulse && demo ? 88 : 0; belt.cap = null; this.tilt();
+    this.did = this.steps.length ? this.workout!.name : null; this.didId = this.steps.length ? this.workout!.id : null; this.pulse = guard(); this.hands = belt.hands; this.demoHr = this.workout?.pulse && demo ? 88 : 0; belt.cap = null; this.tilt();
     if (this.sport === 'run' && !this.demo) { belt.base = this.settings.pace; belt.tilt = null; belt.freshInc(); }
     this.go();
   }
@@ -163,7 +164,7 @@ class Session extends Store {
   private store() {
     if ((this.status !== 'running' && this.status !== 'paused') || this.demo || !this.raw.t.length) return;
     this.savedAt = Date.now(); const r = this.route;
-    save('draft', { raw: this.raw, meta: { sport: this.sport, start: this.start, demo: false, elapsed: this.elapsed, dist: this.dist, up: this.up, kcal: this.kcal, parts: this.parts, done: this.finished, route: r && { key: r.key, name: r.name, vis: r.vis, poly: r.poly }, workoutName: this.did,
+    save('draft', { raw: this.raw, meta: { sport: this.sport, start: this.start, demo: false, elapsed: this.elapsed, dist: this.dist, up: this.up, kcal: this.kcal, parts: this.parts, done: this.finished, route: r && { key: r.key, name: r.name, vis: r.vis, poly: r.poly }, workoutName: this.did, workoutId: this.didId,
       at: this.savedAt, step: this.steps.length ? this.step : -1, rest: this.rest, mode: this.mode, manual: this.manual, base: this.sport === 'run' ? belt.base : null, ...(this.workout?.pulse && this.now ? { k: this.pulse.k, w: this.now.w } : {}), test: this.test, spans: this.spans } satisfies Meta });
   }
   /** Fehlt die Strecke, muss sie erst nachgeladen werden */
@@ -174,7 +175,7 @@ class Session extends Store {
   private restore(h: Held) {
     const m = h.meta;
     this.route = m.route && h.track ? { ...m.route, track: h.track } : null; this.ghost = h.ghost; this.raw = h.raw;
-    Object.assign(this, { sport: m.sport, demo: false, start: m.start, elapsed: m.elapsed, dist: m.dist, up: m.up, kcal: m.kcal, parts: m.parts ?? [], finished: m.done, did: m.workoutName, test: m.test ?? null, spans: m.spans ?? [] });
+    Object.assign(this, { sport: m.sport, demo: false, start: m.start, elapsed: m.elapsed, dist: m.dist, up: m.up, kcal: m.kcal, parts: m.parts ?? [], finished: m.done, did: m.workoutName, didId: m.workoutId ?? null, test: m.test ?? null, spans: m.spans ?? [] });
     this.held = null;
   }
   /** An derselben Stelle weitermachen */
@@ -352,14 +353,15 @@ class Session extends Store {
     const mean = (a: number[], i: number) => Math.round(avg(a.slice(i, i + k)));
     const series: Series = { t: pick.map(i => r.t[i]), d: pick.map(i => r.d[i]), v: pick.map(i => r.v[i]), g: pick.map(i => r.g[i]), w: bike ? pick.map(i => mean(w, i)) : [], c: bike ? pick.map(i => mean(r.c, i)) : [] };
     if (!bike) { series.w = pick.map(() => 0); series.c = pick.map(() => 0); }
+    const test = this.test && judge(this.test, w, r.h, this.spans, this.settings.weight), mark = this.test && test && headline(this.test, test);
     const word = this.sport === 'bike' ? 'Radtraining' : 'Lauf';
     return {
       sport: this.sport, name: route?.name ?? workoutName ?? word, start: this.start, parts: this.parts.map(p => ({ ...p, m: Math.round(p.m) })), dur: Math.round(this.elapsed), dist: Math.round(this.dist), up: Math.round(this.up), kcal: Math.round(this.kcal),
       avgW: Math.round(bike ? avg(w) : 0), np: Math.round(np), maxW: bike ? w.reduce((a, b) => Math.max(a, b), 0) : 0, avgCad: Math.round(avg(r.c.filter(c => c > 0))), avgV: this.elapsed ? this.dist / this.elapsed : 0,
       tss: bike ? Math.round(tss(this.elapsed, np, this.settings.ftp)) : 0,
-      best: bike ? Object.fromEntries([5, 60, 300, 1200].filter(s => n >= s).map(s => [s, Math.round(bestAvg(w, s))])) : {},
+      best: bike ? Object.fromEntries([5, 15, 30, 60, 120, 300, 600, 1200, 3600].filter(s => n >= s).map(s => [s, Math.round(bestAvg(w, s))])) : {},
       avgHr: Math.round(avg(hrs)), maxHr: hrs.reduce((a, b) => Math.max(a, b), 0), hr: hrs.length > 10 ? pick.map(i => r.h[i]) : null,
-      series, done: this.finished, demo: this.demo, steps: this.sport === 'run' ? this.stepCount : 0, route, workoutName, test: this.test && judge(this.test, w, r.h, this.spans, this.settings.weight),
+      series, done: this.finished, demo: this.demo, steps: this.sport === 'run' ? this.stepCount : 0, route, workoutName, workoutId: this.didId, zones: bike ? powerZones(w, this.settings.ftp) : null, effort: bike ? effortOf(w, r.h, this.start) : null, test, testResult: this.test && mark ? { kind: this.test, w: mark } : null,
     };
   }
   private beep(hz: number, ms: number) {

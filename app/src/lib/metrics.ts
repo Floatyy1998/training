@@ -21,6 +21,11 @@ export function zoneTimes(t: number[], hr: number[], dur: number, max: number) {
   const s = [0, 0, 0, 0, 0, 0], from = hrZones(max).map(z => z.lo);
   hr.forEach((h, i) => { if (h > 0 && i < t.length) s[from.filter(l => h >= l).length] += Math.max(0, (t[i + 1] ?? dur) - t[i]); }); return s;
 }
+/** Sekunden in jeder der sieben Leistungszonen, geglättet über 30 Sekunden wie bei der gewichteten Leistung. Ohne Treten zählt die Zeit nicht */
+export function powerZones(w: number[], ftp: number) {
+  const s = ZONES.map(() => 0); let sum = 0;
+  w.forEach((x, i) => { sum += x; if (i >= 30) sum -= w[i - 30]; if (x > 0) s[ZONES.findIndex(z => sum / Math.min(i + 1, 30) / ftp <= z[0])]++; }); return s;
+}
 export const gradeColor = (g: number) => GRADE_COLORS.find(s => g <= s[0])![1];
 export const zoneColor = (w: number, ftp: number) => ZONES.find(z => w / ftp <= z[0])![1];
 

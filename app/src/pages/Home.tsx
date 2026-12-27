@@ -4,6 +4,7 @@ import { account, classics, toInfo } from '../lib/data';
 import { load, save, useStore } from '../lib/store';
 import scharf from '../lib/scharf.json';
 import { session, type Sport } from '../lib/session';
+import { dayOf, info, matchUp } from '../lib/coach';
 import { km, num, weekStart } from '../lib/format';
 import { Icon, Note, Seg, useLoad } from '../components/ui';
 import { ActivityCard } from '../components/ActivityCard';
@@ -24,10 +25,12 @@ export function Home() {
   const a = useStore(account), ids = a.friends.map(f => f.uid).join(), [which, setWhich] = useState<Which>(last), [metric, setMetric] = useState<Metric>(() => load<Metric>('startwert', 'dist'));
   const feed = useLoad(() => account.feed(), [ids, a.uid]);
   const weeks = useLoad(async () => { const since = weekStart(Date.now(), 7), all = await Promise.all([a.uid!, ...a.friends.map(f => f.uid)].map(async id => ({ id, list: await account.activities(id, 100, id === a.uid ? since : weekStart()).catch(() => []) }))); return all; }, [ids, a.uid]);
-  const mine = weeks.v?.find(w => w.id === a.uid)?.list ?? [], news = feed.v?.filter(x => which === 'all' || x.sport === which);
+  const mine = weeks.v?.find(w => w.id === a.uid)?.list ?? [], news = feed.v?.filter(x => which === 'all' || x.sport === which), day = dayOf(Date.now());
+  const due = useMemo(() => { if (!a.plan || !weeks.v) return null; const i = a.plan.sessions.findIndex(s => s.d === day); return i >= 0 && matchUp(a.plan, mine, day)[i].state === 'heute' ? a.plan.sessions[i] : null; }, [a.plan, weeks.v, day]);
   return <main className="page home"><h1 className="sr">Start</h1>
     {session.held && !session.result && <Note>Dein Training wurde unterbrochen. <Link to="/fahren">Weitermachen oder speichern</Link></Note>}
     {session.result && <Note>Dein letztes Training ist noch nicht gespeichert. <Link to="/fahren">Jetzt ansehen</Link></Note>}
+    {due && <Note>Heute im Plan: {info(due.ref).unit.name}, {info(due.ref).min} Minuten. <Link to="/plan">Zum Trainingsplan</Link></Note>}
     <section className="today" aria-label="Vorschläge für heute"><Pick sport="run" /><Pick sport="bike" /></section>
     <div className="filters"><Seg<Which> label="Sportart" value={which} set={v => { setWhich(v); last = v; }} items={[['all', 'Alles'], ['run', <><Icon n="run" />Laufen</>], ['bike', <><Icon n="bike" />Rad</>]]} />
       <Seg<Metric> label="Wert" value={metric} set={v => { setMetric(v); save('startwert', v); }} items={[['dist', 'Strecke'], ['dur', 'Zeit'], ['up', 'Höhenmeter']]} /></div>

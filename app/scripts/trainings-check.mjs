@@ -103,4 +103,4 @@ const cases = {
     await p.goto(url + '/fahren'); await h1(p, 'Weiterfahren?'); await pair(p, true); await p.evaluate(() => { window.__hr = 122; }); await btn(p, 'Weiterfahren').click(); await run(p, 3); ok('Altes True Zone 2 geht weiter', /^Zone 2, 120 Watt/.test(await step(p)) && await lastOf(p) === 'Watt 120', await step(p));
   },
 };
-await Promise.all(Object.entries(cases).filter(([k]) => !only || only.includes(k)).map(([n, f]) => f().catch(async e => { ok('Ablauf ' + n, false, e.message.slice(0, 600)); }))); await b.close(); process.exit(bad ? 1 : 0);
+await Promise.all(Object.entries(cases).filter(([k]) => !only || only.includes(k)).map(([n, f]) => f().catch(async e => { ok('Ablauf ' + n, false, e.message.slice(0, 600)); }))); await Promise.race([b.close(), new Promise(r => setTimeout(r, 3000))]); process.exit(bad ? 1 : 0);
