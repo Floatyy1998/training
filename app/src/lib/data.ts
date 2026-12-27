@@ -6,7 +6,7 @@ import { Store } from './store';
 import { session, DEFAULTS, type Result, type RouteInfo, type Settings, type Sport } from './session';
 import { decode, encode, length, sketch, ascent, type Track } from './geo';
 import type { Series } from './tcx';
-import { blockOk, STARTER, type Workout } from './workouts';
+import { blockOk, ownPlan, type Block } from './workouts';
 import type { Part } from './parts';
 import { commentNotice, kudosNotice, notices, replyNotice } from './notices';
 import classicsRaw from './classics.json';
@@ -20,6 +20,7 @@ export type Activity = {
   best: Record<string, number>; steps: number; vis: 'friends' | 'private'; hrShared: boolean; kudos: string[]; done: boolean; doneKey: string | null;
   route: { key: string; name: string; poly: string } | null; workoutName: string | null;
 };
+export type Saved = { id: string; name: string; b: Block[] };
 export type HrData = { avg: number; max: number; hr: number[] };
 export type RouteDoc = { key: string; id: string; uid: string | null; name: string; sport: Sport; place: string; len: number; up: number; top: number; poly: string; pts: string; vis: RouteInfo['vis']; group?: string; land?: string };
 /** at: Uhr des Servers, got: wann es hier ankam. still: steht gerade */
@@ -51,7 +52,7 @@ const failText = (e: unknown) => {
 export { failText };
 
 class Account extends Store {
-  ready = false; user: User | null = null; profile: Profile | null = null; friendships: Friendship[] = []; people = new Map<string, Profile>(); live = new Map<string, Live>(); workouts: Workout[] = local();
+  ready = false; user: User | null = null; profile: Profile | null = null; friendships: Friendship[] = []; people = new Map<string, Profile>(); live = new Map<string, Live>(); /** Früher gespeicherte Watt-Pläne. Neue kommen gerade nicht dazu */ workouts: Saved[] = local();
   private stops: (() => void)[] = []; private liveStops = new Map<string, () => void>(); private lastLive = 0; private liveOn = false; creating = false;
   constructor() {
     super();
@@ -78,7 +79,7 @@ class Account extends Store {
       this.friendships = list; this.watchLive(); this.emit();
     }, () => {}));
     this.stops.push(onSnapshot(collection(db, 'users', u.uid, 'workouts'), snap => {
-      this.workouts = snap.docs.map(d => ({ id: d.id, ...d.data() }) as { id: string; name: string; b: string }).map(w => ({ id: w.id, name: w.name, b: safeBlocks(w.b) })).sort((a, b) => a.name.localeCompare(b.name, 'de')); this.emit();
+      this.workouts = snap.docs.map(d => ({ id: d.id, ...d.data() }) as { id: string; name: string; b: string }).map(w => ({ id: w.id, name: w.name, b: safeBlocks(w.b) })).filter(w => ownPlan(w.b)).sort((a, b) => a.name.localeCompare(b.name, 'de')); this.emit();
     }, () => {}));
   }
   get uid() { return this.user?.uid ?? null; }
@@ -106,7 +107,7 @@ class Account extends Store {
     const b = writeBatch(db);
     b.set(doc(db, 'handles', handle), { uid });
     b.set(doc(db, 'users', uid), { name, handle, color: COLORS[Math.floor(Math.random() * COLORS.length)], bio: '', createdAt: serverTimestamp() });
-    // Eigene Trainings vom Gerät mitnehmen, sonst die Startauswahl
+    // Eigene Trainings vom Gerät mitnehmen
     local().forEach(w => b.set(doc(db, 'users', uid, 'workouts', w.id), { name: w.name, b: JSON.stringify(w.b) }));
     await b.commit();
   }
@@ -128,21 +129,11 @@ class Account extends Store {
   accept = (f: Friendship) => updateDoc(doc(db, 'friendships', f.id), { status: 'ok' });
   unfriend = (f: Friendship) => deleteDoc(doc(db, 'friendships', f.id));
 
-  // Trainings (Watt-Pläne)
-  async saveWorkout(w: Workout) {
-    if (this.uid) await setDoc(doc(db, 'users', this.uid, 'workouts', w.id), { name: w.name, b: JSON.stringify(w.b) });
-    else { this.workouts = [...this.workouts.filter(x => x.id !== w.id), w].sort((a, b) => a.name.localeCompare(b.name, 'de')); try { localStorage.setItem('workouts', JSON.stringify(this.workouts)); } catch { /* egal */ } this.emit(); }
-  }
-  async deleteWorkout(id: string) {
-    if (this.uid) await deleteDoc(doc(db, 'users', this.uid, 'workouts', id));
-    else { this.workouts = this.workouts.filter(x => x.id !== id); try { localStorage.setItem('workouts', JSON.stringify(this.workouts)); } catch { /* egal */ } this.emit(); }
-  }
-
   // Aktivitäten
   async saveActivity(r: Result, name: string, vis: 'friends' | 'private') {
     const u = this.uid!, ref = doc(collection(db, 'users', u, 'activities')), hidden = !!r.route && r.route.vis === 'private', s = session.settings;
     const route = r.route && { key: r.route.key, name: r.route.name, poly: r.route.poly };
-    const { series, hr, avgHr, maxHr, demo: _d, route: _r, ...rest } = r;
+    const { series, hr, avgHr, maxHr, demo: _d, route: _r, test: _t, ...rest } = r;
     const b = writeBatch(db);
     b.set(ref, { ...rest, name: hidden && name === r.route!.name ? (r.sport === 'bike' ? 'Private Strecke' : 'Privater Lauf') : name, vis, hrShared: s.shareHr, kudos: [], route: hidden ? null : route, doneKey: r.done && route && !hidden ? `${r.sport}:${route.key}` : null });
     b.set(doc(ref, 'data', 'series'), series);
@@ -309,9 +300,9 @@ class Account extends Store {
 }
 const at5 = (t: Track, d: number, k: 'lat' | 'lon') => { let i = 0; while (i < t.d.length - 1 && t.d[i] < d) i++; return Math.round(t[k][i] * 1e5) / 1e5; };
 const safeBlocks = (s: string) => { try { const b = JSON.parse(s); return Array.isArray(b) ? b.filter(blockOk) : []; } catch { return []; } };
-function local(): Workout[] {
-  try { const l = JSON.parse(localStorage.getItem('workouts') ?? ''); if (Array.isArray(l) && l.length) return l.filter(w => w?.id && typeof w.name === 'string' && Array.isArray(w.b) && w.b.every(blockOk)); } catch { /* Startauswahl */ }
-  return STARTER.map((w, i) => ({ id: 'start' + i, ...w }));
+function local(): Saved[] {
+  try { const l = JSON.parse(localStorage.getItem('workouts') ?? ''); if (Array.isArray(l)) return l.filter(w => w?.id && typeof w.name === 'string' && Array.isArray(w.b) && w.b.every(blockOk) && ownPlan(w.b)); } catch { /* nichts gespeichert */ }
+  return [];
 }
 const cache = new Map<string, Track>();
 export function toInfo(r: RouteDoc): RouteInfo { let t = cache.get(r.pts); if (!t) { t = decode(r.pts); cache.set(r.pts, t); } return { key: r.key, name: r.name, vis: r.vis, poly: r.poly, track: t }; }

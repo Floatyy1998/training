@@ -6,8 +6,9 @@ import { MOVING, belt, strap, trainer, clicker } from './ble';
 import { gearGrade, median, OWN, RATIOS, START_GEAR, Steady, WHEEL } from './gears';
 import { ascent, at, climbs, decode, encode, interp, length, type Climb, type Track } from './geo';
 import { avg, bestAvg, hrZones, normalized, rideStep, runKcalMin, tss } from './metrics';
-import { totalTime, type Step, type Workout } from './workouts';
-import { floor, guard, stepsOf, watch, zone2, Z2_MAIN, type Guard } from './zone2';
+import { judge, type Found, type Span } from './results';
+import { totalTime, wattsAt, type Step, type TestKind, type Workout } from './workouts';
+import { floor, guard, stepsOf, watch, zoneWorkout, ZONE_PLANS, type Guard } from './zones';
 import type { Series } from './tcx';
 
 export type Sport = 'bike' | 'run';
@@ -19,15 +20,15 @@ export type Result = {
   sport: Sport; name: string; start: number; parts?: Part[]; dur: number; dist: number; up: number; kcal: number;
   avgW: number; np: number; maxW: number; avgCad: number; avgV: number; tss: number; best: Record<string, number>;
   avgHr: number; maxHr: number; hr: number[] | null; series: Series; done: boolean; demo: boolean; steps: number;
-  route: { key: string; name: string; vis: RouteInfo['vis']; poly: string } | null; workoutName: string | null;
+  route: { key: string; name: string; vis: RouteInfo['vis']; poly: string } | null; workoutName: string | null; /** Ergebnis eines Leistungstests */ test?: Found | null;
 };
 type Status = 'idle' | 'running' | 'paused' | 'done';
 type Raw = Series & { h: number[]; e: number[] };
 /** Laufendes Training, wie es alle paar Sekunden gesichert wird. Ältere Fassungen kannten die letzten Felder noch nicht */
-type Meta = Pick<Result, 'sport' | 'start' | 'demo' | 'route' | 'workoutName' | 'done'> & { elapsed: number; dist: number; up: number; kcal: number; parts?: Part[]; at?: number; step?: number; rest?: number; mode?: 'grade' | 'erg'; manual?: number; base?: number | null; /** Pulsgeregelt: Anteil und Startwert des Abschnitts */ k?: number; w?: number };
+type Meta = Pick<Result, 'sport' | 'start' | 'demo' | 'route' | 'workoutName' | 'done'> & { elapsed: number; dist: number; up: number; kcal: number; parts?: Part[]; at?: number; step?: number; rest?: number; mode?: 'grade' | 'erg'; manual?: number; base?: number | null; /** Pulsgeregelt: Anteil und Startwert des Abschnitts */ k?: number; w?: number; /** Leistungstest und seine Abschnitte bisher */ test?: TestKind | null; spans?: Span[] };
 /** Was sich unterwegs nicht ändert, wird nur beim Start gesichert */
-type Fixed = { start: number; pts: string | null; ghost: Ghost | null; workout: Workout | null };
-export type Held = { raw: Raw; meta: Meta; at: number; track: Track | null; ghost: Ghost | null; workout: Workout | null };
+type Fixed = { start: number; pts: string | null; ghost: Ghost | null; workout: Workout | null; steps?: Step[] };
+export type Held = { raw: Raw; meta: Meta; at: number; track: Track | null; ghost: Ghost | null; workout: Workout | null; steps: Step[] };
 /** So lange lässt sich ein unterbrochenes Training fortsetzen, danach nur noch speichern */
 const RESUME = 12 * 3600000;
 const emptyRaw = (): Raw => ({ t: [], d: [], v: [], w: [], c: [], g: [], h: [], e: [] });
@@ -40,6 +41,7 @@ class Session extends Store {
   private own = load('eigengang2', OWN); private owns: number[] = []; private steady = new Steady(); /** Zuletzt feste Watt, in ms */ private heldAt = 0; private roll = 0;
   mode: 'grade' | 'erg' = 'grade'; manual = 0; erg = load('erg', 150);
   /** Name des Trainings, bleibt auch nach dessen Ende */ private did: string | null = null; private pulse: Guard = guard(); private hands = 0; private demoHr = 0;
+  /** Leistungstest, der gerade läuft, und seine Abschnitte */ private test: TestKind | null = null; private spans: Span[] = []; private weak = 0; private freeGrade = 2;
   steps: Step[] = []; step = 0; rest = 0; climbs: Climb[] = [];
   result: Result | null = load<Result | null>('result', null);
   /** Durch Neuladen oder Absturz unterbrochenes Training, bis man es fortsetzt, speichert oder verwirft */
@@ -54,8 +56,8 @@ class Session extends Store {
     super();
     const d = load<{ raw: Raw; meta: Meta } | null>('draft', null), n = d?.raw?.t?.length ?? 0;
     if (d && n > 20 && !d.meta.demo) {
-      const f = load<Fixed | null>('draftFix', null), fix = f?.start === d.meta.start ? f : null;
-      this.held = { ...d, at: d.meta.at ?? d.meta.parts?.at(-1)?.bis ?? d.meta.start + d.meta.elapsed * 1000, track: fix?.pts ? decode(fix.pts) : null, ghost: fix?.ghost ?? null, workout: fix?.workout ?? null };
+      const f = load<Fixed | null>('draftFix', null), fix = f?.start === d.meta.start ? f : null, w = fix?.workout as (Workout & { z2?: number }) | null | undefined;
+      this.held = { ...d, at: d.meta.at ?? d.meta.parts?.at(-1)?.bis ?? d.meta.start + d.meta.elapsed * 1000, track: fix?.pts ? decode(fix.pts) : null, ghost: fix?.ghost ?? null, workout: w?.z2 ? zoneWorkout(2, w.z2) : w ?? null, steps: fix?.steps ?? [] };
       this.sport = d.meta.sport; if (d.meta.done && !this.result) this.keepHeld();
     }
     // Läuft das Training noch in einem anderen Tab, gehört es dorthin
@@ -68,12 +70,14 @@ class Session extends Store {
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.store(); else if (this.status === 'running') this.wake(); });
     addEventListener('pagehide', () => this.store());
   }
-  setSettings(s: Partial<Settings>) { this.settings = { ...this.settings, ...s }; save('settings', this.settings); this.fresh(); this.emit(); }
-  setSport(s: Sport) { if (this.status !== 'idle') return; this.sport = s; save('sport', s); if (s === 'run' && !this.workout?.z2) this.workout = null; this.fresh(); this.ghost = null; this.emit(); }
+  setSettings(s: Partial<Settings>) { this.settings = { ...this.settings, ...s }; save('settings', this.settings); this.emit(); }
+  setSport(s: Sport) { if (this.status !== 'idle') return; this.sport = s; save('sport', s); if (s === 'run' && !this.workout?.pulse) this.workout = null; this.ghost = null; this.emit(); }
   setRoute(r: RouteInfo | null) { if (this.status !== 'idle') return; this.route = r; this.ghost = null; this.emit(); }
   setWorkout(w: Workout | null) { if (this.status !== 'idle') return; this.workout = w; this.emit(); }
-  /** Pulsgeregeltes Training an Sportart und FTP anpassen */
-  private fresh() { if (this.status === 'idle' && this.workout?.z2) this.workout = zone2(this.sport, this.settings.ftp, this.workout.z2); }
+  /** Training aussuchen und die Sportart dazu. Eine Strecke der anderen Sportart passt dann nicht mehr */
+  choose(w: Workout, sport: Sport) { if (this.status !== 'idle') return; if (this.sport !== sport) { this.setSport(sport); this.setRoute(null); } this.setWorkout(w); }
+  /** Abschnitte des gewählten Trainings mit den aktuellen Einstellungen */
+  get plan() { return this.workout ? stepsOf(this.workout, this.sport, this.settings.ftp) : []; }
   setGhost(g: Ghost | null) { if (this.status !== 'idle') return; this.ghost = g; this.emit(); }
 
   get device() { return this.sport === 'bike' ? trainer : belt; }
@@ -81,26 +85,36 @@ class Session extends Store {
   get cadence() { return this.sport === 'bike' ? trainer.cadence : null; }
   get hr() { return this.demo && this.demoHr ? Math.round(this.demoHr) : strap.bpm; }
   get total() { return this.route ? length(this.route.track) : 0; }
-  get target() { return this.sport === 'run' ? null : this.workout && this.steps[this.step] ? Math.round(this.steps[this.step].w * this.share) : this.mode === 'erg' ? this.erg : null; }
-  /** Hauptteil eines pulsgeregelten Trainings */
-  private get guarded() { return !!this.workout?.z2 && this.steps.length > 0 && this.step === Z2_MAIN; }
+  get target() { return this.sport === 'run' ? null : this.now ? this.now.free ? null : Math.round(wattsAt(this.now, this.rest) * this.share) : this.mode === 'erg' ? this.erg : null; }
+  /** Aktueller Abschnitt */
+  get now(): Step | undefined { return this.steps[this.step]; }
+  private get guarded() { return !!this.now?.hr; }
   private get share() { return this.guarded ? this.pulse.k : 1; }
-  /** Letzter Schlag in Zone 2 */
-  get z2Top() { return this.settings.hrMax ? hrZones(this.settings.hrMax)[1].hi : null; }
+  /** Gewählte Herzfrequenzzone beim Zonentraining */
+  get zone() { const z = this.workout?.pulse?.zone, max = this.settings.hrMax; return z && max ? hrZones(max)[z - 1] : null; }
   /** Tempo in km/h, das der Plan auf dem Laufband höchstens erlaubt */
-  private get cap() { const st = this.steps[this.step]; return this.sport === 'run' && this.workout?.z2 && st ? (belt.base ?? this.settings.pace) * st.w / 100 * this.share : null; }
+  private get cap() { const st = this.now; return this.sport === 'run' && this.workout?.pulse && st ? (belt.base ?? this.settings.pace) * st.w / 100 * this.share : null; }
   /** Was der Puls gerade macht, für Handy und zweiten Bildschirm */
-  get z2Note() {
-    if (!this.workout?.z2 || !this.steps.length) return null; const bike = this.sport === 'bike', p = this.pulse, top = this.z2Top ?? 0, de = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-    if (!this.guarded) return 'Der Puls regelt erst im Hauptteil.';
+  get zoneNote() {
+    const st = this.now, plan = this.workout?.pulse; if (!plan || !st) return null; const bike = this.sport === 'bike', p = this.pulse, n = plan.zone, top = this.zone?.hi ?? 0, low = this.zone?.lo ?? 0, end = n < 5 ? `an der Grenze zu Zone ${n + 1}` : 'an deinem Maximum', de = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    if (!st.hr) return st.part === 3 ? 'Erhol dich, der Puls regelt wieder im nächsten Block.' : this.steps.slice(this.step).some(x => x.hr) ? 'Der Puls regelt erst im Hauptteil.' : 'Lass es locker ausklingen.';
     if (!this.hr) return `Kein Pulssignal. ${bike ? 'Die Watt bleiben' : 'Das Tempo bleibt'}, bis es wieder da ist.`;
-    if (!bike && !this.demo && !belt.canSpeed) return p.mean > top - 3 ? 'Dein Puls ist an der Grenze zu Zone 3. Stell das Band etwas langsamer.' : `Zone 2 geht bei dir bis Puls ${top}.`;
-    if (p.k <= floor(this.sport) && p.mean > top) return bike ? 'Dein Puls bleibt auch mit wenig Watt über Zone 2. Mach eine kurze Pause.' : 'Dein Puls bleibt auch bei langsamem Tempo über Zone 2. Mach eine kurze Pause oder nimm eine flachere Strecke.';
-    if (p.k < 1) { const w = this.steps[this.step].w, base = belt.base ?? this.settings.pace; return bike ? `Wegen deines Pulses gerade ${w - this.target!} Watt weniger. Zone 2 geht bis ${top}.` : `Wegen deines Pulses höchstens ${de(base * p.k)} statt ${de(base)} km/h. Zone 2 geht bis ${top}.`; }
-    return `Zone 2 geht bei dir bis Puls ${top}. Kommst du nah heran, wird es leichter.`;
+    if (!bike && !this.demo && !belt.canSpeed) return p.mean > top - 3 ? `Dein Puls ist ${end}. Stell das Band etwas langsamer.` : `Zone ${n} geht bei dir bis Puls ${top}.`;
+    if (p.k <= floor(this.sport) && p.mean > top) return bike ? `Dein Puls bleibt auch mit wenig Watt über Zone ${n}. Mach eine kurze Pause.` : `Dein Puls bleibt auch bei langsamem Tempo über Zone ${n}. Mach eine kurze Pause oder nimm eine flachere Strecke.`;
+    if (p.k < 1) { const base = belt.base ?? this.settings.pace; return bike ? `Wegen deines Pulses gerade ${st.w - this.target!} Watt weniger. Zone ${n} geht bis ${top}.` : `Wegen deines Pulses höchstens ${de(base * p.k)} statt ${de(base)} km/h. Zone ${n} geht bis ${top}.`; }
+    // Hoch regelt der Puls nie, das entscheidet man selbst. Er braucht aber ein paar Minuten, bis er oben ist
+    if (p.mean && p.mean < low - 2 && st.s - this.rest > Math.min(300, st.s * .6)) return `Dein Puls ist noch unter Zone ${n}, die beginnt bei ${low}. Wenn es sich gut anfühlt, ${bike ? 'nimm ein paar Watt mehr' : 'lauf etwas schneller'}.`;
+    return `Zone ${n} geht bei dir bis Puls ${top}. Kommst du nah heran, wird es leichter.`;
+  }
+  /** Was im aktuellen Abschnitt zu tun ist, für Handy und zweiten Bildschirm */
+  get hint() {
+    const st = this.now, nx = this.steps[this.step + 1]; if (!st) return null; const z = this.zoneNote; if (z) return z;
+    if (st.ladder) return 'Fahr weiter, bis du die Watt nicht mehr halten kannst. Dann drück den Knopf.';
+    if (st.free) { const l = this.spans.at(-1), w = st.test && l?.[2] === this.step ? this.raw.w.slice(Math.round(l[0])) : []; return `Der Trainer hält hier keine Watt, du bestimmst selbst. ${w.length > 9 ? `Bisher ${Math.round(avg(w))} Watt im Schnitt` : `Richtwert etwa ${st.w} Watt`}.`; }
+    const s = nx?.s ?? 0; return nx ? `Danach ${nx.name}, ${nx.free ? 'frei' : nx.to === undefined ? nx.w + ' Watt' : `${nx.w} bis ${nx.to} Watt`} für ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}.` : 'Danach ist das Training zu Ende.';
   }
   /** Startwert ändern, der Puls regelt von dort weiter */
-  addWatts(d: number) { const st = this.steps[this.step]; if (!st) return; this.steps = this.steps.map((x, i) => i === this.step ? { ...x, w: Math.max(trainer.min, Math.min(trainer.max, x.w + d)) } : x); this.drive(); this.emit(); }
+  addWatts(d: number) { const st = this.now; if (!st) return; const w = Math.max(trainer.min, Math.min(trainer.max, st.w + d)); this.steps = this.steps.map((x, i) => i === this.step || st.hr && x.hr ? { ...x, w } : x); this.drive(); this.emit(); }
   get stepCount() { return Math.round(this.dist * 100 / this.settings.stride); }
   get ghostDist() { return this.ghost ? interp(this.ghost.t, this.ghost.d, this.elapsed) : 0; }
   /** Sekunden Vorsprung (positiv) oder Rückstand auf den Geist */
@@ -132,16 +146,16 @@ class Session extends Store {
     if (demo) this.device.startDemo();
     if (this.device.state !== 'on') return;
     this.demo = this.device.demo; this.raw = emptyRaw();
-    Object.assign(this, { elapsed: 0, dist: 0, up: 0, kcal: 0, v: 0, step: 0, start: Date.now(), parts: [], last: Date.now(), still: 0, finished: false, goalLeft: null, goalAt: -99, meanV: 0, meanW: 0, autoPaused: false, strideFrom: null, manual: 0, mode: 'grade', gear: START_GEAR, roll: 0, owns: [], heldAt: 0 }); this.steady.clear();
-    this.fresh(); this.steps = this.workout && (this.sport === 'bike' || this.workout.z2) ? stepsOf(this.workout) : []; this.rest = this.steps[0]?.s ?? 0;
-    this.did = this.steps.length ? this.workout!.name : null; this.pulse = guard(); this.hands = belt.hands; this.demoHr = this.workout?.z2 && demo ? 88 : 0; belt.cap = null;
+    Object.assign(this, { elapsed: 0, dist: 0, up: 0, kcal: 0, v: 0, step: 0, start: Date.now(), parts: [], last: Date.now(), still: 0, finished: false, goalLeft: null, goalAt: -99, meanV: 0, meanW: 0, autoPaused: false, strideFrom: null, manual: 0, mode: 'grade', gear: START_GEAR, roll: 0, owns: [], heldAt: 0, spans: [], weak: 0, freeGrade: 2 }); this.steady.clear();
+    this.steps = this.plan; this.rest = this.steps[0]?.s ?? 0; this.test = this.steps.length ? this.workout!.test ?? null : null;
+    this.did = this.steps.length ? this.workout!.name : null; this.pulse = guard(); this.hands = belt.hands; this.demoHr = this.workout?.pulse && demo ? 88 : 0; belt.cap = null; this.tilt();
     if (this.sport === 'run' && !this.demo) { belt.base = this.settings.pace; belt.tilt = null; belt.freshInc(); }
     this.go();
   }
   private go() {
     this.climbs = this.route ? climbs(this.route.track) : [];
     try { this.audio ??= new AudioContext(); this.audio.resume(); } catch { /* ohne Ton */ }
-    if (!this.demo) { const r = this.route; save('draftFix', { start: this.start, pts: r && encode(r.track), ghost: this.ghost, workout: this.steps.length ? this.workout : null } satisfies Fixed); this.tabs?.postMessage('meins'); }
+    if (!this.demo) { const r = this.route; save('draftFix', { start: this.start, pts: r && encode(r.track), ghost: this.ghost, workout: this.steps.length ? this.workout : null, steps: this.steps } satisfies Fixed); this.tabs?.postMessage('meins'); }
     debug.add(`Training: los, ${this.sport}, ${this.route?.name ?? 'ohne Strecke'}, ${this.steps.length ? 'Plan ' + this.did : 'ohne Plan'}, Schaltung ${this.gears ? 'an' : 'aus'}, Gewicht ${this.settings.weight}+${this.settings.bikeWeight} kg, Gefühl ${this.settings.feel} %`);
     this.status = 'running'; this.locate(); this.drive(); this.wake(); this.launch(); this.emit();
   }
@@ -150,7 +164,7 @@ class Session extends Store {
     if ((this.status !== 'running' && this.status !== 'paused') || this.demo || !this.raw.t.length) return;
     this.savedAt = Date.now(); const r = this.route;
     save('draft', { raw: this.raw, meta: { sport: this.sport, start: this.start, demo: false, elapsed: this.elapsed, dist: this.dist, up: this.up, kcal: this.kcal, parts: this.parts, done: this.finished, route: r && { key: r.key, name: r.name, vis: r.vis, poly: r.poly }, workoutName: this.did,
-      at: this.savedAt, step: this.steps.length ? this.step : -1, rest: this.rest, mode: this.mode, manual: this.manual, base: this.sport === 'run' ? belt.base : null, ...(this.workout?.z2 && this.steps[this.step] ? { k: this.pulse.k, w: this.steps[this.step].w } : {}) } satisfies Meta });
+      at: this.savedAt, step: this.steps.length ? this.step : -1, rest: this.rest, mode: this.mode, manual: this.manual, base: this.sport === 'run' ? belt.base : null, ...(this.workout?.pulse && this.now ? { k: this.pulse.k, w: this.now.w } : {}), test: this.test, spans: this.spans } satisfies Meta });
   }
   /** Fehlt die Strecke, muss sie erst nachgeladen werden */
   get heldReady() { const h = this.held; return !!h && (!h.meta.route || !!h.track); }
@@ -160,16 +174,17 @@ class Session extends Store {
   private restore(h: Held) {
     const m = h.meta;
     this.route = m.route && h.track ? { ...m.route, track: h.track } : null; this.ghost = h.ghost; this.raw = h.raw;
-    Object.assign(this, { sport: m.sport, demo: false, start: m.start, elapsed: m.elapsed, dist: m.dist, up: m.up, kcal: m.kcal, parts: m.parts ?? [], finished: m.done, did: m.workoutName });
+    Object.assign(this, { sport: m.sport, demo: false, start: m.start, elapsed: m.elapsed, dist: m.dist, up: m.up, kcal: m.kcal, parts: m.parts ?? [], finished: m.done, did: m.workoutName, test: m.test ?? null, spans: m.spans ?? [] });
     this.held = null;
   }
   /** An derselben Stelle weitermachen */
   continueHeld() {
     const h = this.held; if (!h || this.status !== 'idle' || !this.heldReady || !this.heldFresh || this.device.state !== 'on') return;
-    this.restore(h); const m = h.meta, plan = h.workout && (m.step ?? -1) >= 0 ? stepsOf(h.workout) : [];
+    this.restore(h); const m = h.meta; let plan = h.workout && (m.step ?? -1) >= 0 ? h.steps.length ? h.steps : stepsOf(h.workout, m.sport, this.settings.ftp) : [];
+    const st = plan[m.step ?? -1]; if (m.w !== undefined && st) plan = plan.map(x => x === st || st.hr && x.hr ? { ...x, w: m.w! } : x);
     this.workout = plan.length ? h.workout : null; this.steps = plan; this.step = plan.length ? Math.min(m.step!, plan.length - 1) : 0; this.rest = plan.length ? m.rest ?? plan[this.step].s : 0;
-    Object.assign(this, { v: 0, last: Date.now(), still: 0, goalLeft: null, goalAt: -99, meanV: m.elapsed ? m.dist / m.elapsed : 0, meanW: avg(h.raw.w.slice(-300)), autoPaused: false, strideFrom: null, manual: m.manual ?? 0, mode: m.mode ?? 'grade' });
-    this.pulse = guard(m.k); this.hands = belt.hands; if (m.w !== undefined && plan[this.step]) plan[this.step].w = m.w;
+    Object.assign(this, { v: 0, last: Date.now(), still: 0, goalLeft: null, goalAt: -99, meanV: m.elapsed ? m.dist / m.elapsed : 0, meanW: avg(h.raw.w.slice(-300)), autoPaused: false, strideFrom: null, manual: m.manual ?? 0, mode: m.mode ?? 'grade', weak: 0 });
+    this.pulse = guard(m.k); this.hands = belt.hands;
     if (this.sport === 'run') { belt.tilt = null; belt.freshInc(); this.locate(); belt.base = m.base ?? this.settings.pace; belt.cap = this.cap; belt.takeOver(m.base ?? this.settings.pace, this.easeGrade, this.settings.ease); }
     this.go(); this.store();
   }
@@ -211,14 +226,19 @@ class Session extends Store {
     this.result = res; save('result', res); this.forget(); this.reset(); this.emit();
   }
   clearResult() { this.result = null; save('result', null); this.emit(); }
-  private reset() { this.status = 'idle'; this.steps = []; this.elapsed = this.dist = this.up = this.kcal = this.v = 0; this.finished = false; this.raw = emptyRaw(); belt.cap = null; this.fresh(); }
+  private reset() { this.status = 'idle'; this.steps = []; this.elapsed = this.dist = this.up = this.kcal = this.v = 0; this.finished = false; this.raw = emptyRaw(); this.test = null; this.spans = []; belt.cap = null; }
 
-  skip() { if (this.steps.length) this.nextStep(0); }
+  /** Weiter zum nächsten Abschnitt. Beim Stufentest heißt das: Es geht nicht mehr, ab zum Ausfahren */
+  skip() { if (!this.steps.length) return; if (this.now?.ladder) while (this.steps[this.step + 1]?.ladder) this.step++; this.nextStep(0); }
+  /** Ohne Strecke braucht man in freien Abschnitten etwas Steigung, sonst tritt man ins Leere */
+  private tilt() { if (this.sport === 'bike' && !this.route && this.steps.length) this.manual = this.now?.free ? this.freeGrade : 0; }
   private nextStep(over: number) {
     // Nach dem Ausklang nicht wieder schneller werden
     const slow = this.cap; if (slow !== null && this.step + 1 >= this.steps.length) { belt.cap = null; belt.setBase(slow); }
-    if (++this.step >= this.steps.length) { this.beep(1320, 900); this.steps = []; this.workout = null; this.mode = 'grade'; this.drive(); return; }
-    this.rest = this.steps[this.step].s + over; this.beep(1320, 400); this.drive();
+    if (++this.step >= this.steps.length) { this.beep(1320, 900); this.steps = []; this.workout = null; this.mode = 'grade'; this.locate(); this.drive(); return; }
+    // Nach einer Pause steigt der Puls erst wieder, bevor er etwas aussagt
+    if (this.now!.hr && this.steps[this.step - 1].part === 3) this.pulse = { ...this.pulse, wait: Math.max(45, this.pulse.wait) };
+    this.weak = 0; this.tilt(); this.locate(); this.rest = this.steps[this.step].s + over; this.beep(1320, 400); this.drive();
   }
   setGears(on: boolean) { this.gears = on; save('gears', on); this.drive(); this.emit(); }
   /** Gang, der gerade wirkt. null ohne virtuelle Schaltung und bei festen Watt */
@@ -240,7 +260,7 @@ class Session extends Store {
   }
   setMode(m: 'grade' | 'erg') { debug.add(m === 'erg' ? `Feste Watt: ${this.erg}` : 'Nach Strecke'); this.mode = m; this.drive(); this.emit(); }
   setErg(w: number) { this.erg = Math.min(trainer.max, Math.max(trainer.min, Math.round(w))); debug.add(`Feste Watt: ${this.erg}`); save('erg', this.erg); this.drive(); this.emit(); }
-  setManual(g: number) { this.manual = Math.max(-10, Math.min(20, g)); this.locate(); this.drive(); this.emit(); }
+  setManual(g: number) { this.manual = Math.max(-10, Math.min(20, g)); if (this.now?.free) this.freeGrade = this.manual; this.locate(); this.drive(); this.emit(); }
   /** 100 Schritte zählen und daraus die Schrittlänge bestimmen */
   measureStride(): string {
     if (this.strideFrom === null) { if (this.v < .3) return 'Geh oder lauf erst mit gleichmäßigem Tempo los.'; this.strideFrom = this.dist; this.emit(); return 'Zähl jetzt jeden Schritt, links und rechts. Drück beim hundertsten.'; }
@@ -288,7 +308,10 @@ class Session extends Store {
     this.locate(); this.guess(dt);
     this.up += this.route ? Math.max(0, this.ele - oldEle) : move * Math.max(0, oldGrade) / 100;
     this.kcal += this.sport === 'bike' ? w * dt / 1000 : runKcalMin(this.v, this.slope, s.weight) / 60 * dt;
-    if (this.workout?.z2 && this.steps.length) this.regulate(dt);
+    if (this.workout?.pulse && this.steps.length) this.regulate(dt);
+    if (this.now?.test) { const key = this.now.ladder ? -1 : this.step, l = this.spans.at(-1); if (l?.[2] === key) l[1] = this.elapsed; else this.spans.push([this.elapsed - dt, this.elapsed, key]); }
+    // Stufentest: Wer zehn Sekunden kaum noch tritt, ist fertig
+    if (this.now?.ladder) { this.weak = w < this.target! * .5 && this.rest < 55 ? this.weak + dt : 0; if (this.weak > 10) this.skip(); }
     if (this.steps.length) {
       const b = Math.ceil(this.rest); this.rest -= dt; const n = Math.ceil(this.rest);
       if (n !== b && n >= 1 && n <= 3) this.beep(880, 120);
@@ -302,7 +325,7 @@ class Session extends Store {
   /** Pulsgeregelt: Anteil anpassen. Drückt jemand am Laufband selbst, gilt dessen Tempo als neuer Startwert */
   private regulate(dt: number) {
     if (this.sport === 'run' && belt.hands !== this.hands) { this.hands = belt.hands; this.pulse = { ...this.pulse, k: 1, wait: 45 }; this.steps = this.steps.map((x, i) => i === this.step ? { ...x, w: 100 } : x); }
-    const top = this.z2Top; if (top) this.pulse = watch(this.pulse, this.hr, dt, top, floor(this.sport), this.guarded && (this.sport === 'bike' || this.demo || belt.canSpeed));
+    const top = this.zone?.hi; if (top) this.pulse = watch(this.pulse, this.hr, dt, top, floor(this.sport), this.guarded && (this.sport === 'bike' || this.demo || belt.canSpeed));
   }
   private record(w: number) {
     const r = this.raw, sec = Math.floor(this.elapsed);
@@ -314,12 +337,12 @@ class Session extends Store {
     }
   }
   private simulate() {
-    const t = this.elapsed, z2 = !!this.workout?.z2 && this.steps.length > 0;
-    if (this.demoHr) { const e = !z2 ? .6 : this.sport === 'bike' ? this.target! / (this.settings.ftp * .65) : this.steps[this.step].w / 100 * this.share, want = (this.settings.hrMax ?? 190) * (.43 + .275 * e + .02 * Math.min(1, t / 3600)); this.demoHr += (want - this.demoHr) * (1 - Math.exp(-.25 * DEMO_SPEED / 45)); }
+    const t = this.elapsed, st = this.now, zone = this.steps.length ? this.workout?.pulse?.zone : undefined;
+    if (this.demoHr) { const e = !zone ? .6 : this.sport === 'bike' ? this.target! / (this.settings.ftp * .65) : st!.w / 100 * this.share * ZONE_PLANS[zone - 1].watt / .65, want = (this.settings.hrMax ?? 190) * (.43 + .275 * e + .02 * Math.min(1, t / 3600)); this.demoHr += (want - this.demoHr) * (1 - Math.exp(-.25 * DEMO_SPEED / 45)); }
     if (this.sport === 'bike') {
-      const base = this.target ?? this.settings.ftp * (.72 + Math.max(-.5, Math.min(.35, this.grade * .035)));
+      const base = st?.free ? st.w : st?.ladder && this.target! > this.settings.ftp * 1.35 ? 40 : this.target ?? this.settings.ftp * (.72 + Math.max(-.5, Math.min(.35, this.grade * .035)));
       const w = Math.max(0, base + 9 * Math.sin(t / 7) + 6 * Math.sin(t / 2.3)); trainer.feed(Math.round(w), this.shifted ? Math.max(35, Math.min(125, this.v / WHEEL / RATIOS[this.gear - 1] * 60)) : w ? 86 - Math.max(0, this.grade) * 1.4 + 3 * Math.sin(t / 5) : 0);
-    } else if (z2) belt.feed(this.cap! / 3.6, this.route ? Math.max(0, Math.round(this.slopeOf(this.grade) * 2) / 2) : 1);
+    } else if (zone) belt.feed(this.cap! / 3.6, this.route ? Math.max(0, Math.round(this.slopeOf(this.grade) * 2) / 2) : 1);
     else belt.feed(Math.max(1.4, 2.9 - Math.max(0, this.grade) * .11 + .1 * Math.sin(t / 9)), this.route ? Math.max(0, Math.round(this.grade * 2) / 2) : 1);
   }
   private summarize(route: Result['route'], workoutName: string | null): Result {
@@ -336,7 +359,7 @@ class Session extends Store {
       tss: bike ? Math.round(tss(this.elapsed, np, this.settings.ftp)) : 0,
       best: bike ? Object.fromEntries([5, 60, 300, 1200].filter(s => n >= s).map(s => [s, Math.round(bestAvg(w, s))])) : {},
       avgHr: Math.round(avg(hrs)), maxHr: hrs.reduce((a, b) => Math.max(a, b), 0), hr: hrs.length > 10 ? pick.map(i => r.h[i]) : null,
-      series, done: this.finished, demo: this.demo, steps: this.sport === 'run' ? this.stepCount : 0, route, workoutName,
+      series, done: this.finished, demo: this.demo, steps: this.sport === 'run' ? this.stepCount : 0, route, workoutName, test: this.test && judge(this.test, w, r.h, this.spans, this.settings.weight),
     };
   }
   private beep(hz: number, ms: number) {
@@ -348,7 +371,7 @@ class Session extends Store {
   get awake() { return !!this.lock && !this.lock.released; }
   private async wake() { if (this.awake) return; try { this.lock = await navigator.wakeLock.request('screen'); } catch { /* nicht unterstützt */ } this.emit(); }
   /** Aktueller Abschnitt für den zweiten Bildschirm */
-  get planNow() { const st = this.steps[this.step], nx = this.steps[this.step + 1]; return st ? { name: st.name, rest: Math.ceil(this.rest), left: Math.ceil(this.workoutLeft), note: this.z2Note ?? (nx ? `Danach ${nx.name}, ${nx.w} Watt.` : 'Danach ist der Plan zu Ende.') } : null; }
+  get planNow() { const st = this.now; return st ? { name: st.name, rest: Math.ceil(this.rest), left: Math.ceil(this.workoutLeft), note: this.hint! } : null; }
   get workoutLeft() { return this.steps.length ? totalTime(this.steps.slice(this.step + 1)) + this.rest : 0; }
 }
 /** Die Vorführung läuft im Zeitraffer, damit man in Sekunden etwas sieht */

@@ -1,6 +1,6 @@
 /** Flach ist ruhiges Stahlblau, danach wird es mit jeder Stufe dunkler und röter */
 export const GRADE_COLORS: [number, string][] = [[1, '#8296b5'], [4, '#e0cc98'], [7, '#d2a04f'], [10, '#c8713a'], [Infinity, '#b8403a']];
-export const ZONES: [number, string, string][] = [[.55, '#627089', 'Erholung'], [.75, '#8296b5', 'Grundlage'], [.9, '#e0cc98', 'Tempo'], [1.05, '#d2a04f', 'Schwelle'], [1.2, '#c8713a', 'VO₂max'], [Infinity, '#b8403a', 'Anaerob']];
+export const ZONES: [number, string, string][] = [[.55, '#627089', 'Erholung'], [.75, '#8296b5', 'Grundlage'], [.875, '#e0cc98', 'Tempo'], [.945, '#d9b674', 'Sweetspot'], [1.05, '#d2a04f', 'Schwelle'], [1.2, '#c8713a', 'VO₂max'], [Infinity, '#b8403a', 'Anaerob']];
 /** Fünf Herzfrequenzzonen in Schritten von 10 % der maximalen Herzfrequenz */
 const HR_ZONES: [number, string, string][] = [
   [50, '#8296b5', 'Zum Aufwärmen, Auslaufen und Erholen.'],

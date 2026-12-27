@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { ascent, at, buildTrack, climbs, decode, encode, length } from '../src/lib/geo.ts';
 import { cmdGrade, cmdIncline, cmdPower, cyclingPower, heartRate, indoorBike, treadmill, wahooCalm, wahooGrade, wahooOpen, wahooPower, wahooSim } from '../src/lib/ftms.ts';
 import { bestAvg, normalized, rideStep, tss } from '../src/lib/metrics.ts';
-import { parseTime, STARTER, totalTime, unfold } from '../src/lib/workouts.ts';
+import { ownPlan, parse, parseTime, perSecond, planSteps, totalTime, unfold, wattsAt, type Block, type Step } from '../src/lib/workouts.ts';
 import { tcx } from '../src/lib/tcx.ts';
 import { clickPress, gearGrade, ownRatio, RATIOS, Steady, WHEEL } from '../src/lib/gears.ts';
 const dv = (...b: number[]) => new DataView(Uint8Array.from(b).buffer);
@@ -22,7 +22,7 @@ test('Trittfrequenz mit Zählerüberlauf', () => { const a = cyclingPower(dv(0x2
 test('Puls 8 und 16 Bit', () => { assert.equal(heartRate(dv(0, 142)), 142); assert.equal(heartRate(dv(1, 142, 0)), 142); });
 test('Steuerbefehle', () => { assert.deepEqual(cmdPower(300), [5, 44, 1]); assert.deepEqual(cmdGrade(8.5), [0x11, 0, 0, 82, 3, 40, 51]); assert.deepEqual(cmdGrade(-2), [0x11, 0, 0, 56, 255, 40, 51]); assert.deepEqual(cmdIncline(4.5), [3, 45, 0]); });
 test('Leistungswerte', () => { const w = Array(3600).fill(200); assert.equal(Math.round(normalized(w)), 200); assert.equal(Math.round(tss(3600, 200, 200)), 100); assert.equal(bestAvg([...Array(60).fill(100), ...Array(60).fill(300)], 60), 300); });
-test('Trainings', () => { assert.equal(totalTime(unfold(STARTER[0].b)), 600 + 5 * 300 + 300); assert.equal(parseTime('1:30'), 90); assert.equal(parseTime('5'), 300); assert.equal(parseTime('2,5'), 150); assert.equal(parseTime('x'), null); });
+test('Trainings', () => { const old: Block[] = [[1, 600, 120, 0, 100], [5, 180, 220, 120, 110], [1, 300, 100, 0, 100]]; assert.equal(totalTime(unfold(old)), 600 + 5 * 300 + 300); assert.ok(!ownPlan(old) && !ownPlan([]) && ownPlan([[1, 600, 125, 0, 100]])); assert.equal(parseTime('1:30'), 90); assert.equal(parseTime('5'), 300); assert.equal(parseTime('2,5'), 150); assert.equal(parseTime('x'), null); });
 test('TCX maskiert Namen', () => assert.ok(tcx({ sport: 'bike', name: 'A<b>&', start: 0, dur: 1, dist: 1, kcal: 1 }, { t: [0], d: [0], v: [1], w: [1], c: [1], g: [0] }, null, null).includes('A&#60;b&#62;&#38;')));
 test('Ersatzkachel ist wirklich durchsichtig', async () => {
   const { inflateSync } = await import('node:zlib'), { CLEAR } = await import('../src/lib/imagery.ts');
@@ -121,17 +121,67 @@ test('Zone jetzt und Zeit in jeder Zone', async () => {
   assert.deepEqual(zoneTimes([0, 10, 20, 30], [80, 120, 0, 175], 45, 190), [10, 0, 10, 0, 0, 15]);
 });
 
-test('True Zone 2: Watt aus der FTP, Puls bleibt unter Zone 3', async () => {
-  const { floor, guard, stepsOf, watch, zone2, Z2_MAIN } = await import('../src/lib/zone2.ts');
-  const st = stepsOf(zone2('bike', 200, 60)); assert.equal(totalTime(st), 3600); assert.equal(st[Z2_MAIN].w, 130); assert.equal(st[Z2_MAIN].name, 'Zone 2');
-  const run = (at: (t: number) => number | null, secs: number, k = 1) => { let g = guard(k); for (let t = 0; t < secs; t += .25) g = watch(g, at(t), .25, 132, floor('bike'), true); return g.k; };
-  assert.equal(run(() => 120, 1200), 1); // mitten in Zone 2: nichts tun
-  assert.ok(run(() => 131, 60) < 1); // nah an Zone 3: leichter
-  assert.equal(run(() => 150, 3600), floor('bike')); // nie unter die Grenze
-  assert.equal(run(() => 115, 3600, .8), 1); // wieder zurück, nie über den Startwert
-  assert.equal(run(() => null, 3600, .8), .8); // ohne Puls bleibt es
+test('Zonentraining: Watt aus der FTP, Puls bleibt unter der nächsten Zone', async () => {
+  const { fitMinutes, floor, guard, minutesOf, stepsOf, watch, zoneSteps, zoneWorkout } = await import('../src/lib/zones.ts');
+  const st = stepsOf(zoneWorkout(2, 60), 'bike', 200), main = st.find(x => x.hr)!; assert.equal(totalTime(st), 3600); assert.equal(main.w, 130); assert.equal(main.name, 'Zone 2'); assert.equal(main.s, 2700);
+  // Jede Zone in jeder Dauer: geht auf, wird mit jeder Zone härter, der Puls regelt nur in der Zone selbst
+  let before = 0; for (let n = 1; n <= 5; n++) {
+    for (const m of minutesOf(n)) for (const sport of ['bike', 'run'] as const) { const l = zoneSteps(sport, 200, n, m); assert.equal(totalTime(l), m * 60, `Zone ${n}, ${m} Min.`); assert.ok(l.every(x => x.s > 0 && x.w > 0 && !!x.hr === x.name.startsWith('Zone'))); assert.ok(!l[0].hr && !l.at(-1)!.hr); assert.ok(l.filter(x => x.hr).reduce((a, x) => a + x.s, 0) >= m * 60 * .28, `Zone ${n}, ${m} Min.`); }
+    const w = zoneSteps('bike', 200, n, minutesOf(n)[0]).find(x => x.hr)!.w; assert.ok(w > before); before = w; assert.equal(zoneSteps('run', 200, n, minutesOf(n)[0]).find(x => x.hr)!.w, 100);
+  }
+  assert.equal(fitMinutes(5, 120), 45); assert.equal(fitMinutes(2, 40), 45); assert.equal(zoneWorkout(4, 90).pulse!.min, 60);
+  for (const hi of [113, 132, 151, 170, 190]) {
+    const run = (at: (t: number) => number | null, secs: number, k = 1) => { let g = guard(k); for (let t = 0; t < secs; t += .25) g = watch(g, at(t), .25, hi, floor('bike'), true); return g.k; };
+    assert.equal(run(() => hi - 12, 1200), 1); // mitten in der Zone: nichts tun
+    assert.ok(run(() => hi - 1, 60) < 1); // nah an der Grenze: leichter
+    assert.equal(run(() => hi + 18, 3600), floor('bike')); // nie unter die Grenze
+    assert.equal(run(() => hi - 17, 3600, .8), 1); // wieder zurück, nie über den Startwert
+    assert.equal(run(() => null, 3600, .8), .8); // ohne Puls bleibt es
+  }
   let g = guard(), hr = 95, over = 0; for (let t = 0; t < 3600; t += .25) { hr += (70 + 68 * g.k + 8 * t / 3600 - hr) * .25 / 45; g = watch(g, Math.round(hr), .25, 132, floor('bike'), true); if (t > 600 && hr > 132.5) over++; }
   assert.ok(over === 0 && g.k > .65 && g.k < .85, `${over} ${g.k}`);
+});
+
+test('Pläne als Text: Rampen, Serien, freie Abschnitte, Stufentest', () => {
+  const l = planSteps('10m 45>70, 2x(2x(40s 115, 20s 50), 3m 50), 5m ~112 Alles, 5m 50>40', 200);
+  assert.deepEqual(l.map(x => x.s), [600, 40, 20, 40, 20, 180, 40, 20, 40, 20, 180, 300, 300]); assert.deepEqual([l[0].w, l[0].to, l[0].name], [90, 140, 'Einfahren']); assert.equal(l[1].name, 'VO₂max 1 von 2, Serie 1'); assert.equal(l[8].name, 'VO₂max 2 von 2, Serie 2');
+  assert.deepEqual([l[2].name, l[2].part], ['Erholung', 3]); assert.deepEqual([l[11].free, l[11].name, l[11].w], [true, 'Alles', 225]); assert.equal(l[12].name, 'Ausfahren');
+  // Rampe: beginnt unten, endet oben, nur Fünferschritte
+  assert.equal(wattsAt(l[0], 600), 90); assert.equal(wattsAt(l[0], 0), 140); assert.equal(wattsAt(l[0], -3), 140); let was = 90; for (let r = 600; r >= 0; r--) { const w = wattsAt(l[0], r); assert.ok(w === was || w === was + 5); was = w; }
+  const sec = perSecond(l); assert.equal(sec.length, totalTime(l)); assert.ok(sec.every(Number.isFinite));
+  const r = planSteps('5m 45 Einfahren, @100+20, 5m 40', 200), s = r.filter(x => x.ladder); assert.deepEqual(s.slice(0, 3).map(x => x.w), [100, 120, 140]); assert.ok(s.at(-1)!.w >= 380 && s.every(x => x.s === 60 && x.test));
+  for (const bad of ['', '10m', '10 90', '3x(5m 90', '5m 90,', '5m 90 foo)', 'x']) assert.throws(() => parse(bad), bad);
+});
+
+test('Sammlung: 10 bis 15 Einheiten je Kategorie, und jede passt hinein', async () => {
+  const { CATS, LIBRARY, unitsOf } = await import('../src/lib/library.ts'); assert.equal(CATS.length, 7); // dazu kommt das Zonentraining
+  assert.equal(new Set(LIBRARY.map(u => u.cat + '/' + u.id)).size, LIBRARY.length); assert.equal(new Set(LIBRARY.map(u => u.cat + u.plan)).size, LIBRARY.length);
+  const sum = (l: Step[]) => totalTime(l);
+  for (const c of CATS) {
+    const units = unitsOf(c.id); assert.ok(units.length >= 10 && units.length <= 15, `${c.name}: ${units.length}`); assert.equal(new Set(units.map(u => u.name)).size, units.length, c.name);
+    for (const u of units) {
+      const n = `${c.name}, ${u.name}`, l = planSteps(u.plan, 200), t = sum(l), pct = (x: Step) => x.pct ?? 0; assert.ok(u.text.length > 20 && l.every(x => x.s > 0 && x.w > 0 && x.w <= 450), n); assert.equal(!!u.test, c.id === 'tests', n);
+      if (c.id === 'tests') { assert.ok(l.some(x => x.test), n); assert.ok(l.every(x => !x.test || x.free || x.ladder), n); continue; }
+      assert.ok(pct(l[0]) <= 65 && pct(l.at(-1)!) <= 55, n + ': locker anfangen und aufhören');
+      if (c.id === 'kurz') { assert.ok(t < 35 * 60, `${n}: ${t / 60}`); continue; }
+      // Alles außer Ein- und Ausfahren und Erholung liegt im Bereich der Kategorie. Kurze Spitzen bis 30 Sekunden dürfen darüber
+      const core = l.slice(1, -1).filter(x => x.part === 1 && x.s > 30 || x.part === 1 && c.id === 'vo2max'), inside = core.filter(x => pct(x) >= c.pct![0] && pct(x) <= c.pct![1]); assert.deepEqual(core.filter(x => !inside.includes(x)), [], n);
+      const need = { grundlage: 45, tempo: 20, sweetspot: 18, schwelle: 18, vo2max: 10 }[c.id as 'tempo'] * 60; assert.ok(sum(inside) >= need, `${n}: ${sum(inside) / 60} Min. im Bereich`); if (c.id === 'grundlage') assert.ok(t >= 3600, n);
+    }
+  }
+});
+
+test('Leistungstests auswerten', async () => {
+  const { judge } = await import('../src/lib/results.ts'), flat = (...p: [number, number][]) => p.flatMap(([s, w]) => Array(s).fill(w)), none: number[] = [];
+  const ramp = judge('ramp', flat([300, 90], [60, 100], [60, 120], [60, 140], [60, 160], [30, 180], [300, 80]), none, [[300, 570, -1]], 80); assert.equal(ramp.ftp, Math.round((160 * 30 + 180 * 30) / 60 * .75)); assert.equal(ramp.figs[2].v, '1,60');
+  assert.equal(judge('ramp', flat([400, 90]), none, [[300, 400, -1]], 80).ftp, undefined);
+  assert.equal(judge('min20', flat([600, 100], [1200, 260], [300, 80]), none, [[600, 1800, 3]], 75).ftp, 247); assert.equal(judge('min20', flat([600, 100], [900, 260]), none, [[600, 1500, 3]], 75).ftp, undefined, 'nicht zu Ende gefahren');
+  assert.equal(judge('min8', flat([480, 250], [600, 100], [480, 270]), none, [[0, 480, 2], [1080, 1560, 4]], 75).ftp, 243); assert.equal(judge('min8', flat([480, 250], [600, 100]), none, [[0, 480, 2]], 75).ftp, 225);
+  assert.equal(judge('min60', flat([3600, 231]), none, [[0, 3600, 2]], 75).ftp, 231); assert.equal(judge('min60', flat([3600, 900]), none, [[0, 3600, 2]], 75).ftp, undefined, 'unsinnig');
+  const cp = judge('cp', flat([180, 330], [1800, 90], [720, 270]), none, [[0, 180, 2], [1980, 2700, 4]], 75); assert.equal(cp.figs[0].v, '250'); assert.equal(cp.ftp, undefined); assert.deepEqual(judge('cp', flat([180, 200], [720, 270]), none, [[0, 180, 2], [180, 900, 4]], 75).figs, []);
+  assert.equal(judge('min5', flat([300, 300]), none, [[0, 300, 2]], 75).figs[0].v, '300'); assert.equal(judge('min1', flat([60, 480]), none, [[0, 60, 2]], 75).figs[1].v, '6,40'); assert.equal(judge('sprint', flat([5, 700], [285, 90], [3, 100], [5, 812], [7, 300]), none, [[0, 5, 2], [290, 305, 4]], 75).figs[0].v, '812');
+  assert.deepEqual(judge('profil', flat([15, 700], [60, 420], [300, 300]), none, [[0, 15, 2], [15, 75, 4], [75, 375, 6]], 75).figs.map(f => f.v), ['700', '420', '300']);
+  const beats = [...Array(200).fill(170), 250, ...Array(100).fill(186)]; assert.equal(judge('puls', none, beats, [[0, 301, 2]], 75).hrMax, 186, 'ein einzelner Ausreißer zählt nicht'); assert.equal(judge('puls', none, Array(300).fill(0), [[0, 300, 2]], 75).hrMax, undefined);
 });
 
 test('Befehle für den Kanal von Wahoo', () => {
