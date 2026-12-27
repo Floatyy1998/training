@@ -1,5 +1,6 @@
 /* Mitternachtsblau, Schnee und Silber als einziger Akzent. Kräftige Farbe trägt sonst nur die Steigung */
-:root{--nacht:#0b1220;--berg:#151f32;--grat:#2e3b54;--schnee:#f2f5fa;--dunst:#a3aec2;--stein:#d5dce8;--rot:#e39282;--tinte:#0b1220;
+/* --rand: Kopfzeile, Inhalt und Fußzeile enden an derselben Kante. Erst ab etwa 2700 Pixeln wird der Rand wieder breiter */
+:root{--rand:max(clamp(16px,3vw,72px),calc(50vw - 1300px));--nacht:#0b1220;--berg:#151f32;--grat:#2e3b54;--schnee:#f2f5fa;--dunst:#a3aec2;--stein:#d5dce8;--rot:#e39282;--tinte:#0b1220;
   --eng:"Sofia Sans Condensed Variable","Arial Narrow",sans-serif;--text:"Sofia Sans Variable",system-ui,sans-serif;color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -36,7 +37,7 @@ input:hover,select:hover{border-color:#5e6f90} input[aria-invalid=true]{border-c
 .check{display:flex;gap:13px;align-items:flex-start;padding:9px 0;cursor:pointer} .check input{width:24px;height:24px;margin:2px 0 0;accent-color:var(--stein);flex:none} .check b,.check small{display:block}
 .empty{display:grid;gap:14px;justify-items:start;padding:24px;border-radius:8px;border:2px dashed var(--grat)}
 
-.top{display:flex;align-items:center;gap:22px;padding:12px clamp(16px,3vw,40px);position:relative;z-index:5}
+.top{display:flex;align-items:center;gap:22px;padding:12px var(--rand);position:relative;z-index:5}
 .top.bare{position:absolute;inset:0 0 auto}
 .brand{display:flex;align-items:center;gap:10px;font:680 27px/1 var(--eng);letter-spacing:-.01em} .mark{width:34px;color:var(--stein)}
 nav.main{display:flex;gap:2px;margin-right:auto} nav.main a{position:relative;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:8px;color:var(--dunst);font:650 18px/1 var(--eng)}
@@ -46,9 +47,9 @@ nav.main a:hover{color:var(--schnee)} nav.main a.active{color:var(--schnee);back
 .livepill{display:flex;align-items:center;gap:8px;font:620 17px/1 var(--eng)} .livepill i{width:10px;height:10px;border-radius:50%;background:#e0654f}
 .avatar{display:inline-grid;place-items:center;flex:none;width:42px;height:42px;border-radius:50%;color:var(--tinte);font:650 18px/1 var(--eng)} .avatar.big{width:78px;height:78px;font-size:34px}
 .splash,.wait{flex:1;display:grid;place-items:center;min-height:60vh;color:var(--dunst)} .splash .mark{width:90px}
-.foot{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:auto;padding:28px clamp(16px,3vw,40px);color:var(--dunst);font-size:15px} .foot span{margin-right:auto} .foot a{color:inherit}
+.foot{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:auto;padding:28px var(--rand);color:var(--dunst);font-size:15px} .foot span{margin-right:auto} .foot a{color:inherit}
 
-.page{width:100%;max-width:1240px;margin:0 auto;padding:26px clamp(16px,3vw,40px) 60px;display:grid;gap:30px;align-content:start} .page.mid{max-width:820px} .page.narrow{max-width:600px} .page.text{max-width:720px;gap:14px} .page.text h2{margin-top:16px}
+.page{width:100%;margin:0 auto;padding:26px var(--rand) 60px;display:grid;gap:30px;align-content:start} .page.mid{max-width:820px} .page.narrow{max-width:600px} .page.text{max-width:720px;gap:14px} .page.text h2{margin-top:16px}
 .page section,.page aside{display:grid;gap:15px;align-content:start} .cols{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);gap:48px} .cols>aside{gap:36px} .cols>:only-child{grid-column:1/-1}
 .titlerow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px}
 .figs{display:flex;flex-wrap:wrap;gap:14px 34px} .figs.wide{gap:18px 48px} .fig dt{color:var(--dunst);font-size:16px} .fig dd{font:650 31px/1.1 var(--eng);white-space:nowrap} .fig small{font:600 17px/1 var(--eng)} .wide .fig dd{font-size:42px}
@@ -178,7 +179,7 @@ table{border-collapse:collapse;width:100%} th{font-weight:500;color:var(--dunst)
 /* Start: zwei Vorschläge, schräg geteilt wie die Rampe im Logo */
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 :root{--lauf:#4a8fd0;--rad:#c98548}
-.page.home{max-width:1560px;gap:34px}
+.page.home{gap:34px}
 .page .today{--schnitt:84px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1fr);align-content:stretch;gap:0;height:clamp(380px,27vw,470px);border-radius:12px;overflow:hidden}
 .sug{position:relative;display:flex;flex-direction:column;justify-content:space-between;background:#1b2740;overflow:hidden;isolation:isolate}
 .sug.run{margin-right:calc(var(--schnitt)/-2 + 4px);clip-path:polygon(0 0,100% 0,calc(100% - var(--schnitt)) 100%,0 100%)} .sug.bike{margin-left:calc(var(--schnitt)/-2 + 4px);clip-path:polygon(var(--schnitt) 0,100% 0,100% 100%,0 100%)}
@@ -318,7 +319,7 @@ table{border-collapse:collapse;width:100%} th{font-weight:500;color:var(--dunst)
 
 /* Auswertung vieler Trainings */
 .plannav{margin-bottom:-14px} .plannav a{display:flex;align-items:center;min-height:40px;padding:0 18px;border-radius:7px;color:var(--dunst);text-decoration:none;font:650 17px/1.1 var(--eng)} .plannav a:hover{color:var(--schnee)} .plannav a.active{background:var(--grat);color:var(--schnee)}
-.page.stats{gap:36px} .statbar{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between} .stats>section+section{margin-top:18px} .stats section>p{max-width:75ch} .need{padding:18px 20px;border-radius:8px;border:2px dashed var(--grat);color:var(--dunst);max-width:75ch}
+.page.stats{gap:36px} .statbar{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between} .stats section>p{max-width:75ch} .need{padding:18px 20px;border-radius:8px;border:2px dashed var(--grat);color:var(--dunst);max-width:75ch}
 .toinsight{grid-template-columns:minmax(0,1fr) auto;align-items:center!important;gap:24px!important;padding:22px 24px;border-radius:12px;background:var(--berg)} .toinsight p{max-width:70ch;margin-top:6px}
 .found2{display:grid;gap:4px} .found2 button{display:grid;grid-template-columns:96px minmax(0,1fr);gap:2px 20px;width:100%;padding:15px 20px;border:0;border-radius:8px;background:var(--berg);text-align:left} .found2 button:hover{background:var(--grat)} .found2 em{grid-row:1/3;font:650 17px/1.5 var(--eng);color:var(--dunst)} .found2 b{font:650 23px/1.2 var(--eng)} .found2 span{color:var(--stein);max-width:80ch} .found2 .achtung button{box-shadow:inset 5px 0 0 var(--rot)} .found2 .achtung em{color:var(--rot)} .found2 .gut button{box-shadow:inset 5px 0 0 var(--stein)} .found2 .gut em{color:var(--schnee)}
 .figs.five{justify-content:space-between;gap:18px 24px} .five .dim{font-size:15px}
@@ -333,3 +334,45 @@ table{border-collapse:collapse;width:100%} th{font-weight:500;color:var(--dunst)
 .vergleich{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.500fr);gap:40px;align-items:start} .vergleich ul{display:grid;gap:4px;max-height:560px;overflow:auto} .vergleich ul button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;width:100%;padding:12px 16px;border:0;border-radius:8px;background:var(--berg);text-align:left} .vergleich ul button:hover{background:var(--grat)} .vergleich [aria-pressed=true]{background:var(--grat)!important;box-shadow:inset 0 0 0 2px var(--stein)} .vergleich ul b{font:620 20px/1.2 var(--eng)} .vergleich ul small{grid-row:2} .vergleich ul span{grid-row:1/3;grid-column:2;align-self:center} .vgl{display:grid;gap:18px} .vgl h3{font-size:28px}
 @media (max-width:900px){.vergleich{grid-template-columns:minmax(0,1fr);gap:28px} .vergleich ul{max-height:310px} .vgl{order:-1} .calg i:nth-child(-n+189),.calm span:nth-child(-n+27){display:none} .toinsight{grid-template-columns:1fr} .toinsight .btn{justify-self:start} .trendgrid.tall{grid-template-rows:240px 26px}}
 @media (max-width:520px){.besttab{min-width:0} .besttab :is(th,td):nth-child(3){display:none} .four4 .seg,.statbar .seg{width:100%;flex-wrap:nowrap} .four4 .seg button,.statbar .seg button{flex:1;justify-content:center;padding:0 4px;font-size:15px;white-space:nowrap} .found2 button{grid-template-columns:1fr;padding:14px 18px} .found2 em{grid-row:auto} .figs.five{display:grid;grid-template-columns:1fr 1fr}}
+
+/* Seiten mit Haupt- und Nebenspalte. Schmal steht alles untereinander */
+.split,.rmain,.dash,.planboard{display:grid;gap:30px;align-content:start} .dash{gap:54px} .planboard{gap:44px} .planside{display:contents} .planside>.ptoday{order:-1} .planboard>section:first-child{order:-2} .planside>.adapted{order:-3}
+.quick{display:none} .quick>:is(a,button){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.200fr);gap:20px;align-items:center;width:100%;padding:12px 16px;border:0;border-radius:8px;background:var(--nacht);color:inherit;text-align:left;text-decoration:none} .quick>:hover{background:var(--grat)} .quick b{display:block;font:650 21px/1.2 var(--eng)} .quick small{display:block} .quick .profile{height:52px} .quick .base{fill:none} .quick>a{grid-template-columns:6px minmax(0,1fr)} .quick>a>i{align-self:stretch;border-radius:3px}
+.stathead{display:grid;gap:28px} .regular{display:grid;gap:28px} .regular>div{display:grid;gap:15px;align-content:start}
+@media (max-width:1499px){.page.unit{max-width:820px} .page.neu,.page.coach{max-width:1320px}}
+@media (min-width:1500px){
+  .split{grid-template-columns:minmax(0,2fr) minmax(380px,1fr);gap:56px;align-items:start} .split.even{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)} .split>.cols{grid-template-columns:minmax(0,1fr);gap:44px} .page:not(.unit) .split>.cols>aside{order:-1}
+  .split .map{height:clamp(420px,54vh,860px)} .split .charts{grid-template-columns:repeat(2,minmax(0,1fr));gap:30px 44px}
+  .unit .split{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)} .unit .bigplan .plan{height:clamp(240px,34vh,480px)} .unit .intensity{max-width:none} .unit>div:first-child>p{max-width:85ch} .unit .stairs.pick>*{height:calc(130px + var(--n)*34px)}
+  /* Auswertung: Kopf in einer Zeile, darunter Diagramme nebeneinander */
+  .stathead{display:flex;align-items:center;gap:52px} .stathead .statbar{flex:1}
+  .dash{grid-template-columns:repeat(2,minmax(0,1fr));gap:56px 64px} .dash .trendgrid,.dash .trendgrid.tall{grid-template-rows:clamp(280px,33vh,480px) 26px} .dash .barplot button i{max-width:64px}
+  .d-ueberblick{grid-template-columns:minmax(0,2fr) minmax(420px,1fr);grid-template-areas:"zahlen zahlen" "form auf";gap:44px 64px} .d-ueberblick>:nth-child(1){grid-area:auf} .d-ueberblick>:nth-child(2){grid-area:zahlen} .d-ueberblick>:nth-child(3){grid-area:form} .d-ueberblick .trendgrid{grid-template-rows:clamp(280px,36vh,620px) 26px} .d-ueberblick .found2 button{grid-template-columns:1fr} .d-ueberblick .found2 em{grid-row:auto}
+  .d-ausdauer{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)} .d-umfang>:last-child,.d-vergleich>*{grid-column:1/-1} .regular{grid-template-columns:minmax(0,1fr) minmax(320px,440px);gap:64px;align-items:end} .regular .wdays{max-width:none} .regular .wdays div{height:130px}
+  .vergleich{grid-template-columns:minmax(360px,1fr) minmax(0,2.4fr);gap:56px} .vergleich ul{max-height:max(560px,calc(100vh - 330px))} .vergleich .trendgrid{grid-template-rows:clamp(320px,46vh,700px) 26px}
+  /* Plan: Wochen links, das nächste Training immer rechts daneben */
+  .page.coach{grid-template-columns:auto minmax(0,1fr);gap:34px 28px} .coach>*{grid-column:1/-1} .coach>.plannav{grid-column:1;margin:0} .coach>.plannav+.note{grid-column:2;justify-self:start} .planside>*,.planboard>section:first-child{order:0} .planside>.ptoday{order:-1}
+  .planboard{grid-template-columns:minmax(0,1.9fr) minmax(420px,1fr);grid-template-rows:auto 1fr;gap:44px 56px} .planside{display:grid;gap:20px;grid-column:2;grid-row:1/3;align-content:start} .planside .toinsight{grid-template-columns:1fr} .planside .toinsight .btn{justify-self:start} .planside .change{margin-top:20px} .planboard .pstairs>button{grid-template-rows:clamp(200px,24vh,360px) auto}
+  .pweek li a{grid-template-columns:120px minmax(160px,1fr) minmax(0,1.300fr) 130px;gap:28px;padding:14px 20px} .pweek .plan{height:48px}
+  .build{grid-template-columns:minmax(0,2.1fr) minmax(400px,1fr);gap:56px} .buildform{grid-template-columns:repeat(2,minmax(0,1fr));gap:44px 56px} .buildform .goals,.buildform .week7{grid-column:1/-1} .goals>div{grid-template-columns:repeat(3,1fr)} .buildform fieldset{align-content:start} .buildform>fieldset:last-child{grid-column:2;grid-row:3/5} .daypick{grid-template-columns:repeat(7,minmax(0,1fr))}
+  /* Trainings: Die Treppe nutzt auch die Höhe */
+  .trainings .stairs{--rise:clamp(46px,5.500vh,84px)} .trainings .stairs>*{height:calc(clamp(210px,100vh - 700px,590px) + var(--n)*var(--rise));padding:26px} .trainings .stairs a:hover{height:calc(clamp(210px,100vh - 700px,590px) + 10px + var(--n)*var(--rise))} .trainings .stairs h2{font-size:42px} .trainings .stairs p{font-size:19px} .kind{padding:24px 26px;min-height:clamp(176px,19vh,280px)}
+  .units{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 8px} .units li{display:grid} .canvas{height:clamp(340px,42vh,620px)}
+  .page.mid.settings{max-width:none;display:block;columns:2;column-gap:72px} .settings>h1{column-span:all;margin-bottom:36px} .settings>section{break-inside:avoid;margin-bottom:44px} .settings .nums4{display:flex;flex-wrap:wrap;gap:16px 40px} .settings .numfield input{width:100px;flex:none} .settings .form{max-width:none}
+  .page.mid.friends{max-width:none} .friends .search{max-width:760px} .friends .people{grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:6px 56px}
+  .rgrid{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))} .setup:not(.resume){grid-template-columns:auto 1fr;align-items:center} .setup:not(.resume)>:not(h1,.seg){grid-column:1/-1} .setup:not(.resume)>h1+.seg{margin-left:22px}
+  .setupgrid{gap:12px} .setupgrid>section{padding:28px 30px 32px;border-radius:12px;background:var(--berg)} .setupgrid .note,.setupgrid .seg{background:var(--nacht)} .quick{display:grid;gap:4px;margin-top:8px}
+  .page .today{height:clamp(420px,44vh,640px)} .ztimes{max-width:none}
+  /* Neues und Trainings im Profil: Karten nebeneinander statt einer langen Spalte */
+  .homegrid{gap:48px 72px;grid-template-areas:"week side" "feed feed"} .homegrid aside{position:static} .cols:has(>.feed){grid-template-columns:minmax(0,1fr) clamp(380px,20vw,460px);gap:64px}
+  .page .feed{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,540px),1fr));gap:0 64px} .feed>:not(.act){grid-column:1/-1} .feed .act{display:flex;flex-direction:column} .feed .act .body{flex:1} .feed .body dl{gap:4px 18px} .feed .thumb{width:200px;height:132px}
+}
+/* 2K und mehr: größere Schrift und noch mehr nebeneinander */
+@media (min-width:2200px){
+  body{font-size:19px} small,.dim small{font-size:17px} h1{font-size:76px} h2{font-size:33px} h3{font-size:25px} .btn{min-height:50px;padding:0 22px;font-size:20px} .btn.small{min-height:42px;font-size:18px} .btn.big{min-height:60px;padding:0 30px;font-size:23px} .seg button,.plannav a{min-height:46px;padding:0 19px;font-size:19px} nav.main a{min-height:48px;padding:0 18px;font-size:20px} .brand{font-size:30px} .foot,.credits{font-size:17px}
+  .fig dt,.keys{font-size:18px} .fig dd{font-size:37px} .wide .fig dd{font-size:54px} .fig small{font-size:20px} .five .dim,.four .dim,.tip,.pweek .wd small,.pweek .nm small{font-size:17px} .yax span,.xax span,.trendplot u span,.calm span{font-size:16px} .trendgrid.wide{grid-template-columns:52px minmax(0,1fr)} .calm{height:24px}
+  .formline strong{font-size:52px} .found2 b,.goals b,.units h2{font-size:27px} .found2 em{font-size:19px} .pstairs strong{font-size:23px} .phases span{font-size:19px} .pweek .wd{font-size:23px} .pweek .nm b{font-size:24px} .pweek .st{font-size:18px} .ptoday{padding:34px} .ptoday h3{font-size:35px} .ptoday .bigplan .plan{height:170px} .ptoday .fig dd{font-size:34px} .adapted b{font-size:25px} .besttab b{font-size:25px} .besttab td{padding:13px 0} th{font-size:17px} .vergleich ul b{font-size:23px}
+  .trainings .stairs h2{font-size:54px} .trainings .stairs p{font-size:22px} .kind h2{font-size:36px} .kind .ico{width:44px;height:44px} .flow b{font-size:23px} .flow>li:not(.rep){grid-template-columns:6px 120px minmax(0,1fr) auto;padding-block:13px}
+  .rgrid{grid-template-columns:repeat(auto-fill,minmax(360px,1fr))} .rcard h3{font-size:29px} .rcard .nums b{font-size:28px} .rcard .profile{height:120px} .scale .plan{height:80px} .quick b{font-size:25px} .quick .profile{height:64px} .settings .numfield input{width:120px} .page.mid.settings{columns:3} .split .charts{gap:40px 56px}
+  .firstweek li{grid-template-columns:124px minmax(0,1fr)} .homegrid .wbars{height:300px} .ztimes:not(.pz) li{grid-template-columns:140px 130px minmax(0,1fr) 84px 60px}
+}

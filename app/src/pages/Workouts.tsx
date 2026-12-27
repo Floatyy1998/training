@@ -49,11 +49,11 @@ export function Category() {
 export function UnitPage() {
   const { cat = '', id = '' } = useParams(), ftp = useStore(session).settings.ftp, [scale, setScale] = useState(100), u = unitByRef(cat + '/' + id), c = CATS.find(x => x.id === cat); if (!u) return <Navigate to={c ? '/trainings/' + cat : '/trainings'} replace />;
   const s = planSteps(u.plan, ftp, scale), t = totalTime(s), sec = perSecond(s), open = u.plan.includes('@');
-  return <main className="page mid"><div>{c ? <Back to={'/trainings/' + c.id}>{c.name}</Back> : <Back to="/plan">Trainingsplan</Back>}<h1>{u.name}</h1><p>{u.text}</p></div>
-    <div className="bigplan"><Plan steps={s} ftp={ftp} /></div>
+  return <main className="page unit"><div>{c ? <Back to={'/trainings/' + c.id}>{c.name}</Back> : <Back to="/plan">Trainingsplan</Back>}<h1>{u.name}</h1><p>{u.text}</p></div>
+    <div className="split"><div className="rmain"><div className="bigplan"><Plan steps={s} ftp={ftp} /></div>
     <Intensity v={scale} set={setScale} free={s.some(z => z.free)} />
     <dl className="figs wide"><Fig k={open ? 'Dauer höchstens' : 'Dauer'} v={time(t)} />{!u.test && <><Fig k="Watt im Schnitt" v={Math.round(avg(sec))} /><Load v={Math.round(tss(t, normalized(sec), ftp))} /></>}<Fig k="Deine FTP" v={ftp} u="W" /></dl>
     {u.test && <p className="dim">{open ? 'Kannst du nicht mehr, drück „Ich kann nicht mehr“ oder hör einfach auf zu treten. ' : 'In den Testabschnitten hält der Trainer keine Watt, dort bestimmst du selbst mit Gang und Trittfrequenz. '}Fahr den Test ohne Strecke. Das Ergebnis siehst du direkt danach.</p>}
-    <Start w={() => ({ ...toWorkout(u), scale })} />
-    <section><h2>Ablauf</h2><Structure items={parse(u.plan)} ftp={ftp} scale={scale} /></section></main>;
+    <Start w={() => ({ ...toWorkout(u), scale })} /></div>
+    <section><h2>Ablauf</h2><Structure items={parse(u.plan)} ftp={ftp} scale={scale} /></section></div></main>;
 }
