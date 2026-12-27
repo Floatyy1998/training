@@ -1,0 +1,15 @@
+{
+  "hinweis": "Bodenschichten der 3D-Welt. Alle Vorlagen stammen von ambientCG und stehen unter CC0 1.0 (gemeinfrei, keine Namensnennung nötig). Je Schicht: _c Farbe und _n Relief in 1024 Pixeln, _k Farbe in 512 Pixeln für schwächere Geräte, alle aus der 1K-JPG-Fassung verkleinert und neu gepackt.",
+  "lizenz": "CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/",
+  "schichten": [
+    { "name": "gras", "vorlage": "Grass004", "quelle": "https://ambientcg.com/a/Grass004" },
+    { "name": "wald", "vorlage": "Ground078", "quelle": "https://ambientcg.com/a/Ground078" },
+    { "name": "erde", "vorlage": "Ground103", "quelle": "https://ambientcg.com/a/Ground103" },
+    { "name": "schotter", "vorlage": "Ground110", "quelle": "https://ambientcg.com/a/Ground110" },
+    { "name": "fels", "vorlage": "Rock028", "quelle": "https://ambientcg.com/a/Rock028" },
+    { "name": "sand", "vorlage": "Ground088", "quelle": "https://ambientcg.com/a/Ground088" },
+    { "name": "schnee", "vorlage": "Snow004", "quelle": "https://ambientcg.com/a/Snow004" },
+    { "name": "asphalt", "vorlage": "Asphalt031", "quelle": "https://ambientcg.com/a/Asphalt031" }
+  ],
+  "blumen": "Die Blüten und Rispen der Wiese sind kein fremdes Material: worldgrass.ts malt sie beim Start selbst."
+}

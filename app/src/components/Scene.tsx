@@ -6,13 +6,15 @@ import { hasStreet, shotsFor } from '../lib/street';
 import { shotAt, type Shot } from '../lib/streetpick';
 import type { GoogleState } from './GoogleView';
 import type { Follow, Pin } from './MapView';
+import type { Rider } from './World';
+import { WorldHud, type Hud } from './WorldHud';
 import { Seg } from './ui';
 import { Where } from './Where';
-const MapView = lazy(() => import('./MapView')), StreetView = lazy(() => import('./StreetView')), GoogleView = lazy(() => import('./GoogleView'));
-type Mode = 'karte' | 'strasse';
+const MapView = lazy(() => import('./MapView')), World = lazy(() => import('./World')), StreetView = lazy(() => import('./StreetView')), GoogleView = lazy(() => import('./GoogleView'));
+type Mode = 'karte' | 'welt' | 'strasse';
 
-/** Karte oder Straßenbilder: zuerst Google, wo es nichts hat Mapillary, sonst die Karte */
-export default function Scene({ name, routeKey, track, pins, follow, inset = 0 }: { name?: string; routeKey: string | null | undefined; track: Track; pins: Pin[]; follow: Follow; inset?: number }) {
+/** Karte, gebaute 3D-Welt oder Straßenbilder: zuerst Google, wo es nichts hat Mapillary, sonst die Karte */
+export default function Scene({ name, routeKey, track, pins, follow, inset = 0, riders, sport = 'bike', hud }: { /** Werte für die 3D-Welt. Auf breiten Bildschirmen stehen sie dort direkt im Bild */ hud?: Hud; name?: string; routeKey: string | null | undefined; track: Track; pins: Pin[]; follow: Follow; inset?: number; /** Für die 3D-Welt: alle, die auf der Strecke unterwegs sind */ riders?: Rider[]; sport?: 'bike' | 'run' }) {
   useStore(google); const withGoogle = !google.off, known = hasStreet(routeKey), can = withGoogle || known, [g, setG] = useState<GoogleState>({ on: false, next: null }), [mode, setMode] = useState<Mode>(() => load<Mode>('ansicht', 'karte')), [got, setGot] = useState<{ key: string; shots: Shot[] | null } | null>(null), [ready, setReady] = useState(false), [broken, setBroken] = useState(false);
   const street1 = withGoogle && mode === 'strasse', gOn = street1 && g.on;
   // Die zweite Quelle erst laden, wenn Google hier oder gleich nichts hat
@@ -23,14 +25,16 @@ export default function Scene({ name, routeKey, track, pins, follow, inset = 0 }
   const shots = on && got?.key === routeKey ? got!.shots : null, d = follow.d, here = !!shots?.length && shotAt(shots, d) >= 0;
   // Die Karte schon vor einer Lücke laden, dann gibt es keinen leeren Moment
   const ahead = useMemo(() => !!shots?.length && shotAt(shots, Math.min(length(track), d + 60 + follow.v * 8)) >= 0, [shots, Math.floor(d / 10), follow.v > 0]);
-  const second = here && ready, street = gOn || second, map = !(gOn && g.next !== false) && !(street && ahead);
-  return <div className={'map scene' + (street ? ' photo' : '')}>
+  const second = here && ready, street = gOn || second, welt = mode === 'welt' && !!riders?.length, inPic = welt && !!hud && inset > 0, map = !welt && !(gOn && g.next !== false) && !(street && ahead);
+  return <div className={'map scene' + (street ? ' photo' : '') + (inPic ? ' hudon' : '')}>
     {map && <Suspense fallback={null}><MapView track={track} pins={pins} inset={inset} follow={follow} /></Suspense>}
+    {welt && <Suspense fallback={null}><World track={track} riders={riders!} inset={inPic ? 0 : inset} sport={sport} lift={inPic} /></Suspense>}
     {!!shots?.length && <Suspense fallback={null}><StreetView track={track} shots={shots} follow={follow} inset={inset} shown={second} onReady={setReady} onFail={() => { setBroken(true); setReady(false); }} /></Suspense>}
     {street1 && <Suspense fallback={null}><GoogleView track={track} follow={follow} inset={inset} shown={gOn} onState={setG} /></Suspense>}
-    {street && <Mini track={track} pins={pins} d={d} />}
+    {(street || welt) && <Mini track={track} pins={pins} d={d} />}
+    {inPic && <WorldHud hud={hud!} track={track} d={d} riders={riders!} />}
     {inset > 0 && name && routeKey && <Where name={name} routeKey={routeKey} track={track} d={d} />}
-    {can && <div className="viewctl"><Seg label="Ansicht" value={mode} set={v => { setMode(v); setBroken(false); if (v === 'karte') { setReady(false); setG({ on: false, next: null }); } save('ansicht', v); }} items={[['karte', 'Karte'], ['strasse', 'Straße']]} />
+    {(can || !!riders) && <div className="viewctl"><Seg label="Ansicht" value={mode} set={v => { setMode(v); setBroken(false); if (v === 'karte') { setReady(false); setG({ on: false, next: null }); } save('ansicht', v); }} items={[['karte', 'Karte'], ...(riders ? [['welt', 'Welt']] : []), ...(can ? [['strasse', 'Straße']] : [])] as [Mode, string][]} />
       {mode === 'strasse' && !street && <p role="status">{street1 && !gap ? 'Sucht Straßenbilder.' : !known ? 'Hier gibt es keine Straßenbilder.' : broken || got?.key === routeKey && !got!.shots ? 'Die Straßenbilder laden gerade nicht.' : !got || got.key !== routeKey ? 'Sucht Straßenbilder.' : !got.shots!.length ? 'Für diese Strecke gibt es zu wenige Straßenbilder.' : here ? 'Bilder laden.' : pause(shots!, d)}</p>}</div>}
   </div>;
 }

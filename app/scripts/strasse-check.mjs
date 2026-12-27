@@ -7,7 +7,7 @@ const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--u
 const open = b.newContext.bind(b); b.newContext = async o => { const c = await open(o); await c.route(/maps\.googleapis\.com/, r => r.abort()); return c; };
 /** Vorführung starten, dafür braucht es kein Gerät */
 async function run(id, sport, w, h, tag, times) {
-  const c = await b.newContext({ viewport: { width: w, height: h }, isMobile: w < 600, hasTouch: w < 600 }), p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/geopf|wmts/i.test(m.location().url)) errs.push((m.text() + ' ' + m.location().url).slice(0, 220)); });
+  const c = await b.newContext({ viewport: { width: w, height: h }, isMobile: w < 600, hasTouch: w < 600 }), p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/geopf|wmts|maps\.googleapis/i.test(m.location().url)) errs.push((m.text() + ' ' + m.location().url).slice(0, 220)); });
   await p.goto(url + '/fahren?strecke=' + id); await p.getByRole('button', { name: /Vorführung/ }).first().click(); const seg = p.getByRole('group', { name: 'Ansicht' }); await seg.waitFor({ timeout: 20000 });
   ok(tag + ': beginnt mit der Karte', await p.locator('.street.on').count() === 0); await seg.getByRole('button', { name: 'Straße' }).click();
   const t0 = Date.now(); const there = await p.locator('.street.on').waitFor({ timeout: 20000 }).then(() => true, () => false); ok(tag + ': Straßenbild erscheint', there, Date.now() - t0 + ' ms'); if (!there) { await p.screenshot({ path: `${out}/strasse-${tag}-fehlt.png` }); console.log(errs.slice(0, 3)); return; }

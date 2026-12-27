@@ -156,3 +156,39 @@ test('Echte Übersetzung und Tasten des Click', () => {
   assert.deepEqual(v2(0), { up: false, down: false }); assert.deepEqual(v2(0x1000), { up: true, down: false }); assert.deepEqual(v2(0x20), { up: false, down: true }); assert.deepEqual(v2(0x40), { up: false, down: false });
   assert.equal(p(0x19, 16, 90), null); assert.equal(p(), null);
 });
+
+import { climbs as hills, curve, drift, ftpThen, powerZones, splits as kmSplits } from '../src/lib/analysis.ts';
+import { aheadOf, frameOf, lanes, pathOf, pose } from '../src/lib/worldgeo.ts';
+test('Auswertung: Zonen, beste Leistungen, Drift, Anstiege und Kilometer', () => {
+  const t = Array.from({ length: 1500 }, (_, i) => i * 2), w = t.map(x => x < 1500 ? 100 : 250), z = powerZones(t, w, 3000, 200);
+  assert.equal(Math.round(z[0].sec), 1500); assert.equal(Math.round(z[5].sec), 1500); assert.equal(z.reduce((a, b) => a + b.sec, 0), 3000);
+  const c = curve(t, w, { 5: 260 }); assert.equal(c[0].w, 260); assert.equal(c.find(x => x.sec === 300)!.w, 250); assert.ok(!c.some(x => x.sec === 3600));
+  assert.equal(ftpThen(3600, 200, 100), 200); assert.equal(ftpThen(3600, 0, 0), null);
+  const hr = t.map(x => x < 1500 ? 120 : 132), flat = t.map(() => 200); assert.ok(Math.abs(drift(t, flat, hr)! - 10) < .2); assert.equal(drift(t.slice(0, 100), flat.slice(0, 100), hr.slice(0, 100)), null);
+  const d = t.map(x => x * 5), g = d.map(m => m >= 2000 && m < 4000 ? 6 : 0), h = hills(t, d, g, w); assert.equal(h.length, 1); assert.ok(Math.abs(h[0].pct - 6) < .4 && Math.abs(h[0].len - 2000) < 60 && Math.abs(h[0].vam - 1080) < 60);
+  const k = kmSplits(t, d, g, w, hr, 15000); assert.equal(k.length, 15); assert.ok(Math.abs(k[0].sec - 200) < 1); assert.equal(k.filter(x => x.best).length, 1); assert.equal(Math.round(k[14].hr), 132);
+});
+test('3D-Welt: Strecke, Kurven, Anstiege und Spuren', () => {
+  const n = 400, lat: number[] = [], lon: number[] = [], ele: number[] = [], d: number[] = [];
+  for (let i = 0; i < n; i++) { const m = i * 5; d.push(m); ele.push(m < 1000 ? 100 : 100 + (m - 1000) * .08); if (m <= 500) { lat.push(50); lon.push(8 + m / 71500); } else { lat.push(50 + (m - 500) / 111320); lon.push(8 + 500 / 71500); } }
+  const track = { lat, lon, ele, d } as never, f = frameOf(track), p = pathOf(track, f), q = pose(p, 250);
+  assert.ok(Math.abs(p.total - 1995) < 25); assert.ok(q.hx > .95 && Math.abs(q.hz) < .2, 'fährt nach Osten');
+  const a = aheadOf(p, 200); assert.ok(a.bend && a.bend.left && a.bend.m > 200 && a.bend.m < 320, JSON.stringify(a.bend)); assert.ok(a.climb && Math.abs(a.climb.in - 800) < 90 && Math.abs(a.climb.pct - 8) < 1, JSON.stringify(a.climb));
+  assert.equal(aheadOf(p, 1200).climb!.in, 0);
+  const l = lanes([{ id: 'a', d: 100, v: 5 }, { id: 'b', d: 97, v: 9 }, { id: 'c', d: 500, v: 5 }]); assert.equal(l.get('a'), 0); assert.equal(l.get('c'), 0); assert.ok(l.get('b')! > 0, 'der Schnellere schert aus');
+});
+
+import { decode as lookDecode, defaultLook, encode as lookEncode, LOOK_MAX, lookOk, PEOPLE, type Look } from '../src/lib/look.ts';
+test('Aussehen der Figur: speichern, lesen und Unsinn abweisen', () => {
+  const d = defaultLook('#2f5fa8'); assert.equal(d.jersey, '#2f5fa8', 'das Oberteil hat die Profilfarbe'); assert.equal(defaultLook('kaputt').jersey, '#c3cad6');
+  assert.equal(defaultLook('#2f5fa8', 'abc').person, defaultLook('#2f5fa8', 'abc').person); assert.ok(new Set(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(s => defaultLook('#2f5fa8', s).person)).size > 2, 'verschiedene Konten bekommen verschiedene Menschen');
+  // Jede Kombination übersteht Speichern und Lesen, und der Text passt in die Regel der Datenbank
+  const rule = /^1[.][mf][0-9]{2}[.][0-4][0-3][0-9a-f]{2}([.][0-9a-f]{6}){5}$/;
+  for (const p of PEOPLE) for (let i = 0; i < 32; i++) {
+    const l: Look = { person: p.id, tone: i % 5, pattern: i % 4, long: !!(i & 1), glasses: !!(i & 2), singlet: !!(i & 4), tights: !!(i & 8), cap: !!(i & 16), jersey: '#c8372d', shorts: '#14161b', shoes: '#f4f6f9', head: '#f0c038', accent: '#00ff7f' }, s = lookEncode(l);
+    assert.ok(s.length <= LOOK_MAX && rule.test(s) && lookOk(s), s); assert.deepEqual(lookDecode(s, '#2f5fa8'), l);
+  }
+  // Alles, was nicht genau passt, ergibt die Figur für Unentschlossene
+  const good = lookEncode(d);
+  for (const bad of [null, undefined, '', 'x', good + '.', good.replace('1.', '2.'), good.replace('m01', 'm99'), good.replace('m01', 'x01'), good.toUpperCase(), good.slice(0, -1), good.replace('.2', '.7'), 'a'.repeat(200)]) { assert.deepEqual(lookDecode(bad, '#2f5fa8'), d, String(bad)); assert.equal(lookOk(bad), false, String(bad)); }
+});

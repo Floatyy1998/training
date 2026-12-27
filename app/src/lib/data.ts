@@ -10,8 +10,9 @@ import { blockOk, STARTER, type Workout } from './workouts';
 import type { Part } from './parts';
 import { commentNotice, kudosNotice, notices, replyNotice } from './notices';
 import classicsRaw from './classics.json';
+import { lookOk } from './look';
 
-export type Profile = { uid: string; name: string; handle: string; color: string; bio: string };
+export type Profile = { uid: string; name: string; handle: string; color: string; bio: string; /** Aussehen der Figur in der 3D-Welt, siehe look.ts */ look?: string };
 export type Friendship = { id: string; other: string; incoming: boolean; ok: boolean };
 /** re: Kommentar, auf den geantwortet wird. to: wer ihn geschrieben hat */
 export type Comment = { id: string; uid: string; text: string; at: number; re?: string; to?: string };
@@ -23,7 +24,7 @@ export type Activity = {
 export type HrData = { avg: number; max: number; hr: number[] };
 export type RouteDoc = { key: string; id: string; uid: string | null; name: string; sport: Sport; place: string; len: number; up: number; top: number; poly: string; pts: string; vis: RouteInfo['vis']; group?: string; land?: string };
 /** at: Uhr des Servers, got: wann es hier ankam. still: steht gerade */
-export type Live = { uid: string; sport: Sport; at: number; got: number; still?: boolean; steps?: number; up?: number; left?: number | null; start: number; dist: number; elapsed: number; v: number; w: number; grade: number; routeKey: string | null; routeName: string | null; lat: number | null; lon: number | null };
+export type Live = { uid: string; sport: Sport; at: number; got: number; still?: boolean; steps?: number; up?: number; left?: number | null; start: number; dist: number; elapsed: number; v: number; w: number; grade: number; routeKey: string | null; routeName: string | null; lat: number | null; lon: number | null; /** Aussehen der Figur, siehe look.ts */ look?: string | null };
 /** Was das Handy an den zweiten Bildschirm schickt */
 export type Mirror = { sport: Sport; status: 'running' | 'paused'; rolling: boolean; linked: boolean; demo: boolean; dist: number; elapsed: number; up: number; kcal: number; v: number; grade: number; w: number | null; cad: number | null; hr: number | null; target: number | null; steps: number; left?: number | null; /** Virtueller Gang */ gear?: number | null; /** Laufendes Training */ plan?: { name: string; rest: number; left: number; note: string } | null; routeKey: string | null; routeName: string | null };
 export const COLORS = ['#cbb27f', '#d09a68', '#c98474', '#c9a0a0', '#a9a1c0', '#8fa9bd', '#7fb0a8', '#9dba94'];
@@ -112,7 +113,7 @@ class Account extends Store {
   }
   signIn = (email: string, password: string) => signInWithEmailAndPassword(auth, email, password);
   async signOut() { await this.stopLive(); await signOut(auth); }
-  async updateProfile(p: Partial<Pick<Profile, 'name' | 'color' | 'bio'>>) { await updateDoc(doc(db, 'users', this.uid!), p); this.profile = { ...this.profile!, ...p }; this.people.set(this.uid!, this.profile); this.emit(); }
+  async updateProfile(p: Partial<Pick<Profile, 'name' | 'color' | 'bio' | 'look'>>) { await updateDoc(doc(db, 'users', this.uid!), p); this.profile = { ...this.profile!, ...p }; this.people.set(this.uid!, this.profile); this.emit(); }
   async saveSettings(s: Partial<Settings>) { session.setSettings(s); if (this.uid) await setDoc(doc(db, 'users', this.uid, 'private', 'settings'), session.settings); if (s.live === false) await this.stopLive(); }
 
   async search(text: string) {
@@ -261,7 +262,7 @@ class Account extends Store {
     this.lastLive = now; this.liveOn = true; this.liveBusy = true; this.sent = { d: s.dist, v, still: !move };
     // Private Strecken verraten nie ihren Ort
     const open = s.route && s.route.vis !== 'private' ? s.route : null, p = open ? { lat: at5(open.track, s.dist, 'lat'), lon: at5(open.track, s.dist, 'lon') } : { lat: null, lon: null };
-    setDoc(doc(db, 'live', this.uid!), { sport: s.sport, at: serverTimestamp(), start: s.start, dist: Math.round(s.dist * 10) / 10, elapsed: Math.round(s.elapsed), v: Math.round(v * 100) / 100, still: !move, steps: run ? s.stepCount : 0, up: Math.round(s.up), left: s.route?.vis !== 'private' ? s.left : null, w: move ? Math.round(s.power ?? 0) : 0, grade: Math.round(s.grade * 10) / 10, routeKey: open?.key ?? null, routeName: open?.name ?? null, ...p }).catch(() => {}).finally(() => { this.liveBusy = false; });
+    setDoc(doc(db, 'live', this.uid!), { sport: s.sport, at: serverTimestamp(), start: s.start, dist: Math.round(s.dist * 10) / 10, elapsed: Math.round(s.elapsed), v: Math.round(v * 100) / 100, still: !move, steps: run ? s.stepCount : 0, up: Math.round(s.up), left: s.route?.vis !== 'private' ? s.left : null, w: move ? Math.round(s.power ?? 0) : 0, grade: Math.round(s.grade * 10) / 10, routeKey: open?.key ?? null, routeName: open?.name ?? null, ...(lookOk(this.profile?.look) ? { look: this.profile!.look } : {}), ...p }).catch(() => {}).finally(() => { this.liveBusy = false; });
   }
   private async stopLive() { if (!this.liveOn || !this.uid) return; this.liveOn = false; this.lastLive = 0; this.liveBusy = false; await deleteDoc(doc(db, 'live', this.uid)).catch(() => {}); }
 

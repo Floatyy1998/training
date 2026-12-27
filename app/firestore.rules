@@ -11,8 +11,13 @@ service cloud.firestore {
 
     // Profil: für Angemeldete sichtbar, damit man Freunde finden kann
     function profileOk(d) {
-      return d.keys().hasOnly(['name', 'handle', 'color', 'bio', 'createdAt'])
-        && text(d.name, 1, 40) && text(d.bio, 0, 160) && d.color.matches('^#[0-9a-f]{6}$');
+      return d.keys().hasOnly(['name', 'handle', 'color', 'bio', 'createdAt', 'look'])
+        && text(d.name, 1, 40) && text(d.bio, 0, 160) && d.color.matches('^#[0-9a-f]{6}$')
+        && (!('look' in d) || lookOk(d.look));
+    }
+    // Aussehen der Figur in der 3D-Welt: fester Aufbau, siehe src/lib/look.ts
+    function lookOk(v) {
+      return v is string && v.size() <= 64 && v.matches('^1[.][mf][0-9]{2}[.][0-4][0-3][0-9a-f]{2}([.][0-9a-f]{6}){5}$');
     }
     match /users/{uid} {
       allow get: if signed();
@@ -128,7 +133,8 @@ service cloud.firestore {
 
     match /live/{uid} {
       allow read: if own(uid) || friend(uid);
-      allow create, update: if own(uid) && request.resource.data.at == request.time;
+      allow create, update: if own(uid) && request.resource.data.at == request.time
+        && (!('look' in request.resource.data) || request.resource.data.look == null || lookOk(request.resource.data.look));
       allow delete: if own(uid);
     }
   }

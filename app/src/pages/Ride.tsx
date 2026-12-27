@@ -20,6 +20,7 @@ import { Plan } from '../components/Plan';
 import { Confirm, Fig, Finish, Icon, Note, Seg, useLoad } from '../components/ui';
 import type { Pin } from '../components/MapView';
 import Scene from '../components/Scene';
+import type { Rider } from '../components/World';
 import { Where } from '../components/Where';
 import { PulseFigs, ZoneNow } from '../components/HrZones';
 
@@ -147,9 +148,11 @@ function Cockpit() {
   const [msg, setMsg] = useState('');
   const bike = s.sport === 'bike', dev = bike ? trainer : belt, w = s.power, c = s.cadence, target = s.target, t = s.route?.track;
   const color = target !== null ? zoneColor(target, s.settings.ftp) : gradeColor(s.grade), gap = s.ghostGap, climb = t ? s.climb : null;
-  const mates = a.liveNow.filter(l => s.route && l.routeKey === s.route.key && l.sport === s.sport).map(l => ({ d: a.where(l, s.total).d, p: a.who(l.uid) }));
+  const mates = a.liveNow.filter(l => s.route && l.routeKey === s.route.key && l.sport === s.sport).map(l => { const g = a.where(l, s.total); return { d: g.d, v: l.still ? 0 : g.v, p: a.who(l.uid) }; });
   const runners: Runner[] = [...(s.ghost ? [{ d: s.ghostDist, color: s.ghost.color, name: s.ghost.name }] : []), ...mates.map(m => ({ d: m.d, color: m.p.color, name: m.p.name }))];
   const pins: Pin[] = t ? [...(s.ghost ? [{ id: 'ghost', ...at(t, s.ghostDist), color: s.ghost.color, name: s.ghost.name, ghost: true }] : []), ...mates.map(m => ({ id: m.p.uid, ...at(t, m.d), color: m.p.color, name: m.p.name })), { id: 'me', ...at(t, s.dist), color: '#d5dce8', name: 'Du', me: true, icon: s.sport }] : [];
+  const moving = s.status === 'running' && !s.autoPaused && dev.state === 'on' ? s.v * (s.demo ? DEMO_SPEED : 1) : 0;
+  const riders: Rider[] = [...(s.ghost ? [{ id: 'ghost', d: s.ghostDist, color: s.ghost.color, name: s.ghost.name, sport: s.sport, ghost: true, look: s.ghost.name === 'Deine Bestzeit' ? a.profile?.look : a.friends.find(f => f.name === s.ghost!.name && f.color === s.ghost!.color)?.look }] : []), ...mates.map(m => ({ id: m.p.uid, d: m.d, v: m.v, color: m.p.color, name: m.p.name, sport: s.sport, look: m.p.look })), { id: 'me', d: s.dist, v: moving, color: a.profile?.color ?? '#d5dce8', name: 'Du', sport: s.sport, me: true, look: a.profile?.look, cad: bike && moving ? c : null }];
   const wide = useWide(), [dark, setDark] = useState(false); useEffect(() => { scrollTo(0, 0); }, []);
   const st = s.steps[s.step], nx = s.steps[s.step + 1];
   const most = bike ? trainer.maxG : s.maxSlope, over = !!t && (bike || most > 0) && !s.demo && dev.state === 'on' && (bike ? s.load : s.grade) > most + .5 && !(bike && target !== null), wantInc = !bike && t ? Math.round(Math.max(0, Math.min(most, s.grade)) * 2) / 2 : null, setInc = belt.incline;
@@ -174,7 +177,7 @@ function Cockpit() {
       {over && <p className="todo">{s.shifted !== null ? 'Mehr Widerstand schafft dein Trainer nicht. Schalte leichter.' : `${bike ? 'Dein Trainer' : 'Dein Band'} schafft höchstens ${num(most)} %`}</p>}
     </section>
     {dark && <Dark close={() => setDark(false)} />}
-    {t && dark && <div className="map" />}{t && !dark && <Scene name={s.route!.name} routeKey={s.route!.key} track={t} pins={pins} inset={wide ? 380 : 0} follow={{ d: s.dist, v: s.status === 'running' && !s.autoPaused && dev.state === 'on' ? s.v * (s.demo ? DEMO_SPEED : 1) : 0 }} />}
+    {t && dark && <div className="map" />}{t && !dark && <Scene name={s.route!.name} routeKey={s.route!.key} track={t} pins={pins} inset={wide ? 380 : 0} follow={{ d: s.dist, v: moving }} riders={riders} sport={s.sport} hud={{ sport: s.sport, w, target, v: s.v, cad: c, hr: s.hr, grade: s.grade, gear: s.shifted, steps: s.stepCount, plan: s.planNow }} />}
     <section className="under">
       {!wide && shifter}
       {t && !wide && !dark && <Where name={s.route!.name} routeKey={s.route!.key} track={t} d={s.dist} />}

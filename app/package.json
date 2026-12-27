@@ -14,17 +14,21 @@
     "@fontsource-variable/sofia-sans": "^5.3.1",
     "@fontsource-variable/sofia-sans-condensed": "^5.3.1",
     "@mapbox/vector-tile": "^3.0.0",
+    "earcut": "^3.3.0",
     "firebase": "^13.5.1",
     "maplibre-gl": "^6.23.1",
     "pbf": "^5.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.8"
+    "react-router-dom": "^7.18.8",
+    "three": "^0.188.0"
   },
   "devDependencies": {
+    "@types/earcut": "^3.0.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
     "@types/web-bluetooth": "^0.0.22",
     "@vitejs/plugin-react": "^6.4.0",
     "playwright-core": "^1.66.1",

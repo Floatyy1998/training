@@ -1,10 +1,10 @@
 // Luftbilder: amtliche, offen nutzbare Dienste je Region. Wo keiner abdeckt, liegt ein Satellitenbild darunter
 import { at, length, type Track } from './geo.ts';
-type Box = [number, number, number, number]; // West, Süd, Ost, Nord
+export type Box = [number, number, number, number]; // West, Süd, Ost, Nord
 export type Region = { id: string; box: Box; max: number; credit: string; url: (z: number, x: number, y: number) => string };
 const M = 20037508.342789244;
-const wmts = (base: string, layer: string, set: string, style = 'default', format = 'image/jpeg') => (z: number, x: number, y: number) => `${base}?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=${style}&FORMAT=${format}&TILEMATRIXSET=${set}&TILEMATRIX=${z}&TILEROW=${y}&TILECOL=${x}`;
-const wms = (base: string, layer: string, px = 256) => (z: number, x: number, y: number) => { const s = 2 * M / 2 ** z; return `${base}?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&STYLES=&SRS=EPSG:3857&WIDTH=${px}&HEIGHT=${px}&FORMAT=image/jpeg&LAYERS=${layer}&BBOX=${x * s - M},${M - (y + 1) * s},${(x + 1) * s - M},${M - y * s}`; };
+export const wmts = (base: string, layer: string, set: string, style = 'default', format = 'image/jpeg') => (z: number, x: number, y: number) => `${base}?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=${style}&FORMAT=${format}&TILEMATRIXSET=${set}&TILEMATRIX=${z}&TILEROW=${y}&TILECOL=${x}`;
+export const wms = (base: string, layer: string, px = 256) => (z: number, x: number, y: number) => { const s = 2 * M / 2 ** z; return `${base}?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&STYLES=&SRS=EPSG:3857&WIDTH=${px}&HEIGHT=${px}&FORMAT=image/jpeg&LAYERS=${layer}&BBOX=${x * s - M},${M - (y + 1) * s},${(x + 1) * s - M},${M - y * s}`; };
 export const REGIONS: Region[] = [
   { id: 'fr', box: [-5.2, 41.3, 9.6, 51.1], max: 19, credit: '© IGN France', url: wmts('https://data.geopf.fr/wmts', 'ORTHOIMAGERY.ORTHOPHOTOS', 'PM', 'normal') },
   { id: 'at', box: [9.5, 46.35, 17.2, 49.05], max: 19, credit: '© basemap.at', url: (z, x, y) => `https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/${z}/${y}/${x}.jpeg` },
@@ -54,7 +54,7 @@ export async function tile(r: Region, z: number, x: number, y: number, signal?: 
   g.putImageData(p, 0, 0); return { data: await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer(), empty: false };
 }
 export const tileAt = (lat: number, lon: number, z: number) => { const n = 2 ** z; return [Math.floor((lon + 180) / 360 * n), Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n)]; };
-const inside = (b: Box, lat: number, lon: number) => lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3];
+export const inside = (b: Box, lat: number, lon: number) => lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3];
 /** Welche Dienste zeigen diese Strecke wirklich? sharp: der Großteil hat scharfe Bilder */
 export async function pick(t: Track): Promise<{ regions: Region[]; sharp: boolean }> {
   const spots = [.02, .25, .5, .75, .98].map(f => at(t, length(t) * f)), hit = spots.map(() => false);
