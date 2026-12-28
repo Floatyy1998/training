@@ -9,7 +9,7 @@ import type { Series } from './tcx';
 import { blockOk, ownPlan, type Block } from './workouts';
 import type { Part } from './parts';
 import { adapt, type Effort } from './adapt';
-import { dayOf, fitness, formWord, matchUp, planOk, plus, type Ride, type TrainPlan } from './coach';
+import { dayOf, fitness, formWord, matchUp, planOk, planWatch, plus, type Ride, type TrainPlan } from './coach';
 import { commentNotice, kudosNotice, notices, replyNotice } from './notices';
 import classicsRaw from './classics.json';
 
@@ -84,10 +84,11 @@ class Account extends Store {
       if (this.user !== u) return;
       this.friendships = list; this.watchLive(); this.emit();
     }, () => {}));
-    this.stops.push(onSnapshot(doc(db, 'users', u.uid, 'private', 'plan'), d => {
-      // Ohne Verbindung meldet die Datenbank zuerst „gibt es nicht“. Das darf keinen vorhandenen Plan überschreiben
-      if (!d.exists() && d.metadata.fromCache) return; const p = d.data(), mine = localPlan();
-      if (!p && mine) { save('trainingsplan', null); this.plan = mine; this.savePlan(mine).catch(() => save('trainingsplan', mine)); } else this.plan = planOk(p) ? p : null;
+    const news = planWatch(), slow = setTimeout(() => { if (this.plan === undefined && !this.planError) { this.planError = 'Die Datenbank antwortet nicht. Prüf deine Internetverbindung.'; this.emit(); } }, 12000);
+    // Mit includeMetadataChanges, sonst verschweigt Firebase die Bestätigung vom Server und die Seite lädt ewig
+    this.stops.push(() => clearTimeout(slow), onSnapshot(doc(db, 'users', u.uid, 'private', 'plan'), { includeMetadataChanges: true }, d => {
+      const x = news(d.exists(), d.metadata.fromCache, d.data()); if (!x) return; const mine = localPlan();
+      if (x.none && mine) { save('trainingsplan', null); this.plan = mine; this.savePlan(mine).catch(() => save('trainingsplan', mine)); } else this.plan = x.plan;
       this.planError = ''; this.emit();
     }, e => { this.planError = failText(e); this.emit(); }));
     this.stops.push(onSnapshot(collection(db, 'users', u.uid, 'workouts'), snap => {

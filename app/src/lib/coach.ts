@@ -162,4 +162,12 @@ export function spread(rides: Ride[], today: string, days = 28) {
 }
 /** Vorauswahl für „Wie viel trainierst du gerade?“ aus den letzten vier Wochen */
 export const levelFrom = (rides: Ride[], today: string): Level | null => { const w = weekly(rides, today, 5).slice(0, 4), h = w.reduce((s, x) => s + x.dur, 0) / 4 / 3600; return !w.some(x => x.n) ? null : h < 2 ? 0 : h < 5 ? 1 : 2; };
+/** Wertet die Meldungen der Datenbank zum Plan aus. Ohne Verbindung meldet sie zuerst „gibt es nicht“, das zählt erst, wenn der Server es bestätigt. null heißt: nichts Neues */
+export function planWatch() {
+  let last: string | undefined;
+  return (exists: boolean, fromCache: boolean, data: unknown): { plan: TrainPlan | null; none: boolean } | null => {
+    if (!exists && fromCache) return null; const key = JSON.stringify(data ?? null); if (key === last) return null;
+    last = key; return { plan: planOk(data) ? data : null, none: !data };
+  };
+}
 export const planOk = (p: unknown): p is TrainPlan => { const x = p as TrainPlan | null; return !!x && x.v === 1 && Array.isArray(x.sessions) && Array.isArray(x.phases) && Array.isArray(x.days) && x.days.length === 7 && x.sessions.every(s => !!unitByRef(s.ref)) && GOALS.some(g => g.id === x.goal); };

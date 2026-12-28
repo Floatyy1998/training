@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { between, dayOf, delay, ease, fitness, formWord, GOALS, info, levelFrom, makePlan, matchUp, mondayOf, noon, planOk, plus, spread, weekInfo, weekly, WEEKS, type GoalId, type Level, type Ride, type Wish } from '../src/lib/coach.ts';
+import { between, dayOf, delay, ease, fitness, formWord, GOALS, info, levelFrom, makePlan, matchUp, mondayOf, noon, planOk, planWatch, plus, spread, weekInfo, weekly, WEEKS, type GoalId, type Level, type Ride, type Wish } from '../src/lib/coach.ts';
 import { unitByRef } from '../src/lib/library.ts';
 import { powerZones } from '../src/lib/metrics.ts';
 import { headline, judge } from '../src/lib/results.ts';
@@ -75,4 +75,10 @@ test('Testwert zum Vergleichen', () => {
 });
 test('Beispieldaten sind vollständig und liegen nie in der Zukunft', () => {
   for (let i = 0; i < 14; i++) { const now = noon(plus('2027-03-20', i)), { plan, rides } = sample(now), today = dayOf(now); assert.ok(planOk(plan)); assert.ok(rides.length > 40 && rides.every(r => dayOf(r.start) < today && (r.sport === 'run' || r.zones!.length === 7))); const m = matchUp(plan, rides, today); assert.ok(['fertig', 'anders', 'verpasst'].every(s => m.some(x => x.state === s))); assert.notEqual(formWord(fitness(rides, today)).id, 'neu'); }
+});
+
+test('Kein Plan im Konto: erst der Server entscheidet, danach lädt die Seite nicht mehr', () => {
+  const w = planWatch(); assert.equal(w(false, true, undefined), null); assert.deepEqual(w(false, false, undefined), { plan: null, none: true }); assert.equal(w(false, false, undefined), null);
+  const p = ALL[0].p, v = planWatch(); assert.equal(v(true, true, p)?.plan, p); assert.equal(v(true, false, structuredClone(p)), null, 'Bestätigung ändert nichts'); assert.equal(v(false, true, undefined), null, 'ohne Verbindung bleibt der Plan');
+  assert.deepEqual(v(true, false, { v: 2 }), { plan: null, none: false });
 });
