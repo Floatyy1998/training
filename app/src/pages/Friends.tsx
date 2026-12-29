@@ -14,7 +14,7 @@ export function Friends() {
   const a = useStore(account), [q, setQ] = useState(''), [hits, setHits] = useState<Profile[] | null>(null), [err, setErr] = useState(''), [copied, setCopied] = useState(false);
   const go = async (e: React.FormEvent) => { e.preventDefault(); setErr(''); try { setHits(await a.search(q)); } catch (x) { setErr(failText(x)); } };
   const open = a.friendships.filter(f => !f.ok);
-  return <main className="page mid"><h1>Freunde</h1>
+  return <main className="page mid friends"><h1>Freunde</h1>
     <form className="search" onSubmit={go}><label>Benutzername<input value={q} onChange={e => setQ(e.target.value)} autoCapitalize="none" autoComplete="off" placeholder="zum Beispiel bergziege" /></label><button className="btn main big">Suchen</button></form>
     <Note bad>{err}</Note>
     {hits && (hits.length ? <ul className="people">{hits.map(p => <Row key={p.uid} p={p} />)}</ul> : <Note>Niemand gefunden. Der Anfang des Benutzernamens muss stimmen, mindestens 2 Zeichen.</Note>)}

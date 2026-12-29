@@ -1,4 +1,5 @@
 // Bausätze der 3D-Welt, Teil 2: Zeichnen mit three. Nur auf der Seite; der Worker bindet worldkitbau.ts ein
+import { weltdatei } from './weltquelle';
 import { BufferAttribute, BufferGeometry, Color, CustomBlending, DataTexture, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, InstancedInterleavedBuffer, InstancedMesh, InterleavedBuffer, InterleavedBufferAttribute, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshDepthMaterial, MeshLambertMaterial, MeshStandardMaterial, RGBADepthPacking, NoColorSpace, OneFactor, OneMinusSrcAlphaFactor, RepeatWrapping, RGBAFormat, ShaderChunk, Sphere, SrcAlphaFactor, SRGBColorSpace, Vector3, Vector4, type Material, type Texture } from 'three';
 import { Bildlader, kopie } from './bildlader';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -188,7 +189,7 @@ const zurueck = <X>(m: Ablage<X>, k: string, weg: (x: X) => void) => { const e =
 
 /** Lädt einen Bausatz aus public/models/bau: erst nur, was die Grafikstufe braucht. Sparsam lädt weder Modelle noch Relief */
 export async function ladeKit(name: string, tier: Tier, opt: { /** Ordner mit Schrägstrich am Ende */ pfad?: string; /** Schärfe schräg gesehener Flächen, 1 bis 16 */ aniso?: number } = {}): Promise<Kit> {
-  const pfad = opt.pfad ?? import.meta.env.BASE_URL + 'models/bau/', info = await holeJson<Info>(pfad + name + '.json'), P = plan(info), R = info.regeln, lader = new Bildlader();
+  const pfad = opt.pfad ?? weltdatei('models/bau/'), info = await holeJson<Info>(pfad + name + '.json'), P = plan(info), R = info.regeln, lader = new Bildlader();
   const arten = P.arten, kach = arten.map(a => ({ w: info.kacheln[a.kachel], m: a.mauer && (a.abplatzen ?? 0) > 0 ? info.kacheln[a.mauer] : undefined })), dks = P.daecher.map(d => info.kacheln[d.kachel]), geliehen: string[] = [], noise = rauschen(), fa = (i: number) => i ? String(i) : '';
   const B: Record<string, { t: Texture; gross: boolean }> = {}, geo: Record<string, BufferGeometry> = {}; let geladen = false, tot = false, /** Die Datei mit den plastischen Teilen fehlt: dann stehen die Häuser überall in der flachen Fassung */ flachNur = false;
   /** Sorgt dafür, dass im Fach `fach` ein Bild liegt; ein kleines wird nur ersetzt, wenn das große verlangt ist */

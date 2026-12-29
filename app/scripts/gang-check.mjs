@@ -1,4 +1,4 @@
-// Virtuelle Gänge und Zwift Click: node scripts/gang-check.mjs <Bilderordner> [Adresse] [Fälle]. Das Testkonto der Brücke wird am Ende gelöscht
+// Virtuelle Gänge und Zwift Click: node scripts/gang-check.mjs <Bilderordner> [Adresse] [Fälle]. Der Fall bruecke legt ein echtes Testkonto an und läuft deshalb nur, wenn er genannt wird
 import { chromium } from 'playwright-core';
 import { mock } from './mock.mjs';
 const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', only = process.argv[4]?.split(','); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
@@ -9,7 +9,7 @@ const sim = p => p.evaluate(() => { const s = window.__sent.filter(b => b[0] ===
 const gear = p => p.locator('.lead .gear b').innerText().then(t => +t.match(/\d+/)[0]);
 const row = (p, n) => p.locator('.device', { hasText: n }), link = (p, n) => row(p, n).getByRole('button', { name: 'Verbinden', exact: true }).click();
 const slope = p => p.locator('.trio div', { hasText: 'Steigung' }).locator('b').innerText().then(t => +t.replace(',', '.').replace('−', '-').replace(/[^\d.-]/g, ''));
-const ready = async (p, route = 'c.alpe-dhuez') => { await p.goto(url + '/fahren' + (route ? '?strecke=' + route : '')); if (!route) await p.getByRole('button', { name: 'Rad', exact: true }).click().catch(() => {}); await link(p, 'Radtrainer'); await p.getByText('KICKR TEST').waitFor(); };
+const ready = async (p, route = 'c.alpe-dhuez') => { await p.goto(url + '/fahren' + (route ? '?strecke=' + route : '')); if (!route) await p.getByRole('button', { name: 'Rad', exact: true }).click().catch(() => {}); await link(p, 'Radtrainer'); await p.getByText('KICKR TEST', { exact: true }).waitFor(); };
 const cases = {
   async click() {
     const p = await open('bike'); await ready(p); ok('Schaltung ist zuerst aus', !await p.getByLabel('Virtuell schalten').isChecked());
@@ -23,23 +23,24 @@ const cases = {
     await p.getByRole('button', { name: 'Strecke', exact: true }).click(); ok('Danach wieder derselbe Gang', await gear(p) === 8); await p.evaluate(() => { window.__bike.cad = 115; }); for (let i = 0; i < 20; i++) await p.keyboard.press('ArrowUp'); await p.getByText('Schalte leichter.').waitFor(); await p.waitForTimeout(3000); ok('Höchstens Gang 24', await gear(p) === 24 && await p.getByRole('button', { name: 'Schwerer' }).isDisabled()); ok('Trainer an der Grenze', await sim(p) === 20 && await p.getByText('Schalte leichter.').count() === 1, `${await sim(p)} %`);
     await p.getByRole('button', { name: 'Beenden', exact: true }).click(); await p.getByRole('button', { name: 'Wirklich beenden?' }).click(); await p.getByRole('heading', { name: 'Training beendet' }).waitFor(); await p.waitForTimeout(700); ok('Beenden zeigt die Zusammenfassung, Trainer ist frei', await sim(p) === 0, `${await sim(p)} %`);
   },
-  // Feste Watt von Hand, nach Watt-Plan und in True Zone 2: Schalten darf nichts bewirken
+  // Feste Watt von Hand, nach Watt-Plan und im Zonentraining: Schalten darf nichts bewirken
   async watt() {
     const last = p => p.evaluate(() => { const s = window.__sent.filter(b => b[0] === 0x11 || b[0] === 0x05); return { n: s.length, art: s.at(-1)[0] === 5 ? 'Watt' : 'Steigung', w: s.at(-1)[1] | s.at(-1)[2] << 8 }; });
     const aus = async (p, name, want) => {
       await p.getByText('Schaltung aus, dein Trainer hält die Watt.').waitFor(); await p.waitForTimeout(1200); const a = await last(p); for (const d of [1, 1, 1, -1, -1, -1, -1, 1]) await click(p, d); await p.waitForTimeout(1500); const z = await last(p);
       ok(name + ': Trainer hält die Watt', a.art === 'Watt' && (!want || a.w === want), a.w + ' Watt'); ok(name + ': 8-mal Click, kein neuer Befehl', z.n === a.n && z.w === a.w); ok(name + ': kein Gang, keine Schaltknöpfe', await p.locator('.gear,.shifter').count() === 0);
     };
-    const start = async (p, plan) => { await ready(p); await p.getByLabel('Virtuell schalten').check(); await link(p, 'Zwift Click'); await p.getByText('Drück zum Ausprobieren').waitFor(); if (plan) await p.getByLabel('Training wählen').selectOption(plan); await p.getByRole('button', { name: 'Losfahren', exact: true }).click(); await p.locator('.trio').waitFor(); };
+    /** plan: Weg zum Training in Klicks, die Geräte bleiben dabei verbunden */
+    const start = async (p, plan) => { await ready(p); await p.getByLabel('Virtuell schalten').check(); await link(p, 'Zwift Click'); await p.getByText('Drück zum Ausprobieren').waitFor(); if (plan) await plan(p); await p.getByRole('button', { name: 'Losfahren', exact: true }).click(); await p.locator('.trio').waitFor(); };
     const hand = async () => {
       const p = await open('bike', 390, 844); await start(p); await click(p, 1); await click(p, 1); const g = await gear(p); await p.getByRole('button', { name: 'Feste Watt halten' }).click(); await aus(p, 'Feste Watt', 150); await p.screenshot({ path: out + '/gang-watt-handy.png' });
       await p.getByRole('button', { name: 'Pause' }).click(); await click(p, 1); await p.getByRole('button', { name: 'Weiter' }).click(); await aus(p, 'Nach einer Pause', 150);
       await p.getByRole('button', { name: /^10(,0)? Watt mehr/ }).click(); await p.getByText('Ziel 160 Watt').waitFor(); await aus(p, 'Watt von Hand geändert', 160);
       await p.getByRole('button', { name: 'Strecke', exact: true }).click(); await p.locator('.lead .gear').waitFor(); await p.waitForTimeout(1200); ok('Zurück zur Strecke: alter Gang, Steigung zählt wieder', await gear(p) === g && (await last(p)).art === 'Steigung', 'Gang ' + g); await click(p, 1); ok('Schalten geht wieder', await gear(p) === g + 1);
     };
-    const plan = async () => { const p = await open('bike'); await p.goto(url + '/fahren?strecke=c.alpe-dhuez'); const o = p.getByLabel('Training wählen').locator('optgroup option').first(); await o.waitFor({ state: 'attached' }); await start(p, await o.getAttribute('value')); await aus(p, 'Watt-Plan'); await p.screenshot({ path: out + '/gang-watt-pc.png' }); };
+    const plan = async () => { const p = await open('bike'); await start(p, async p => { await p.getByRole('link', { name: 'Training aussuchen' }).click(); await p.getByRole('link', { name: /^Tempo/ }).click(); await p.getByRole('link', { name: /^30 Minuten am Stück/ }).click(); await p.getByRole('button', { name: 'Training fahren' }).click(); await p.locator('.chosen').waitFor(); }); ok('Watt-Plan: Strecke bleibt beim Aussuchen', await p.locator('.scene').count() === 1); await aus(p, 'Watt-Plan'); await p.screenshot({ path: out + '/gang-watt-pc.png' }); };
     const puls = async () => { const p = await open('bike'); await p.addInitScript(strap); await p.goto(url + '/datenschutz'); await p.evaluate(() => localStorage.setItem('settings', JSON.stringify({ hrMax: 190, ftp: 200, pace: 5 })));
-      await ready(p); await link(p, 'Pulsgurt'); await p.getByText('GURT-TEST').waitFor(); await p.getByLabel('Virtuell schalten').check(); await link(p, 'Zwift Click'); await p.getByText('Drück zum Ausprobieren').waitFor(); await p.getByLabel('Training wählen').selectOption('zone2'); await p.getByRole('button', { name: 'Losfahren', exact: true }).click(); await aus(p, 'True Zone 2'); };
+      await ready(p); await link(p, 'Pulsgurt'); await p.getByText('GURT-TEST').waitFor(); await p.getByLabel('Virtuell schalten').check(); await link(p, 'Zwift Click'); await p.getByText('Drück zum Ausprobieren').waitFor(); await p.getByRole('link', { name: 'Training aussuchen' }).click(); await p.getByRole('link', { name: /^Zonentraining/ }).click(); await p.getByRole('button', { name: /^Zone 2/ }).click(); await p.getByRole('button', { name: 'Training fahren' }).click(); await p.locator('.chosen').waitFor(); await p.getByRole('button', { name: 'Losfahren', exact: true }).click(); await aus(p, 'Zonentraining'); };
     for (const x of await Promise.allSettled([hand(), plan(), puls()])) if (x.reason) ok('Ablauf', false, x.reason.message.slice(0, 300));
   },
   async v2() {
@@ -63,4 +64,4 @@ const cases = {
     await P.close(); if (made) { await H.goto(url + '/einstellungen'); await H.getByRole('button', { name: 'Konto löschen' }).click(); await H.getByLabel('Passwort zur Bestätigung').fill(pw); await H.getByRole('button', { name: 'Konto endgültig löschen' }).click(); await H.locator('text=Melde dich an').waitFor().then(() => ok('Testkonto gelöscht', true), () => ok('Testkonto gelöscht', false)); }
   },
 };
-await Promise.all(Object.entries(cases).filter(([k]) => !only || only.includes(k)).map(([k, f]) => f().catch(e => ok('Ablauf ' + k, false, e.message.slice(0, 300))))); await b.close(); process.exit(bad ? 1 : 0);
+await Promise.all(Object.entries(cases).filter(([k]) => only ? only.includes(k) : k !== 'bruecke').map(([k, f]) => f().catch(e => ok('Ablauf ' + k, false, e.message.slice(0, 300))))); await Promise.race([b.close(), new Promise(r => setTimeout(r, 3000))]); process.exit(bad ? 1 : 0);

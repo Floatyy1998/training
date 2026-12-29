@@ -25,6 +25,18 @@ export function ownRatio(speed: number | null, cad: number | null, watts: number
   if (!speed || !cad || cad < 45 || (watts ?? 0) < 25) return null;
   const q = speed / (cad / 60 * WHEEL); return q >= .8 && q <= 6.5 ? q : null;
 }
+/** Merkt sich die letzten Sekunden und gibt die Übersetzung nur heraus, wenn Tempo und Trittfrequenz so lange ruhig waren.
+ *  Der KICKR CORE schätzt die Trittfrequenz und hinkt beim Antreten und Abbremsen Sekunden hinterher */
+export class Steady {
+  private seen: { t: number; v: number; c: number }[] = [];
+  add(t: number, speed: number | null, cad: number | null, watts: number | null) {
+    const q = ownRatio(speed, cad, watts); if (q === null) { this.seen = []; return null; }
+    this.seen.push({ t, v: speed!, c: cad! }); while (t - this.seen[0].t > 6) this.seen.shift();
+    const calm = (a: number[]) => (Math.max(...a) - Math.min(...a)) / a[a.length - 1] < .07;
+    return t - this.seen[0].t >= 5 && calm(this.seen.map(s => s.v)) && calm(this.seen.map(s => s.c)) ? q : null;
+  }
+  clear() { this.seen = []; }
+}
 export const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
 
 export type Press = { up: boolean; down: boolean };

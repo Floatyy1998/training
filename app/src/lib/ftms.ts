@@ -53,6 +53,13 @@ const i16 = (v: number) => [v & 255, v >> 8 & 255];
 export const cmdPower = (w: number) => [0x05, ...i16(Math.round(w))];
 /** Simulation: Wind 0, Steigung in %, Rollwiderstand 0,004, Luft 0,51 */
 export const cmdGrade = (g: number) => [0x11, 0, 0, ...i16(Math.round(g * 100)), 40, 51];
+// Eigener Kanal von Wahoo im Dienst für die Leistung. Jeder KICKR kennt ihn, auch die ohne FTMS. Dieselben Werte wie bei cmdGrade, nur anders verpackt
+export const wahooOpen = [0x20, 0xEE, 0xFC];
+export const wahooPower = (w: number) => [0x42, ...i16(Math.round(w))];
+/** Simulation einschalten: Gewicht von Fahrer und Rad, Rollwiderstand 0,004, Luft 0,51. Nach festen Watt nötig, bevor wieder eine Steigung gilt */
+export const wahooSim = (kg: number) => [0x43, ...i16(Math.round(kg * 100)), ...i16(40), ...i16(510)];
+export const wahooCalm = [0x47, ...i16(32768)];
+export const wahooGrade = (g: number) => [0x46, ...i16(Math.max(0, Math.min(65535, Math.round((g / 100 + 1) * 32768))))];
 /** Tempo des Laufbands in km/h */
 export const cmdSpeed = (kmh: number) => { const n = Math.round(kmh * 100); return [0x02, n & 255, n >> 8]; };
 export const cmdStart = [0x07], cmdStop = [0x08, 1], cmdPause = [0x08, 2];

@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { ascent, at, buildTrack, climbs, decode, encode, length } from '../src/lib/geo.ts';
-import { cmdGrade, cmdIncline, cmdPower, cyclingPower, heartRate, indoorBike, treadmill } from '../src/lib/ftms.ts';
+import { cmdGrade, cmdIncline, cmdPower, cyclingPower, heartRate, indoorBike, treadmill, wahooCalm, wahooGrade, wahooOpen, wahooPower, wahooSim } from '../src/lib/ftms.ts';
 import { bestAvg, normalized, rideStep, tss } from '../src/lib/metrics.ts';
-import { parseTime, STARTER, totalTime, unfold } from '../src/lib/workouts.ts';
+import { ownPlan, parse, parseTime, perSecond, planSteps, totalTime, unfold, wattsAt, type Block, type Step } from '../src/lib/workouts.ts';
 import { tcx } from '../src/lib/tcx.ts';
-import { clickPress, gearGrade, ownRatio, RATIOS, WHEEL } from '../src/lib/gears.ts';
+import { clickPress, gearGrade, ownRatio, RATIOS, Steady, WHEEL } from '../src/lib/gears.ts';
 const dv = (...b: number[]) => new DataView(Uint8Array.from(b).buffer);
 const line = (n: number, g: (i: number) => number) => { let e = 100; return Array.from({ length: n }, (_, i) => { if (i) e += 111.195 * g(i) / 100; return [47 + i * .001, 8, e] as [number, number, number]; }); };
 
@@ -36,7 +36,7 @@ test('Trittfrequenz mit Zählerüberlauf', () => { const a = cyclingPower(dv(0x2
 test('Puls 8 und 16 Bit', () => { assert.equal(heartRate(dv(0, 142)), 142); assert.equal(heartRate(dv(1, 142, 0)), 142); });
 test('Steuerbefehle', () => { assert.deepEqual(cmdPower(300), [5, 44, 1]); assert.deepEqual(cmdGrade(8.5), [0x11, 0, 0, 82, 3, 40, 51]); assert.deepEqual(cmdGrade(-2), [0x11, 0, 0, 56, 255, 40, 51]); assert.deepEqual(cmdIncline(4.5), [3, 45, 0]); });
 test('Leistungswerte', () => { const w = Array(3600).fill(200); assert.equal(Math.round(normalized(w)), 200); assert.equal(Math.round(tss(3600, 200, 200)), 100); assert.equal(bestAvg([...Array(60).fill(100), ...Array(60).fill(300)], 60), 300); });
-test('Trainings', () => { assert.equal(totalTime(unfold(STARTER[0].b)), 600 + 5 * 300 + 300); assert.equal(parseTime('1:30'), 90); assert.equal(parseTime('5'), 300); assert.equal(parseTime('2,5'), 150); assert.equal(parseTime('x'), null); });
+test('Trainings', () => { const old: Block[] = [[1, 600, 120, 0, 100], [5, 180, 220, 120, 110], [1, 300, 100, 0, 100]]; assert.equal(totalTime(unfold(old)), 600 + 5 * 300 + 300); assert.ok(!ownPlan(old) && !ownPlan([]) && ownPlan([[1, 600, 125, 0, 100]])); assert.equal(parseTime('1:30'), 90); assert.equal(parseTime('5'), 300); assert.equal(parseTime('2,5'), 150); assert.equal(parseTime('x'), null); });
 test('TCX maskiert Namen', () => assert.ok(tcx({ sport: 'bike', name: 'A<b>&', start: 0, dur: 1, dist: 1, kcal: 1 }, { t: [0], d: [0], v: [1], w: [1], c: [1], g: [0] }, null, null).includes('A&#60;b&#62;&#38;')));
 test('Ersatzkachel ist wirklich durchsichtig', async () => {
   const { inflateSync } = await import('node:zlib'), { CLEAR } = await import('../src/lib/imagery.ts');
@@ -135,19 +135,89 @@ test('Zone jetzt und Zeit in jeder Zone', async () => {
   assert.deepEqual(zoneTimes([0, 10, 20, 30], [80, 120, 0, 175], 45, 190), [10, 0, 10, 0, 0, 15]);
 });
 
-test('True Zone 2: Watt aus der FTP, Puls bleibt unter Zone 3', async () => {
-  const { floor, guard, stepsOf, watch, zone2, Z2_MAIN } = await import('../src/lib/zone2.ts');
-  const st = stepsOf(zone2('bike', 200, 60)); assert.equal(totalTime(st), 3600); assert.equal(st[Z2_MAIN].w, 130); assert.equal(st[Z2_MAIN].name, 'Zone 2');
-  const run = (at: (t: number) => number | null, secs: number, k = 1) => { let g = guard(k); for (let t = 0; t < secs; t += .25) g = watch(g, at(t), .25, 132, floor('bike'), true); return g.k; };
-  assert.equal(run(() => 120, 1200), 1); // mitten in Zone 2: nichts tun
-  assert.ok(run(() => 131, 60) < 1); // nah an Zone 3: leichter
-  assert.equal(run(() => 150, 3600), floor('bike')); // nie unter die Grenze
-  assert.equal(run(() => 115, 3600, .8), 1); // wieder zurück, nie über den Startwert
-  assert.equal(run(() => null, 3600, .8), .8); // ohne Puls bleibt es
+test('Zonentraining: Watt aus der FTP, Puls bleibt unter der nächsten Zone', async () => {
+  const { fitMinutes, floor, guard, minutesOf, stepsOf, watch, zoneSteps, zoneWorkout } = await import('../src/lib/zones.ts');
+  const st = stepsOf(zoneWorkout(2, 60), 'bike', 200), main = st.find(x => x.hr)!; assert.equal(totalTime(st), 3600); assert.equal(main.w, 130); assert.equal(main.name, 'Zone 2'); assert.equal(main.s, 2700);
+  // Jede Zone in jeder Dauer: geht auf, wird mit jeder Zone härter, der Puls regelt nur in der Zone selbst
+  let before = 0; for (let n = 1; n <= 5; n++) {
+    for (const m of minutesOf(n)) for (const sport of ['bike', 'run'] as const) { const l = zoneSteps(sport, 200, n, m); assert.equal(totalTime(l), m * 60, `Zone ${n}, ${m} Min.`); assert.ok(l.every(x => x.s > 0 && x.w > 0 && !!x.hr === x.name.startsWith('Zone'))); assert.ok(!l[0].hr && !l.at(-1)!.hr); assert.ok(l.filter(x => x.hr).reduce((a, x) => a + x.s, 0) >= m * 60 * .28, `Zone ${n}, ${m} Min.`); }
+    const w = zoneSteps('bike', 200, n, minutesOf(n)[0]).find(x => x.hr)!.w; assert.ok(w > before); before = w; assert.equal(zoneSteps('run', 200, n, minutesOf(n)[0]).find(x => x.hr)!.w, 100);
+  }
+  assert.equal(fitMinutes(5, 120), 45); assert.equal(fitMinutes(2, 40), 45); assert.equal(zoneWorkout(4, 90).pulse!.min, 60);
+  for (const hi of [113, 132, 151, 170, 190]) {
+    const run = (at: (t: number) => number | null, secs: number, k = 1) => { let g = guard(k); for (let t = 0; t < secs; t += .25) g = watch(g, at(t), .25, hi, floor('bike'), true); return g.k; };
+    assert.equal(run(() => hi - 12, 1200), 1); // mitten in der Zone: nichts tun
+    assert.ok(run(() => hi - 1, 60) < 1); // nah an der Grenze: leichter
+    assert.equal(run(() => hi + 18, 3600), floor('bike')); // nie unter die Grenze
+    assert.equal(run(() => hi - 17, 3600, .8), 1); // wieder zurück, nie über den Startwert
+    assert.equal(run(() => null, 3600, .8), .8); // ohne Puls bleibt es
+  }
   let g = guard(), hr = 95, over = 0; for (let t = 0; t < 3600; t += .25) { hr += (70 + 68 * g.k + 8 * t / 3600 - hr) * .25 / 45; g = watch(g, Math.round(hr), .25, 132, floor('bike'), true); if (t > 600 && hr > 132.5) over++; }
   assert.ok(over === 0 && g.k > .65 && g.k < .85, `${over} ${g.k}`);
 });
 
+test('Pläne als Text: Rampen, Serien, freie Abschnitte, Stufentest', () => {
+  const l = planSteps('10m 45>70, 2x(2x(40s 115, 20s 50), 3m 50), 5m ~112 Alles, 5m 50>40', 200);
+  assert.deepEqual(l.map(x => x.s), [600, 40, 20, 40, 20, 180, 40, 20, 40, 20, 180, 300, 300]); assert.deepEqual([l[0].w, l[0].to, l[0].name], [90, 140, 'Einfahren']); assert.equal(l[1].name, 'VO₂max 1 von 2, Serie 1'); assert.equal(l[8].name, 'VO₂max 2 von 2, Serie 2');
+  assert.deepEqual([l[2].name, l[2].part], ['Erholung', 3]); assert.deepEqual([l[11].free, l[11].name, l[11].w], [true, 'Alles', 225]); assert.equal(l[12].name, 'Ausfahren');
+  // Rampe: beginnt unten, endet oben, nur Fünferschritte
+  assert.equal(wattsAt(l[0], 600), 90); assert.equal(wattsAt(l[0], 0), 140); assert.equal(wattsAt(l[0], -3), 140); let was = 90; for (let r = 600; r >= 0; r--) { const w = wattsAt(l[0], r); assert.ok(w === was || w === was + 5); was = w; }
+  const sec = perSecond(l); assert.equal(sec.length, totalTime(l)); assert.ok(sec.every(Number.isFinite));
+  const r = planSteps('5m 45 Einfahren, @100+20, 5m 40', 200), s = r.filter(x => x.ladder); assert.deepEqual(s.slice(0, 3).map(x => x.w), [100, 120, 140]); assert.ok(s.at(-1)!.w >= 380 && s.every(x => x.s === 60 && x.test));
+  for (const bad of ['', '10m', '10 90', '3x(5m 90', '5m 90,', '5m 90 foo)', 'x']) assert.throws(() => parse(bad), bad);
+});
+
+test('Sammlung: 10 bis 15 Einheiten je Kategorie, und jede passt hinein', async () => {
+  const { CATS, LIBRARY, unitsOf } = await import('../src/lib/library.ts'); assert.equal(CATS.length, 7); // dazu kommt das Zonentraining
+  assert.equal(new Set(LIBRARY.map(u => u.cat + '/' + u.id)).size, LIBRARY.length); assert.equal(new Set(LIBRARY.map(u => u.cat + u.plan)).size, LIBRARY.length);
+  const sum = (l: Step[]) => totalTime(l);
+  for (const c of CATS) {
+    const units = unitsOf(c.id); assert.ok(units.length >= 10 && units.length <= 15, `${c.name}: ${units.length}`); assert.equal(new Set(units.map(u => u.name)).size, units.length, c.name);
+    for (const u of units) {
+      const n = `${c.name}, ${u.name}`, l = planSteps(u.plan, 200), t = sum(l), pct = (x: Step) => x.pct ?? 0; assert.ok(u.text.length > 20 && l.every(x => x.s > 0 && x.w > 0 && x.w <= 450), n); assert.equal(!!u.test, c.id === 'tests', n);
+      if (c.id === 'tests') { assert.ok(l.some(x => x.test), n); assert.ok(l.every(x => !x.test || x.free || x.ladder), n); continue; }
+      assert.ok(pct(l[0]) <= 65 && pct(l.at(-1)!) <= 55, n + ': locker anfangen und aufhören');
+      if (c.id === 'kurz') { assert.ok(t < 35 * 60, `${n}: ${t / 60}`); continue; }
+      // Alles außer Ein- und Ausfahren und Erholung liegt im Bereich der Kategorie. Kurze Spitzen bis 30 Sekunden dürfen darüber
+      const core = l.slice(1, -1).filter(x => x.part === 1 && x.s > 30 || x.part === 1 && c.id === 'vo2max'), inside = core.filter(x => pct(x) >= c.pct![0] && pct(x) <= c.pct![1]); assert.deepEqual(core.filter(x => !inside.includes(x)), [], n);
+      const need = { grundlage: 45, tempo: 20, sweetspot: 18, schwelle: 18, vo2max: 10 }[c.id as 'tempo'] * 60; assert.ok(sum(inside) >= need, `${n}: ${sum(inside) / 60} Min. im Bereich`); if (c.id === 'grundlage') assert.ok(t >= 3600, n);
+    }
+  }
+});
+
+test('Regler vor dem Start: 100 % ist genau der Plan, sonst ändern sich alle Watt gemeinsam', async () => {
+  const { LIBRARY, toWorkout } = await import('../src/lib/library.ts'), { stepsOf, zoneWorkout } = await import('../src/lib/zones.ts');
+  for (const u of LIBRARY) for (const ftp of [120, 200, 287]) {
+    const base = stepsOf(toWorkout(u), 'bike', ftp); assert.deepEqual(stepsOf({ ...toWorkout(u), scale: 100 }, 'bike', ftp), base, u.name);
+    for (const scale of [50, 73, 110, 150]) {
+      const l = stepsOf({ ...toWorkout(u), scale }, 'bike', ftp), n = `${u.name}, ${scale} %`, rung = l.filter(x => x.ladder);
+      if (rung.length) { const by = rung[1].w - rung[0].w; assert.ok(by > 0 && rung.every((x, i) => !i || x.w - rung[i - 1].w === by), n); assert.ok(rung.at(-1)!.w >= ftp * 1.9 - by, n + ': reicht bis ganz oben'); assert.ok(Math.abs(rung[0].w - base.find(x => x.ladder)!.w * scale / 100) <= .5, n); continue; }
+      assert.deepEqual(l.map(x => [x.s, x.name, x.part, x.free, x.test]), base.map(x => [x.s, x.name, x.part, x.free, x.test]), n);
+      l.forEach((x, i) => { assert.ok(Math.abs(x.w - base[i].w * scale / 100) <= .5 && Number.isInteger(x.w), n); if (x.to !== undefined) { assert.ok(Math.abs(x.to - base[i].to! * scale / 100) <= .5, n); for (const [r, w] of [[x.s, x.w], [0, x.to]]) assert.ok(Math.abs(wattsAt(x, r) - w) <= 2.5, n); } });
+    }
+  }
+  const z = (scale: number | undefined, sport: 'bike' | 'run') => stepsOf({ ...zoneWorkout(2, 60), scale }, sport, 200).map(x => x.w); assert.deepEqual(z(undefined, 'bike'), [90, 110, 130, 90]); assert.deepEqual(z(110, 'bike'), [99, 121, 143, 99]); assert.deepEqual(z(110, 'run'), z(100, 'run'));
+  assert.deepEqual(stepsOf({ id: 'x', name: 'x', b: [[2, 60, 205, 60, 100]], scale: 90 }, 'bike', 200).map(x => x.w), [185, 90, 185, 90]);
+});
+
+test('Leistungstests auswerten', async () => {
+  const { judge } = await import('../src/lib/results.ts'), flat = (...p: [number, number][]) => p.flatMap(([s, w]) => Array(s).fill(w)), none: number[] = [];
+  const ramp = judge('ramp', flat([300, 90], [60, 100], [60, 120], [60, 140], [60, 160], [30, 180], [300, 80]), none, [[300, 570, -1]], 80); assert.equal(ramp.ftp, Math.round((160 * 30 + 180 * 30) / 60 * .75)); assert.equal(ramp.figs[2].v, '1,60');
+  assert.equal(judge('ramp', flat([400, 90]), none, [[300, 400, -1]], 80).ftp, undefined);
+  assert.equal(judge('min20', flat([600, 100], [1200, 260], [300, 80]), none, [[600, 1800, 3]], 75).ftp, 247); assert.equal(judge('min20', flat([600, 100], [900, 260]), none, [[600, 1500, 3]], 75).ftp, undefined, 'nicht zu Ende gefahren');
+  assert.equal(judge('min8', flat([480, 250], [600, 100], [480, 270]), none, [[0, 480, 2], [1080, 1560, 4]], 75).ftp, 243); assert.equal(judge('min8', flat([480, 250], [600, 100]), none, [[0, 480, 2]], 75).ftp, 225);
+  assert.equal(judge('min60', flat([3600, 231]), none, [[0, 3600, 2]], 75).ftp, 231); assert.equal(judge('min60', flat([3600, 900]), none, [[0, 3600, 2]], 75).ftp, undefined, 'unsinnig');
+  const cp = judge('cp', flat([180, 330], [1800, 90], [720, 270]), none, [[0, 180, 2], [1980, 2700, 4]], 75); assert.equal(cp.figs[0].v, '250'); assert.equal(cp.ftp, undefined); assert.deepEqual(judge('cp', flat([180, 200], [720, 270]), none, [[0, 180, 2], [180, 900, 4]], 75).figs, []);
+  assert.equal(judge('min5', flat([300, 300]), none, [[0, 300, 2]], 75).figs[0].v, '300'); assert.equal(judge('min1', flat([60, 480]), none, [[0, 60, 2]], 75).figs[1].v, '6,40'); assert.equal(judge('sprint', flat([5, 700], [285, 90], [3, 100], [5, 812], [7, 300]), none, [[0, 5, 2], [290, 305, 4]], 75).figs[0].v, '812');
+  assert.deepEqual(judge('profil', flat([15, 700], [60, 420], [300, 300]), none, [[0, 15, 2], [15, 75, 4], [75, 375, 6]], 75).figs.map(f => f.v), ['700', '420', '300']);
+  const beats = [...Array(200).fill(170), 250, ...Array(100).fill(186)]; assert.equal(judge('puls', none, beats, [[0, 301, 2]], 75).hrMax, 186, 'ein einzelner Ausreißer zählt nicht'); assert.equal(judge('puls', none, Array(300).fill(0), [[0, 300, 2]], 75).hrMax, undefined);
+});
+
+test('Befehle für den Kanal von Wahoo', () => {
+  assert.deepEqual(wahooOpen, [0x20, 0xee, 0xfc]); assert.deepEqual(wahooPower(50), [66, 50, 0]); assert.deepEqual(wahooPower(300), [0x42, 0x2c, 1]);
+  assert.deepEqual(wahooGrade(0), [0x46, 0, 0x80]); assert.deepEqual(wahooCalm, [0x47, 0, 0x80]); assert.deepEqual(wahooSim(84), [0x43, 0xd0, 0x20, 40, 0, 0xfe, 1]);
+  for (const g of [-6, -.5, 3.4, 12, 20]) { const [, lo, hi] = wahooGrade(g); assert.ok(Math.abs(((lo | hi << 8) / 32768 - 1) * 100 - g) < .01, String(g)); }
+});
 test('Virtuelle Gänge: gleicher Gang ändert nichts, schwerer Gang braucht mehr Kraft', () => {
   for (const g of [-5, 0, 6, 15]) assert.ok(Math.abs(gearGrade(g, 12, 2.4, 8, 84) - g) < 1e-9);
   const all = RATIOS.map((_, i) => gearGrade(5, i + 1, 2.4, 6, 84)); assert.ok(all.every((x, i) => !i || x > all[i - 1]), all.join());
@@ -175,7 +245,7 @@ import { climbs as hills, curve, drift, ftpThen, powerZones, splits as kmSplits 
 import { aheadOf, frameOf, lanes, pathOf, pose } from '../src/lib/worldgeo.ts';
 test('Auswertung: Zonen, beste Leistungen, Drift, Anstiege und Kilometer', () => {
   const t = Array.from({ length: 1500 }, (_, i) => i * 2), w = t.map(x => x < 1500 ? 100 : 250), z = powerZones(t, w, 3000, 200);
-  assert.equal(Math.round(z[0].sec), 1500); assert.equal(Math.round(z[5].sec), 1500); assert.equal(z.reduce((a, b) => a + b.sec, 0), 3000);
+  assert.equal(Math.round(z[0].sec), 1500); assert.equal(Math.round(z.at(-1)!.sec), 1500); assert.equal(z.reduce((a, b) => a + b.sec, 0), 3000);
   const c = curve(t, w, { 5: 260 }); assert.equal(c[0].w, 260); assert.equal(c.find(x => x.sec === 300)!.w, 250); assert.ok(!c.some(x => x.sec === 3600));
   assert.equal(ftpThen(3600, 200, 100), 200); assert.equal(ftpThen(3600, 0, 0), null);
   const hr = t.map(x => x < 1500 ? 120 : 132), flat = t.map(() => 200); assert.ok(Math.abs(drift(t, flat, hr)! - 10) < .2); assert.equal(drift(t.slice(0, 100), flat.slice(0, 100), hr.slice(0, 100)), null);
@@ -205,4 +275,36 @@ test('Aussehen der Figur: speichern, lesen und Unsinn abweisen', () => {
   // Alles, was nicht genau passt, ergibt die Figur für Unentschlossene
   const good = lookEncode(d);
   for (const bad of [null, undefined, '', 'x', good + '.', good.replace('1.', '2.'), good.replace('m01', 'm99'), good.replace('m01', 'x01'), good.toUpperCase(), good.slice(0, -1), good.replace('.2', '.7'), 'a'.repeat(200)]) { assert.deepEqual(lookDecode(bad, '#2f5fa8'), d, String(bad)); assert.equal(lookOk(bad), false, String(bad)); }
+});
+test('Debug-Modus erkennt selbst, ob ankommt, was ankommen soll', async () => {
+  const { Verdict, period } = await import('../src/lib/verdict.ts');
+  type Ride = { art: 'erg' | 'sim'; want: (t: number) => number; w: (t: number, want: number, v: number) => number; cad?: (t: number) => number; secs?: number };
+  const noise = (t: number) => 4 * Math.sin(t * 9.7) + 3 * Math.sin(t * 5.3), ride = (r: Ride) => { const c = new Verdict(); for (let t = 0; t < (r.secs ?? 90); t += .25) { const cad = r.cad?.(t) ?? 88 + Math.sin(t), v = cad / 60 * 2.1 * 2.4; c.sample({ t, way: 'X', kind: r.art, want: r.want(t), w: r.w(t, r.want(t), v) + noise(t), cad, v, kg: 84 }); } return c.findings(); };
+  const pick = (f: ReturnType<typeof ride>, r: RegExp) => f.find(x => r.test(x.text))!, steps = (t: number) => [1, 4, 7, 2, 5][Math.floor(t / 15) % 5], real = (_: number, g: number, v: number) => v * (84 * 9.81 * (Math.sin(Math.atan(g / 100)) + .004) + .255 * v * v);
+  assert.equal(pick(ride({ art: 'sim', want: steps, w: real }), /Steigung/).level, 'ok');
+  assert.equal(pick(ride({ art: 'sim', want: steps, w: (t, g, v) => real(t, g, v) * .9 }), /Steigung/).level, 'ok'); // leicht andere Rechnung im Trainer ist kein Fehler
+  const drift = (t: number) => steps(t) + .4 * Math.sin(t / 2), uneven = (t: number) => 86 + 2.5 * Math.sin(t / 1.6) + Math.sin(t * 2.1);
+  const human = pick(ride({ art: 'sim', want: drift, w: real, cad: uneven }), /Steigung/); assert.equal(human.level, 'ok', human.text); assert.equal(pick(ride({ art: 'sim', want: drift, w: () => 150, cad: uneven }), /Steigung/).level, 'bad');
+  const dead = pick(ride({ art: 'sim', want: steps, w: () => 150 }), /Steigung/); assert.equal(dead.level, 'bad'); assert.match(dead.text, /kommen nicht an/);
+  assert.match(pick(ride({ art: 'sim', want: steps, w: (t, g, v) => real(t, g / 2, v) }), /Steigung/).text, /zu schwach/);
+  assert.equal(pick(ride({ art: 'sim', want: () => 1, w: real }), /Steigung/).level, 'open'); assert.equal(pick(ride({ art: 'sim', want: steps, w: real, cad: () => 0 }), /./)?.level, undefined);
+  const calm = pick(ride({ art: 'erg', want: () => 240, w: () => 241 }), /Feste 240/); assert.equal(calm.level, 'ok', calm.text);
+  const wave = pick(ride({ art: 'erg', want: () => 240, w: t => 235 + 70 * Math.exp(-(t % 4.2) / 1.2) }), /Feste 240/); assert.equal(wave.level, 'bad'); assert.match(wave.text, /etwa alle 4,[0-5] s/);
+  const heavy = pick(ride({ art: 'erg', want: () => 240, w: () => 290 }), /Feste 240/); assert.match(heavy.text, /nicht getroffen: im Schnitt 290/); assert.doesNotMatch(heavy.text, /Treten/);
+  assert.match(pick(ride({ art: 'erg', want: () => 240, w: t => 240 + 40 * Math.sin(t), cad: t => 85 + 14 * Math.sin(t) }), /Feste 240/).text, /ungleichmäßigen Treten/);
+  assert.equal(pick(ride({ art: 'erg', want: () => 240, w: () => 240, secs: 15 }), /Feste/).level, 'open'); let z = 7; assert.equal(period(Array.from({ length: 400 }, () => (z = z * 48271 % 2147483647) / 2147483647), .25), null);
+  const c = new Verdict(); for (let i = 0; i < 3; i++) c.command('X', [5, 240, 0], true, 'mute', 2000); assert.match(c.findings()[0].text, /3 ohne Antwort, 2-mal dieselben Watt erneut/); assert.equal(c.findings()[0].level, 'bad');
+});
+test('Echte Fahrt auf einem KICKR CORE: Befund und gemessene Übersetzung stimmen', async () => {
+  // Sekunden, Soll in % oder Watt, gemessene Watt, U/min, gemeldete km/h. Aus dem Debug-Modus, alle 2 Sekunden ein Wert
+  const hill = [[23.2,0.3,1,0,4],[25.2,0.3,19,1,8.8],[27.4,0.7,49,1,12],[29.5,1.1,38,51,13],[31.7,1.2,39,67,12.5],[33.7,1.1,110,72,14.5],[35.7,1.7,114,75,15.5],[37.7,8.2,89,78,14.9],[39.9,16.1,143,74,11.7],[41.9,4,165,63,9.1],[43.9,0.9,139,47,6.6],[46.2,-0.2,98,41,7.3],[48.2,-0.3,105,47,11],[50.2,-0.3,115,52,13.2],[52.2,-0.4,88,61,14.3],[54.4,0.2,67,71,15.2],[56.4,0.5,72,75,15.7],[58.4,0.7,74,78,16.1],[60.4,0.7,79,81,16.3],[62.7,0.7,79,85,16.9],[64.9,1,79,87,16.7],[67.2,0.9,79,86,16.8],[69.2,0.9,77,85,16.3],[71.2,1.2,75,84,16.2],[73.2,1.1,77,84,16],[75.2,2.8,91,84,16.1],[77.4,4.3,116,83,15.6],[79.7,4,155,78,14.7],[81.9,3.7,158,75,14.2],[83.9,3.5,147,73,13.2],[85.9,3.1,122,69,13.4],[87.9,2.3,57,65,7.1],[90.2,1.3,21,32,6.4]];
+  const held = [[92.2,150,0,32,5.8],[94.4,150,0,0,5.1],[96.4,150,0,0,0],[98.7,150,0,0,0],[100.9,150,70,83,17.8],[102.9,150,117,88,26.2],[104.9,150,146,83,28.1],[107.2,150,151,84,28.3],[109.2,150,147,80,28.1],[111.2,150,148,78,28.2],[113.4,150,148,77,28.2],[115.4,150,151,77,28.4],[117.4,150,147,77,28.1],[119.4,150,151,75,28.3],[121.7,150,151,78,28.3],[123.7,150,153,80,28.4],[125.7,150,154,95,28.6],[127.7,150,149,103,28.2],[129.7,150,146,96,28],[131.7,150,148,90,28.1],[133.7,150,105,85,25.4],[135.7,230,69,85,17.5],[137.7,230,45,42,11.3],[139.9,230,57,68,14.5],[141.9,230,138,91,27.5],[144.2,230,222,92,32.9],[146.4,230,228,92,33.4],[148.4,230,230,92,33.5],[150.4,230,224,87,33.1],[152.4,230,224,82,33.1],[154.4,230,228,80,33.4],[156.7,230,157,38,28.8]];
+  const { Verdict } = await import('../src/lib/verdict.ts'), c = new Verdict();
+  const play = (a: number[][], go: (t: number, r: number[]) => void) => { for (let i = 1; i < a.length; i++) for (let t = a[i - 1][0]; t < a[i][0]; t += .25) { const k = (t - a[i - 1][0]) / (a[i][0] - a[i - 1][0]); go(t, a[i].map((x, j) => j === 1 ? a[i - 1][1] : a[i - 1][j] + (x - a[i - 1][j]) * k)); } };
+  play(hill, (t, r) => c.sample({ t, way: 'Wahoo', kind: 'sim', want: r[1], w: r[2], cad: r[3], v: r[4] / 3.6, kg: 84 })); 
+  // Laut Mitschnitt kamen die 230 Watt nach 134,4 s. Bei festen Watt meldet er sich nur einmal je Sekunde, die Seite sieht also Stufen
+  for (let t = held[0][0]; t < held.at(-1)![0]; t += .25) { const r = held.filter(x => x[0] <= t).at(-1)!; c.sample({ t, way: 'Wahoo', kind: 'erg', want: t < 134.4 ? 150 : 230, w: r[2], cad: r[3], v: r[4] / 3.6, kg: 84 }); }
+  const f = c.findings(); for (const x of f) assert.equal(x.level, 'ok', x.text); assert.ok(f.some(x => /Steigung und Gänge kommen an/.test(x.text)) && f.some(x => /Feste 150 Watt getroffen/.test(x.text)), f.map(x => x.text).join('\n'));
+  // Früher sprang die gemessene Übersetzung zwischen 1,25 und 1,79. Im eingeschwungenen Teil sind es 1,5 bis 1,6
+  const s = new Steady(), q: number[] = []; play(hill, (t, r) => { const x = s.add(t, r[4] / 3.6, r[3], r[2]); if (x !== null) q.push(x); }); assert.ok(q.length > 16 && Math.min(...q) > 1.45 && Math.max(...q) < 1.7, `${q.length}: ${Math.min(...q)} bis ${Math.max(...q)}`);
 });
