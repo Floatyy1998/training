@@ -1,7 +1,7 @@
 // Baut die mitgelieferten Strecken aus BRouter-Antworten: node scripts/routes.ts <Ordner>
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { ascent, buildTrack, climbs, decode, encode, grades, length, sketch } from '../src/lib/geo.ts';
-const G = 'Große Pässe', S = 'Extra steil', D = 'Deutschland', K = 'Kurz, flach oder am Meer', A = 'Abenteuer', W = 'Spaziergänge', R = 'Laufstrecken', T = 'Wandern und Trail';
+import { ascent, buildTrack, climbs, decode, encode, grades, interp, length, sketch } from '../src/lib/geo.ts';
+const G = 'Große Pässe', S = 'Extra steil', D = 'Deutschland', K = 'Kurz, flach oder am Meer', A = 'Abenteuer', W = 'Spaziergänge', R = 'Laufstrecken', T = 'Wandern und Trail', L = 'Lama-Wanderungen';
 const META: [string, string, string, string, string][] = [
   ['alpe-dhuez', "Alpe d'Huez", 'bike', 'Frankreich, ab Le Bourg-d’Oisans', G],
   ['ventoux', 'Mont Ventoux', 'bike', 'Frankreich, ab Bédoin', G],
@@ -154,13 +154,30 @@ const META: [string, string, string, string, string][] = [
   ['lionshead', 'Lion’s Head', 'run', 'Kapstadt', T],
   ['tafelberg', 'Tafelberg durch die Platteklip-Schlucht', 'run', 'Kapstadt', T],
   ['viktoria', 'An den Victoriafällen', 'run', 'Am Sambesi', T],
+  // Echte Wanderwege in Gegenden, in denen Lamas weiden oder mitwandern. Die Texte stimmen auch mit einem anderen Tier oder ganz ohne
+  ['tambomachay', 'Von Tambomachay nach Sacsayhuamán', 'run', 'Bei Cusco', L],
+  ['moray', 'Von Moray nach Maras', 'run', 'Heiliges Tal der Inka', L],
+  ['raqchi', 'Raqchi und der Vulkan Quimsachata', 'run', 'Südöstlich von Cusco', L],
+  ['palccoyo', 'Regenbogenberge von Palccoyo', 'run', 'Anden, auf fast 5.000 Metern', L],
+  ['colca', 'Von Coporaque nach Yanque', 'run', 'Colca-Tal', L],
+  ['isladelsol', 'Über die Isla del Sol', 'run', 'Titicacasee', L],
+  ['sajama', 'Von Sajama zu den heißen Quellen', 'run', 'Nationalpark Sajama', L],
+  ['cochasqui', 'Pyramiden von Cochasquí', 'run', 'Nördlich von Quito', L],
+  ['parinacota', 'Rund um Parinacota', 'run', 'Nationalpark Lauca', L],
+  ['purmamarca', 'Paseo de los Colorados', 'run', 'Purmamarca', L],
+  ['ritten', 'Erdpyramiden am Ritten', 'run', 'Südtirol, ab Oberbozen', L],
+  ['oberlienz', 'Über Oberdrum und Grittldorf', 'run', 'Osttirol, ab Oberlienz', L],
+  ['fluehli', 'Von Flühli zum Chessiloch', 'run', 'Entlebuch', L],
+  ['schoenecken', 'Altburger Bachtal', 'run', 'Eifel, ab Schönecken', L],
+  ['amelinghausen', 'Kronsbergheide und Oldendorfer Totenstatt', 'run', 'Lüneburger Heide', L],
+  ['noeggenschwiel', 'Rosendorf Nöggenschwiel', 'run', 'Südschwarzwald', L],
 ];
 const LAND = Object.fromEntries(Object.entries({
-  Deutschland: 'feldberg schauinsland rossfeld brocken mittelrhein berlinmitte speicherstadt dresden philosophenweg alster tiergarten englischergarten koeln frankfurt phoenixsee maschsee schlachtensee tempelhof isar nymphenburg stuttgart woehrdersee elbufer eibsee bastei drachenfels partnachklamm',
-  Frankreich: 'alpe-dhuez ventoux galibier tourmalet croixdefer paris nizza', Italien: 'stelvio gavia pordoi zoncolan mortirolo dreizinnen rom venedig florenz dreizinnenrunde cinqueterre',
-  Österreich: 'grossglockner timmelsjoch kitzhorn prater donauinsel salzburg', Schweiz: 'furka grimsel gotthard lauterbrunnen luzern', Spanien: 'angliru formentor sacalobra barcelona madrid', Belgien: 'muur', Niederlande: 'amsterdam', Tschechien: 'prag',
+  Deutschland: 'feldberg schauinsland rossfeld brocken mittelrhein berlinmitte speicherstadt dresden philosophenweg alster tiergarten englischergarten koeln frankfurt phoenixsee maschsee schlachtensee tempelhof isar nymphenburg stuttgart woehrdersee elbufer eibsee bastei drachenfels partnachklamm schoenecken amelinghausen noeggenschwiel',
+  Frankreich: 'alpe-dhuez ventoux galibier tourmalet croixdefer paris nizza', Italien: 'stelvio gavia pordoi zoncolan mortirolo dreizinnen rom venedig florenz dreizinnenrunde cinqueterre ritten',
+  Österreich: 'grossglockner timmelsjoch kitzhorn prater donauinsel salzburg oberlienz', Schweiz: 'furka grimsel gotthard lauterbrunnen luzern fluehli', Spanien: 'angliru formentor sacalobra barcelona madrid', Belgien: 'muur', Niederlande: 'amsterdam', Tschechien: 'prag',
   Norwegen: 'trollstigen preikestolen', Großbritannien: 'hydepark themse edinburgh', Griechenland: 'marathon', USA: 'maunakea centralpark goldengate brooklyn diamondhead washington highline', Kanada: 'stanleypark', Brasilien: 'rio saopaulo', Japan: 'kyoto tokio asakusa yanaka shibuya meguro gion arashiyama nara dotonbori hiroshima kamakura enoshima yokohama kanazawa nikko himeji osakaburg kamogawa sapporo fushimi kawaguchiko miyajima nakasendo', Portugal: 'lissabon', Ungarn: 'budapest', Dänemark: 'kopenhagen',
-  Taiwan: 'taipeh jiufen sonnemondsee elefantenberg', China: 'shanghai peking xian westsee mutianyu peak dragonsback', Südkorea: 'seoul busan', Vietnam: 'hanoi', Thailand: 'bangkok', Kambodscha: 'angkor', Singapur: 'singapur', Nepal: 'kathmandu', Türkei: 'istanbul', Jordanien: 'petra', Argentinien: 'buenosaires fitzroy', Peru: 'cusco lima machupicchu', Kolumbien: 'cartagena monserrate', Ecuador: 'quito', Marokko: 'marrakesch', Ägypten: 'gizeh kairo luxor', Tansania: 'sansibar', Tunesien: 'sidibousaid', Indien: 'mumbai', Uruguay: 'montevideo', Südafrika: 'seapoint lionshead tafelberg', Kenia: 'karura', Indonesien: 'ubud', Chile: 'santiago', Simbabwe: 'viktoria', Australien: 'bondi',
+  Taiwan: 'taipeh jiufen sonnemondsee elefantenberg', China: 'shanghai peking xian westsee mutianyu peak dragonsback', Südkorea: 'seoul busan', Vietnam: 'hanoi', Thailand: 'bangkok', Kambodscha: 'angkor', Singapur: 'singapur', Nepal: 'kathmandu', Türkei: 'istanbul', Jordanien: 'petra', Argentinien: 'buenosaires fitzroy purmamarca', Peru: 'cusco lima machupicchu tambomachay moray raqchi palccoyo colca', Bolivien: 'isladelsol sajama', Kolumbien: 'cartagena monserrate', Ecuador: 'quito cochasqui', Marokko: 'marrakesch', Ägypten: 'gizeh kairo luxor', Tansania: 'sansibar', Tunesien: 'sidibousaid', Indien: 'mumbai', Uruguay: 'montevideo', Südafrika: 'seapoint lionshead tafelberg', Kenia: 'karura', Indonesien: 'ubud', Chile: 'santiago parinacota', Simbabwe: 'viktoria', Australien: 'bondi',
 }).flatMap(([l, ids]) => ids.split(' ').map(id => [id, l])));
 // Steilster glaubhafter Wert. Das Geländemodell kennt keine Tunnel und legt die Straße dort über den Berg: solche Zacken kappen
 const CAP: Record<string, number> = { edinburgh: 30, jiufen: 18, cusco: 14, kathmandu: 14, istanbul: 10, quito: 10, muur: 20, zoncolan: 22, angliru: 23.5, mortirolo: 18, kitzhorn: 22, dreizinnen: 19, maunakea: 20, gavia: 16, goldengate: 7, tokio: 3, rio: 2, partnachklamm: 9, philosophenweg: 18, prag: 13, kyoto: 8, marathon: 13, formentor: 10, feldberg: 10, tourmalet: 13, centralpark: 8 };
@@ -169,6 +186,17 @@ function tame(t: ReturnType<typeof buildTrack>, cap: number) {
   for (let i = 1; i < e.length; i++) e[i] = Math.min(e[i], e[i - 1] + k * (t.d[i] - t.d[i - 1]));
   for (let i = e.length - 2; i >= 0; i--) e[i] = Math.min(e[i], e[i + 1] + k * (t.d[i + 1] - t.d[i]));
   t.g = grades(t.d, e); return t;
+}
+// Hier liegt BRouter grob daneben: in der Schlucht von Machu Picchu bis 390 m (Gipfel in der Mitte statt am Ziel), am Ufer im Stanley Park auf den Klippen, auf der Brooklyn Bridge auf dem Wasser.
+// Stützpunkte [Meter der Strecke, Höhe]: Geländemodell (scripts/hoehen-neu.ts), Uferweg knapp über dem Meer, Gehweg der Brücke rund 5 m über der Fahrbahn (36 m an den Türmen, 41 m in der Mitte)
+const EIGEN: Record<string, [number, number][]> = {
+  machupicchu: [[0, 2062], [200, 2047], [400, 2035], [610, 2035], [810, 2028], [1020, 2016], [1230, 2004], [1430, 1994], [1640, 1989], [1840, 1995], [2030, 2020], [2240, 2060], [2430, 2110], [2620, 2160], [2790, 2202], [2970, 2243], [3140, 2280], [3340, 2322], [3530, 2360], [3700, 2392], [3880, 2412], [4070, 2422], [4275, 2429]],
+  stanleypark: [[0, 4], [1200, 4], [3000, 5], [4300, 6], [5500, 6], [6700, 5], [7900, 5], [8655, 7]],
+  brooklyn: [[0, 12], [200, 13], [760, 39], [1003, 43], [1246, 39], [1850, 18], [1920, 14], [2020, 11], [2215, 5]],
+};
+function eigen(t: ReturnType<typeof buildTrack>, p?: [number, number][]) {
+  if (!p) return t; const x = p.map(q => q[0]), y = p.map(q => q[1]), roh = t.d.map(d => interp(x, y, d));
+  t.ele = t.d.map(d => { let a = 0, n = 0; for (let k = -40; k <= 40; k += 10) { const u = Math.max(0, Math.min(t.d[t.d.length - 1], d + k)); a += interp(t.d, roh, u); n++; } return a / n; }); t.g = grades(t.d, t.ele); return t;
 }
 type P = number[];
 const gap = (a: P, b: P) => Math.hypot((a[0] - b[0]) * Math.cos(a[1] * Math.PI / 180), a[1] - b[1]) * 111320;
@@ -188,9 +216,9 @@ const out = META.map(([id, name, sport, place, group]) => {
   if (!LAND[id]) throw new Error('Land fehlt: ' + id);
   const raw: P[] = JSON.parse(readFileSync(`${process.argv[2]}/${id}.json`, 'utf8')).features[0].geometry.coordinates, c = sport === 'run' && !KEEP.includes(id) ? despur(raw) : raw;
   // Japan: Gräben und Lücken im Geländemodell unter dem Meeresspiegel zählen als fehlend
-  const t = tame(buildTrack(c.map((p: number[]) => [p[1], p[0], (id === 'tokio' ? p[2] < 2 : LAND[id] === 'Japan' && p[2] < 0) ? null : p[2] ?? null]), 2500, id === 'muur' ? undefined : 60), CAP[id] ?? (group === T ? 32 : sport === 'run' ? 6 : 13));
+  const t = eigen(tame(buildTrack(c.map((p: number[]) => [p[1], p[0], (id === 'tokio' ? p[2] < 2 : LAND[id] === 'Japan' && p[2] < 0) ? null : p[2] ?? null]), 2500, id === 'muur' ? undefined : 60), CAP[id] ?? (group === T || group === L ? 32 : sport === 'run' ? 6 : 13)), EIGEN[id]);
   // Länge und Höhenmeter so, wie die App sie nach dem Entpacken zählt
-  const pts = encode(t), u = decode(pts), r = { id, name, sport, place, land: LAND[id], group, len: Math.round(length(u)), up: Math.round(ascent(u.ele)), top: Math.round(Math.max(...t.ele)), poly: sketch(t), pts };
+  const pts = encode(t), u = decode(pts), r = { id, name, sport, place, land: LAND[id], group, len: Math.round(length(u)), up: Math.round(ascent(u.ele)), top: Math.round(Math.max(...t.ele)), poly: sketch(t), pts, ...(group === L ? { begleiter: 'lama' } : {}) };
   console.log(name, r.len, r.up, 'max', Math.max(...t.g).toFixed(1) + '%', climbs(t).map(k => `${(k.from / 1000).toFixed(1)}-${(k.to / 1000).toFixed(1)} ${k.avg.toFixed(1)}%`).join(' | '), r.pts.length);
   return r;
 }).filter(Boolean);

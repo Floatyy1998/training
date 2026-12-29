@@ -11,7 +11,7 @@ export function mirror(gl: WebGLRenderer, blank: Texture) {
   return {
     off,
     /** Spiegelung an der Wasserfläche auf Höhe y. stages: ferne und nahe Welt mit ihrer Sichtweite, in dieser Reihenfolge */
-    render(main: PerspectiveCamera, y: number, stages: [Scene, number, number][]) {
+    render(main: PerspectiveCamera, y: number, stages: [Scene, number, number][], /** Wird vor der letzten Bühne mit der gespiegelten Kamera gerufen, um wegzulassen, was sie nicht sieht */ vor?: (c: PerspectiveCamera) => void) {
       main.updateMatrixWorld(); eye.setFromMatrixPosition(main.matrixWorld); off(); if (eye.y < y + .1) return;
       at.set(eye.x, y, eye.z); view.subVectors(at, eye).reflect(UP).negate().add(at);
       rot.extractRotation(main.matrixWorld); aim.set(0, 0, -1).applyMatrix4(rot).add(eye); aim.subVectors(at, aim).reflect(UP).negate().add(at);
@@ -21,6 +21,7 @@ export function mirror(gl: WebGLRenderer, blank: Texture) {
         main.near = near; main.far = far; main.updateProjectionMatrix(); cam.near = near; cam.far = far;
         const P = cam.projectionMatrix.copy(main.projectionMatrix), e = P.elements; e[8] *= -1; e[12] *= -1; // das Bild ist seitenverkehrt, also auch ein verschobener Ausschnitt
         if (!i) MIRROR.mat.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(P).multiply(cam.matrixWorldInverse);
+        if (i === stages.length - 1) vor?.(cam);
         // Alles unter der Wasserfläche wegschneiden: schräge Schnittebene statt der vorderen (Lengyel)
         plane.setFromNormalAndCoplanarPoint(UP, at).applyMatrix4(cam.matrixWorldInverse); clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
         q.set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); clip.multiplyScalar(2 / clip.dot(q));

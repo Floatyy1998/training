@@ -11,6 +11,7 @@ import type { Part } from './parts';
 import { commentNotice, kudosNotice, notices, replyNotice } from './notices';
 import classicsRaw from './classics.json';
 import { lookOk } from './look';
+import { ARTEN, tierwahl, type Haustier } from './tierwahl';
 
 export type Profile = { uid: string; name: string; handle: string; color: string; bio: string; /** Aussehen der Figur in der 3D-Welt, siehe look.ts */ look?: string };
 export type Friendship = { id: string; other: string; incoming: boolean; ok: boolean };
@@ -22,17 +23,21 @@ export type Activity = {
   route: { key: string; name: string; poly: string } | null; workoutName: string | null;
 };
 export type HrData = { avg: number; max: number; hr: number[] };
-export type RouteDoc = { key: string; id: string; uid: string | null; name: string; sport: Sport; place: string; len: number; up: number; top: number; poly: string; pts: string; vis: RouteInfo['vis']; group?: string; land?: string };
+export type RouteDoc = { key: string; id: string; uid: string | null; name: string; sport: Sport; place: string; len: number; up: number; top: number; poly: string; pts: string; vis: RouteInfo['vis']; group?: string; land?: string; /** Vorschlag für „Mit Tier unterwegs“, frei änderbar. Fehlt er, gibt es keinen */ begleiter?: 'lama' };
 /** at: Uhr des Servers, got: wann es hier ankam. still: steht gerade */
-export type Live = { uid: string; sport: Sport; at: number; got: number; still?: boolean; steps?: number; up?: number; left?: number | null; start: number; dist: number; elapsed: number; v: number; w: number; grade: number; routeKey: string | null; routeName: string | null; lat: number | null; lon: number | null; /** Aussehen der Figur, siehe look.ts */ look?: string | null };
+export type Live = { uid: string; sport: Sport; at: number; got: number; still?: boolean; steps?: number; up?: number; left?: number | null; start: number; dist: number; elapsed: number; v: number; w: number; grade: number; routeKey: string | null; routeName: string | null; lat: number | null; lon: number | null; /** Aussehen der Figur, siehe look.ts */ look?: string | null; /** Begleittier, siehe tierwahl.ts */ pet?: string | null };
 /** Was das Handy an den zweiten Bildschirm schickt */
-export type Mirror = { sport: Sport; status: 'running' | 'paused'; rolling: boolean; linked: boolean; demo: boolean; dist: number; elapsed: number; up: number; kcal: number; v: number; grade: number; w: number | null; cad: number | null; hr: number | null; target: number | null; steps: number; left?: number | null; /** Virtueller Gang */ gear?: number | null; /** Laufendes Training */ plan?: { name: string; rest: number; left: number; note: string } | null; routeKey: string | null; routeName: string | null };
+export type Mirror = { sport: Sport; status: 'running' | 'paused'; rolling: boolean; linked: boolean; demo: boolean; dist: number; elapsed: number; up: number; kcal: number; v: number; grade: number; w: number | null; cad: number | null; hr: number | null; target: number | null; steps: number; left?: number | null; /** Virtueller Gang */ gear?: number | null; /** Laufendes Training */ plan?: { name: string; rest: number; left: number; note: string } | null; routeKey: string | null; routeName: string | null; /** Begleittier, siehe tierwahl.ts */ pet?: string | null };
+/** Vorschlag einer Strecke für „Mit Tier unterwegs“ */
+export const petHint = (key: string | null | undefined): Haustier | null => { const b = key ? classics.find(c => c.key === key)?.begleiter : null; return b && (ARTEN as readonly string[]).includes(b) ? b : null; };
+/** Tier, das im eigenen Training gerade mitkommt, als Text. null: keins */
+export const petNow = (): string | null => tierwahl.jetzt(session.settings, session.route?.key, petHint(session.route?.key));
 export const COLORS = ['#cbb27f', '#d09a68', '#c98474', '#c9a0a0', '#a9a1c0', '#8fa9bd', '#7fb0a8', '#9dba94'];
 /** Früher gespeicherte Profilfarben, gleiche Reihenfolge wie COLORS. Beim Lesen wird daraus der neue Ton */
 const OLD = ['#ffd12e', '#ff9838', '#ff6a5e', '#ff8fc7', '#b79bff', '#62b2ff', '#4fd1c5', '#4fd18a'];
 const person = (uid: string, d: DocumentData) => ({ uid, ...d, color: COLORS[OLD.indexOf(d.color)] ?? d.color }) as Profile;
 
-export const classics: RouteDoc[] = (classicsRaw as { id: string; name: string; sport: string; place: string; len: number; up: number; top: number; poly: string; pts: string; group: string; land: string }[])
+export const classics: RouteDoc[] = (classicsRaw as { id: string; name: string; sport: string; place: string; len: number; up: number; top: number; poly: string; pts: string; group: string; land: string; begleiter?: 'lama' }[])
   .map(r => ({ ...r, sport: r.sport as Sport, key: 'c.' + r.id, uid: null, vis: 'public' as const }));
 
 export const GROUPS = [...new Set(classics.map(c => c.group!))];
@@ -261,8 +266,8 @@ class Account extends Store {
     if (!due || this.liveBusy) { if (this.liveOn && !move !== this.sent.still) this.soon ??= window.setTimeout(() => { this.soon = undefined; this.pushLive(); }, 500); return; }
     this.lastLive = now; this.liveOn = true; this.liveBusy = true; this.sent = { d: s.dist, v, still: !move };
     // Private Strecken verraten nie ihren Ort
-    const open = s.route && s.route.vis !== 'private' ? s.route : null, p = open ? { lat: at5(open.track, s.dist, 'lat'), lon: at5(open.track, s.dist, 'lon') } : { lat: null, lon: null };
-    setDoc(doc(db, 'live', this.uid!), { sport: s.sport, at: serverTimestamp(), start: s.start, dist: Math.round(s.dist * 10) / 10, elapsed: Math.round(s.elapsed), v: Math.round(v * 100) / 100, still: !move, steps: run ? s.stepCount : 0, up: Math.round(s.up), left: s.route?.vis !== 'private' ? s.left : null, w: move ? Math.round(s.power ?? 0) : 0, grade: Math.round(s.grade * 10) / 10, routeKey: open?.key ?? null, routeName: open?.name ?? null, ...(lookOk(this.profile?.look) ? { look: this.profile!.look } : {}), ...p }).catch(() => {}).finally(() => { this.liveBusy = false; });
+    const pet = petNow(), open = s.route && s.route.vis !== 'private' ? s.route : null, p = open ? { lat: at5(open.track, s.dist, 'lat'), lon: at5(open.track, s.dist, 'lon') } : { lat: null, lon: null };
+    setDoc(doc(db, 'live', this.uid!), { sport: s.sport, at: serverTimestamp(), start: s.start, dist: Math.round(s.dist * 10) / 10, elapsed: Math.round(s.elapsed), v: Math.round(v * 100) / 100, still: !move, steps: run ? s.stepCount : 0, up: Math.round(s.up), left: s.route?.vis !== 'private' ? s.left : null, w: move ? Math.round(s.power ?? 0) : 0, grade: Math.round(s.grade * 10) / 10, routeKey: open?.key ?? null, routeName: open?.name ?? null, ...(pet ? { pet } : {}), ...(lookOk(this.profile?.look) ? { look: this.profile!.look } : {}), ...p }).catch(() => {}).finally(() => { this.liveBusy = false; });
   }
   private async stopLive() { if (!this.liveOn || !this.uid) return; this.liveOn = false; this.lastLive = 0; this.liveBusy = false; await deleteDoc(doc(db, 'live', this.uid)).catch(() => {}); }
 
@@ -280,7 +285,7 @@ class Account extends Store {
     // Ohne Netz nichts aufstauen: erst wieder schicken, wenn das Letzte angekommen ist
     if (Date.now() > this.wanted || this.sending || Date.now() - this.mirrored < (s.shifted === this.sentGear ? 2000 : 600)) return;
     this.mirrored = Date.now(); this.sending = true; this.sentGear = s.shifted;
-    const m: Mirror = { sport: s.sport, status: s.status === 'paused' ? 'paused' : 'running', rolling: !s.autoPaused, linked: s.device.state === 'on', demo: s.demo, dist: Math.round(s.dist * 10) / 10, elapsed: Math.round(s.elapsed), up: Math.round(s.up), kcal: Math.round(s.kcal), v: Math.round(s.v * 100) / 100, grade: Math.round(s.grade * 10) / 10, w: s.power, cad: s.cadence === null ? null : Math.round(s.cadence), hr: s.hr, target: s.target, steps: s.sport === 'run' ? s.stepCount : 0, left: s.left, gear: s.shifted, plan: s.planNow, routeKey: s.route?.key ?? null, routeName: s.route?.name ?? null };
+    const m: Mirror = { sport: s.sport, status: s.status === 'paused' ? 'paused' : 'running', rolling: !s.autoPaused, linked: s.device.state === 'on', demo: s.demo, dist: Math.round(s.dist * 10) / 10, elapsed: Math.round(s.elapsed), up: Math.round(s.up), kcal: Math.round(s.kcal), v: Math.round(s.v * 100) / 100, grade: Math.round(s.grade * 10) / 10, w: s.power, cad: s.cadence === null ? null : Math.round(s.cadence), hr: s.hr, target: s.target, steps: s.sport === 'run' ? s.stepCount : 0, left: s.left, gear: s.shifted, plan: s.planNow, routeKey: s.route?.key ?? null, routeName: s.route?.name ?? null, pet: petNow() };
     setDoc(doc(db, 'users', uid, 'private', 'screen'), { ...m, at: serverTimestamp() }).catch(() => {}).finally(() => { this.sending = false; });
   }
   /** Am großen Bildschirm zuschauen. null: gerade läuft nichts */

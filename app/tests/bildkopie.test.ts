@@ -1,0 +1,45 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+test('Kopie eines gepackten Bilds meldet die geteilte Quelle nicht neu', async () => { const { Packbild } = await import('../src/lib/bildlader.ts');
+  const t = new Packbild(), r = { url: 'x.webp', farbe: true, um: true, flach: false }, s = [{ data: new Uint8Array(16), width: 4, height: 4 }];
+  t.fuelle(s as never, r); const v = t.source.version, k = t.clone();
+  assert.equal(t.source.version, v, 'Quelle wurde neu gemeldet'); assert.equal(k.source, t.source); assert.ok(k.version > 0, 'Kopie gilt nicht als bereit'); });
+test('Kopie eines ungepackten Bilds gilt als bereit', async () => { const { Packbild } = await import('../src/lib/bildlader.ts'), { Texture } = await import('three');
+  const t = new Packbild(); t.offenes(new Texture({ width: 8, height: 8 } as never)); const v = t.source.version, k = t.clone();
+  assert.equal(t.source.version, v); assert.ok(k.version > 0); });
+// Die Daten eines gepackten Bilds werden nach dem Hochladen weggelegt. Das darf erst geschehen, wenn kein Teilhaber sie noch hochladen muss:
+// three lädt für eine Kopie mit anderem Rand, Filter oder Farbraum noch einmal hoch (eigener Platz auf der Grafikkarte) und für ein Bild mit eigener Quelle ebenso
+const rest = { url: 'x.webp', farbe: true, um: true, flach: false }, stufen = () => [{ data: new Uint8Array(16).fill(7), width: 4, height: 4 }, { data: new Uint8Array(16).fill(7), width: 2, height: 2 }];
+/** So verhält sich three: lädt hoch, was das Bild gerade hat, und meldet es danach */
+const lade = (b: { mipmaps: unknown; image: unknown; onUpdate: unknown }) => { const m = b.mipmaps as { data: Uint8Array; width: number }[]; assert.ok(m[0].data.length > 0, 'leere Daten würden hochgeladen'); assert.equal((b.image as { width: number }).width, m[0].width, 'Größe und Daten passen nicht'); (b.onUpdate as (x: unknown) => void)(b); };
+test('Kopie mit anderem Rand: Daten bleiben, bis auch sie hochgeladen ist', async t => { const { Packbild } = await import('../src/lib/bildlader.ts'), { RepeatWrapping } = await import('three'); t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = new Packbild(), s = stufen(); a.fuelle(s as never, rest); const k = a.clone(); k.wrapS = RepeatWrapping;
+  lade(a); t.mock.timers.tick(4100); assert.equal(s[0].data.length, 16, 'zu früh weggelegt'); t.mock.timers.tick(8000); assert.equal(s[0].data.length, 16);
+  lade(k); t.mock.timers.tick(4100); assert.equal(s[0].data.length, 0, 'nicht weggelegt'); assert.equal(s[1].data.length, 0); assert.equal(k.source, a.source); });
+test('Kopie mit anderem Rand, die nie gezeichnet wird: bekommt nach fünf Versuchen einen Platzhalter', async t => { const { Packbild } = await import('../src/lib/bildlader.ts'), { RepeatWrapping } = await import('three'); t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = new Packbild(), s = stufen(); a.fuelle(s as never, rest); const k = a.clone(); k.wrapS = RepeatWrapping; lade(a);
+  for (let i = 0; i < 5; i++) { t.mock.timers.tick(4000); assert.equal(s[0].data.length, 16, 'Versuch ' + i); } t.mock.timers.tick(4000);
+  assert.equal(s[0].data.length, 0); assert.notEqual(k.source, a.source); assert.ok(k.platz); const m = k.mipmaps as unknown as { data: Uint8Array; width: number }[]; assert.ok(m[0].data.length > 0); assert.equal((k.image as { width: number }).width, m[0].width); });
+test('Kopie mit denselben Angaben braucht die Daten nicht: sie hängt sich an das fertige Bild', async t => { const { Packbild } = await import('../src/lib/bildlader.ts'); t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = new Packbild(), s = stufen(); a.fuelle(s as never, rest); const k = a.clone(); lade(a); t.mock.timers.tick(4100);
+  assert.equal(s[0].data.length, 0); assert.equal(k.source, a.source); assert.ok(!k.platz); });
+test('Zwei Bilder mit eigener Quelle und denselben Daten: weggelegt erst nach beiden', async t => { const { Packbild } = await import('../src/lib/bildlader.ts'); t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = new Packbild(), b = new Packbild(), s = stufen(); a.fuelle(s as never, rest); b.fuelle(s as never, rest);
+  lade(a); t.mock.timers.tick(4100); assert.equal(s[0].data.length, 16, 'zu früh weggelegt'); lade(b); t.mock.timers.tick(4100); assert.equal(s[0].data.length, 0); });
+test('Freigegebenes Bild blockiert das Weglegen nicht und lädt sich neu, wenn es doch gezeichnet wird', async t => { const { Packbild } = await import('../src/lib/bildlader.ts'), { RepeatWrapping } = await import('three'); t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = new Packbild(), s = stufen(); a.fuelle(s as never, rest); const k = a.clone(); k.wrapS = RepeatWrapping; lade(a); k.dispose(); t.mock.timers.tick(4100);
+  assert.equal(s[0].data.length, 0); assert.ok(k.platz); assert.ok((k.mipmaps as unknown as { data: Uint8Array }[])[0].data.length > 0); });
+test('Neue Daten für ein Bild: die alten werden nicht mit den neuen verwechselt', async t => { const { Packbild } = await import('../src/lib/bildlader.ts'); t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = new Packbild(), s = stufen(), n = stufen(); a.fuelle(s as never, rest); lade(a); a.fuelle(n as never, rest); t.mock.timers.tick(4100);
+  assert.equal(n[0].data.length, 16, 'neue Daten vor dem Hochladen weggelegt'); lade(a); t.mock.timers.tick(4100); assert.equal(n[0].data.length, 0); });
+test('Kopie mit eigener Meldung (clone, dann needsUpdate): die Daten bleiben, bis auch sie hochgeladen ist', async t => { const { Packbild } = await import('../src/lib/bildlader.ts'); t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = new Packbild(), s = stufen(); a.fuelle(s as never, rest); lade(a); const k = a.clone(); k.needsUpdate = true; assert.notEqual(a.quelle, a.source.version, 'Quelle nicht neu gemeldet');
+  t.mock.timers.tick(4100); assert.equal(s[0].data.length, 16, 'weggelegt, obwohl three für die Kopie noch einmal hochlädt'); lade(k); t.mock.timers.tick(4100); assert.equal(s[0].data.length, 0); assert.equal(k.source, a.source); });
+test('Fertiges Bild wird freigegeben, die Kopie hing daran: sie bekommt den Platzhalter statt leerer Daten', async t => { const { Packbild } = await import('../src/lib/bildlader.ts'); t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = new Packbild(), s = stufen(); a.fuelle(s as never, rest); const k = a.clone(); lade(a); t.mock.timers.tick(4100); assert.equal(s[0].data.length, 0); assert.ok(!k.platz);
+  a.dispose(); assert.ok(k.platz, 'Kopie hängt an einem gelöschten Bild'); assert.ok((k.mipmaps as unknown as { data: Uint8Array }[])[0].data.length > 0, 'Platzhalter ohne Daten'); });
+test('Zwei fertige Bilder, eines wird freigegeben: die Kopie hängt am anderen weiter', async t => { const { Packbild } = await import('../src/lib/bildlader.ts'); t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = new Packbild(), s = stufen(); a.fuelle(s as never, rest); const b = a.clone(), k = a.clone(); lade(a); (b.onUpdate as unknown as (x: unknown) => void)(b); t.mock.timers.tick(4100); assert.equal(s[0].data.length, 0);
+  a.dispose(); assert.ok(!k.platz); assert.equal(k.source, b.source); });
+test('Neu geladene Daten gehen auch an die Teilhaber derselben Quelle', async t => { const { Packbild } = await import('../src/lib/bildlader.ts'); t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = new Packbild(), s = stufen(), n = stufen(); a.fuelle(s as never, rest); const k = a.clone(); lade(a); t.mock.timers.tick(4100); assert.equal(s[0].data.length, 0);
+  a.fuelle(n as never, rest); assert.equal((k.mipmaps as unknown as unknown[])[0], n[0], 'Teilhaber behält die leeren Daten'); lade(k as never); });

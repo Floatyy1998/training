@@ -19,6 +19,10 @@ service cloud.firestore {
     function lookOk(v) {
       return v is string && v.size() <= 64 && v.matches('^1[.][mf][0-9]{2}[.][0-4][0-3][0-9a-f]{2}([.][0-9a-f]{6}){5}$');
     }
+    // Begleittier: Art, Fell, Leinenfarbe und Name in fester Form, siehe src/lib/tierwahl.ts
+    function petOk(v) {
+      return v is string && v.size() <= 160 && v.matches("^1[.](hund|lama|giraffe|elefant)[.]([a-z]{0,16}(?:-[a-z]{1,16})?)[.]([0-9a-f]{6})[.]((?:[A-Za-z0-9 '-]|%C3%[89AB][0-9A-F]|%C[45]%[89AB][0-9A-F]){0,20})$");
+    }
     match /users/{uid} {
       allow get: if signed();
       allow list: if signed() && request.query.limit <= 20;
@@ -134,7 +138,8 @@ service cloud.firestore {
     match /live/{uid} {
       allow read: if own(uid) || friend(uid);
       allow create, update: if own(uid) && request.resource.data.at == request.time
-        && (!('look' in request.resource.data) || request.resource.data.look == null || lookOk(request.resource.data.look));
+        && (!('look' in request.resource.data) || request.resource.data.look == null || lookOk(request.resource.data.look))
+        && (!('pet' in request.resource.data) || request.resource.data.pet == null || petOk(request.resource.data.pet));
       allow delete: if own(uid);
     }
   }

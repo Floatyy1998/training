@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/bilder-klein.mjs dist && node scripts/welt-paket.mjs",
     "preview": "vite preview",
     "test": "node --test tests/*.test.ts",
     "deploy": "npm run build && firebase deploy"
@@ -32,6 +32,7 @@
     "@types/web-bluetooth": "^0.0.22",
     "@vitejs/plugin-react": "^6.4.0",
     "playwright-core": "^1.66.1",
+    "sharp": "^0.35.6",
     "typescript": "^7.1.2",
     "vite": "^8.4.5"
   }

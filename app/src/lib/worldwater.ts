@@ -1,6 +1,8 @@
 // Wasser der 3D-Welt: Kanal, See, Fluss, Meer, Hafen, Teich. Ein Material für flache Wasserflächen, das den Himmel spiegelt, zur Sonne hin glitzert,
 // am Ufer heller und klarer wird, sich kräuselt und in engen Kanälen die Hauswände statt des Himmels zeigt. Texturen in public/world/wasser (selbst erzeugt, Grund: Poly Haven, CC0)
-import { Color, Matrix4, MeshPhysicalMaterial, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector2, Vector3, Vector4, type Object3D, type PerspectiveCamera, type Texture } from 'three';
+import { weltdatei } from './weltquelle.ts';
+import { Color, Matrix4, MeshPhysicalMaterial, RepeatWrapping, SRGBColorSpace, Vector2, Vector3, Vector4, type Object3D, type PerspectiveCamera, type Texture } from 'three';
+import { Bildlader } from './bildlader.ts';
 import type { Tier } from './worldtier';
 
 export type WaterKind = 'kanal' | 'see' | 'fluss' | 'meer' | 'hafen' | 'teich';
@@ -16,6 +18,7 @@ export type WaterLook = {
   /** Wie steil das Land hinter dem Ufer ansteigt (Höhe je Meter): 0 flaches Land, 0.3 Berge ringsum, die sich im Wasser spiegeln */ rise: number;
   /** Schaum am Ufer: Breite, Stärke, Brandung (Weg der anrollenden Linie in Metern, 0: keine) */ foam: [number, number, number];
   /** Wie schnell die Wellenmuster wandern, 1 ist offenes Wasser */ speed: number;
+  /** Wie stark sich Himmel und Ufer spiegeln. 1 ist glattes Wasser, gekräuselte Flüsse spiegeln bei flachem Blick weniger */ spiegel?: number;
 };
 export const WATER: Record<WaterKind, WaterLook> = {
   kanal: { shallow: '#5f7d68', deep: '#40604f', bed: '#7c7a66', stones: 0.3, clarity: .45, slope: 4, max: 3, wave: [.1, .12, .05], calm: 1.2, rough: [.04, .1], swell: [.007, .004, .004], lambda: [[20, 0], [0, 36], [12, 9]], bank: '#b9744f', bank2: '#d8b98c', bankH: 12, half: 4.5, houses: 9, rise: 0, foam: [.14, .06, 0], speed: .55 },
@@ -31,8 +34,8 @@ const P = 120, G = 9.81, SIZE = { a: 2.5, a2: 6, b: 40, gust: 120, foam: 3, bed:
 
 export type WaterMaps = { a: Texture; b: Texture | null; gust: Texture | null; foam: Texture | null; bed: Texture | null; dispose: () => void };
 /** Lädt, was die Stufe braucht: Stufe 0 nur kleine Kräuselwellen, Stufe 1 dazu lange Wellen und Böen, ab Stufe 2 alles in voller Größe mit Schaum und Grund */
-export async function waterMaps(tier: Tier, anisotropy = 8, base = import.meta.env.BASE_URL + 'world/wasser/'): Promise<WaterMaps> {
-  const L = new TextureLoader(), all: Texture[] = [], get = async (name: string, color = false) => { const t = await L.loadAsync(base + name + '.webp'); t.wrapS = t.wrapT = RepeatWrapping; t.anisotropy = anisotropy; if (color) t.colorSpace = SRGBColorSpace; all.push(t); return t; };
+export async function waterMaps(tier: Tier, anisotropy = 8, base = weltdatei('world/wasser/')): Promise<WaterMaps> {
+  const L = new Bildlader(), all: Texture[] = [], get = async (name: string, color = false) => { const t = await L.sicher(base + name + '.webp'); t.wrapS = t.wrapT = RepeatWrapping; t.anisotropy = anisotropy; if (color) t.colorSpace = SRGBColorSpace; all.push(t); return t; };
   const k = tier >= 2 ? '' : '_k', [a, b, gust, foam, bed] = await Promise.all([get('wellen_a' + k), tier >= 1 ? get('wellen_b' + k) : null, tier >= 1 ? get('boe') : null, tier >= 2 ? get('schaum') : null, tier >= 2 ? get('grund', true) : null]);
   return { a, b, gust, foam, bed, dispose: () => all.forEach(t => t.dispose()) };
 }
@@ -51,7 +54,7 @@ export type WaterOpts = {
   mirror?: MirrorIn | null; depth?: DepthIn | null;
 };
 export type WaterMake = {
-  /** Maske der Kachel als alphaMap: wo ist Wasser. cover: Ausdruck in GLSL über wMask (Standard wie bisher: 1 - Blau) */ mask?: Texture | null; cover?: string;
+  /** Maske der Kachel als alphaMap: wo ist Wasser. cover: Ausdruck in GLSL über wMask (Standard wie bisher: 1 - Blau) */ mask?: Texture | null; cover?: string; /** Breite und Tiefe der Fläche in Metern (x, z), über die die Maske reicht: Dann liegt unter Brücken und davor ihr dunkles Spiegelbild. Die Maske trägt dort im Grün den Wert 60 */ feld?: [number, number]; /** Zierbecken in der Maske, je vier Werte 0 bis 1: links, oben, rechts, unten. Flaches, klares Wasser über hellem Stein */ klar?: number[];
   /** Abstand zum Ufer aus der Maske: Ausdruck über wMask, z. B. 'wMask.g'. Gespeichert ist die Wurzel: Wert = Wurzel(Abstand / reach), also 0 am Ufer und 1 ab reach Metern (Standard 200). So ist es am Ufer fein und reicht trotzdem weit */ shoreTex?: string; reach?: number;
   /** Eigene Werte je Ecke: shore (Abstand zum Ufer in Metern), flow (Strömung in m/s als x, z), drop (um so viel liegt die Fläche tiefer als die Ecke) */ shore?: boolean; flow?: boolean; drop?: boolean;
   /** Abstand zum Ufer, wenn nichts davon geliefert wird */ shoreDefault?: number;
@@ -96,7 +99,10 @@ varying vec2 vFlow; uniform vec3 uFlowP;
 uniform vec2 uOrigin; uniform vec4 uOffAB; uniform vec4 uOffCD; uniform vec2 uOffF;
 uniform sampler2D tA; uniform sampler2D tB; uniform sampler2D tGust; uniform sampler2D tFoam; uniform sampler2D tBed;
 uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uAmbient; uniform vec3 uSkyLow; uniform vec3 uSkyHigh;
-uniform vec3 uShallow; uniform vec3 uDeep; uniform vec3 uBed; uniform vec3 uBank; uniform vec3 uBank2; uniform vec2 uBankP; uniform vec3 uBody; uniform vec4 uWave; uniform vec4 uLook; uniform vec4 uFoam; uniform float uStones; uniform vec2 uShoreP;
+uniform vec3 uShallow; uniform vec3 uDeep; uniform vec3 uBed; uniform vec3 uBank; uniform vec3 uBank2; uniform vec2 uBankP; uniform vec3 uBody; uniform vec4 uWave; uniform vec4 uLook; uniform vec4 uFoam; uniform float uStones; uniform float uSpiegel; uniform vec2 uShoreP; uniform vec2 uFeld;
+#ifdef W_KLAR
+uniform vec4 uKlar[W_KLAR];
+#endif
 uniform vec4 uSwell[3]; uniform vec4 uRing[${RINGS}]; uniform vec2 uProj;
 #ifdef W_MIRROR
 uniform sampler2D uMirrorTex; uniform mat4 uMirror; uniform float uMirrorOn; uniform float uMirrorY;
@@ -117,11 +123,14 @@ float wShoreOf(vec4 wMask) { return W_SHORE_TEX; }
 // Nach der Grundfarbe: alles, was das Wasser an diesem Punkt ausmacht. Die Namen beginnen mit w, damit sie sich mit nichts beißen
 const FRAG_FIELD = `#include <color_fragment>
 vec3 wV = normalize(cameraPosition - vWp); float wDist = distance(cameraPosition, vWp); vec2 wP = vWp.xz - uOrigin;
-float wCover = 1.0, wShore = uShoreP.x;
+float wCover = 1.0, wShore = uShoreP.x, wZier = 0.0;
 // Richtung zum nächsten Ufer: dorthin, wo der Uferabstand am schnellsten kleiner wird
 vec2 wToBank = vec2(0.0); float wGrad = 0.0;
 #ifdef USE_ALPHAMAP
 vec4 wMask = texture2D(alphaMap, vAlphaMapUv); wCover = W_COVER;
+#ifdef W_KLAR
+for (int i = 0; i < W_KLAR; i++) { vec4 k = uKlar[i]; if (all(greaterThan(vAlphaMapUv, k.xy)) && all(lessThan(vAlphaMapUv, k.zw))) wZier = 1.0; }
+#endif
 #ifdef W_SHORE_TEX
 { float v0 = wShoreOf(wMask); wShore = v0 * v0 * uShoreP.y;
 #if W_TIER >= 1
@@ -143,7 +152,7 @@ float wGust = 0.5;
 #if W_TIER >= 1
 wGust = texture2D(tGust, wP / ${SIZE.gust.toFixed(1)} + uOffCD.zw).r;
 #endif
-float wCalm = mix(0.45, 1.0, smoothstep(0.0, uWave.w, wShore)) * mix(0.55, 1.3, wGust);
+float wCalm = mix(0.45, 1.0, smoothstep(0.0, uWave.w, wShore)) * mix(0.55, 1.3, wGust) * (1.0 - 0.6 * wZier);
 // Wellen: feine Kräuselwellen, eine zweite Schar quer dazu, lange Wellen, Dünung, Ringe
 vec2 wn = vec2(0.0);
 #ifdef W_FLOW
@@ -165,7 +174,16 @@ wn *= wCalm; wLow *= wCalm;
 // Was im Bild noch als einzelne Welle zu erkennen ist, verschiebt das Spiegelbild. Was dafür zu fein ist, macht es nur unscharf, sonst flimmert es wie Sand
 float wFoot = length(fwidth(wP)), wResA = 1.0 - smoothstep(0.02, 0.1, wFoot), wResA2 = 1.0 - smoothstep(0.06, 0.25, wFoot), wResB = 1.0 - smoothstep(0.5, 2.5, wFoot);
 vec2 wSlow = (wa.xy * (uWave.x * wResA) + wa2 * (uWave.y * wResA2)) * wCalm + wLow * wResB; float wBlur = ((1.0 - wResA) * uWave.x + (1.0 - wResA2) * uWave.y + (1.0 - wResB) * uWave.z) * wCalm * 0.35;
-for (int i = 0; i < 3; i++) { vec2 sw = uSwell[i].xy * (uSwell[i].z * cos(dot(uSwell[i].xy, wP) - uSwell[i].w)); wLow -= sw; wSlow -= sw; }
+// Dünung: krumme Kämme, die an- und abschwellen, und in der Ferne verschwinden. Gerade und gleich stark bis zum Horizont sähen sie aus wie ein gepflügtes Feld. Die Zahlen gehen im Raster von ${P} m auf
+#if W_TIER >= 2
+float wNah = 1.0 - smoothstep(25.0, 160.0, wDist);
+#else
+float wNah = 1.0 - smoothstep(10.0, 34.0, wDist); wLow *= 0.3 + 0.7 * wNah;
+#endif
+wNah *= 1.0 - wZier;
+if (wNah > 0.0) { vec2 wq = wP * ${(2 * Math.PI / P).toFixed(8)};
+  for (int i = 0; i < 3; i++) { float n = float(i), biege = 2.0 * sin(wq.x + 2.0 * wq.y + n * 2.1) + 1.3 * sin(3.0 * wq.y - 4.0 * wq.x + n * 4.3) + 0.7 * sin(9.0 * wq.x + 7.0 * wq.y + n), kraft = 0.94 + 0.76 * sin(2.0 * wq.x - (3.0 + n) * wq.y + n * 1.7) * sin(5.0 * wq.y + (4.0 - n) * wq.x + n * 0.9);
+    vec2 sw = uSwell[i].xy * (uSwell[i].z * kraft * wNah * cos(dot(uSwell[i].xy, wP) - uSwell[i].w + biege)); wLow -= sw; wSlow -= sw; } }
 wn += wLow;
 #if W_TIER >= 1
 for (int i = 0; i < ${RINGS}; i++) { vec4 r = uRing[i]; if (r.w > 0.0) { vec2 d = wP - r.xy; float l = length(d) + 0.001, x = l - r.z * 0.85; vec2 ring = d / l * (cos(x * 13.0) * exp(-x * x * 2.2) * r.w / (1.0 + l * 0.7)); wn += ring; wSlow += ring; } }
@@ -174,6 +192,7 @@ vec3 wN = normalize(vec3(wn.x, 1.0, wn.y));
 float wRough = clamp(mix(uLook.x, uLook.y, smoothstep(12.0, 500.0, wDist)) * mix(0.8, 1.25, wGust), 0.02, 1.0);
 // Tiefe: aus dem Abstand zum Ufer, auf der höchsten Stufe aus dem, was wirklich hinter dem Wasser liegt
 float wDepth = uBody.z * (1.0 - exp(-wShore * uBody.y / uBody.z)), wEdge = 0.0;
+wDepth = mix(wDepth, 0.4, wZier);
 #ifdef W_DEPTH
 { float d = texture2D(tDepth, gl_FragCoord.xy * uDepthP.zw).x, zs = uDepthP.x * uDepthP.y / (uDepthP.y - d * (uDepthP.y - uDepthP.x)), thick = zs - vViewPosition.z;
   if (d < 0.99999 && thick > 0.0) { wDepth = min(max(wDepth, 0.02), thick * max(wV.y, 0.1)); wEdge = 1.0 - smoothstep(0.0, 0.3, thick); } }
@@ -187,6 +206,12 @@ float wSee = exp(-wDepth / uBody.x); vec3 wAlb = mix(uDeep, uShallow, exp(-wDept
 #else
 wAlb = mix(wAlb, uBed * 0.45 * mix(vec3(1.0), normalize(uShallow) * 1.6, min(wDepth * 0.7, 1.0)), wSee);
 #endif
+// Zierbecken: 40 cm Wasser über hellem Stein, darauf das Netz aus Licht, das die Wellen werfen
+if (wZier > 0.0) { float licht = 1.0; vec3 stein = vec3(0.42, 0.42, 0.37);
+#if W_TIER >= 1
+  licht += 1.6 * max(dot(wa.xy, wa2), 0.0) * wResA2; stein *= 0.9 + 0.2 * texture2D(tGust, wP / 9.0).r;
+#endif
+  wAlb = stein * licht * vec3(0.8, 0.96, 0.98); }
 // Licht von oben auf die Fläche, mit dem Schatten der Häuser
 float wSh = 1.0;
 #ifdef USE_SHADOWMAP
@@ -197,7 +222,8 @@ vec3 wIrr = uAmbient;
 wIrr += getIBLIrradiance(normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
 #endif
 vec3 wLit = (wIrr + uSunCol * max(uSun.y, 0.0) * wSh) * RECIPROCAL_PI;
-wAlb *= 1.0 + clamp(dot(wLow, uSun.xz) * 1.6, -0.22, 0.3) + (wGust - 0.5) * 0.1;
+// Auch von oben, wo sich kaum etwas spiegelt, sind Kräusel und Böen zu sehen, sonst wirkt ein Fluss wie eine Lehmfläche
+wAlb *= 1.0 + clamp(dot(wLow, uSun.xz) * 4.0, -0.22, 0.3) + clamp(dot(wSlow, vec2(0.8, 0.6)) * 5.0, -0.24, 0.3) + (wGust - 0.5) * 0.5;
 // Schaum: ein schmaler Saum am Ufer, am Meer dazu Linien, die anrollen
 float wFoam = 0.0;
 #if W_TIER >= 2
@@ -224,14 +250,19 @@ const FRAG_REFLECT = `#include <lights_fragment_maps>
 #if W_TIER >= 1
   if (uLook.z > 0.0 || uBankP.y > 0.0) { vec2 r0 = -wV.xz / max(length(wV.xz), 0.001), side = wToBank; float c = dot(r0, wToBank), t = (wShore + 2.0) * 3.0;
     // Wie weit ist es in Blickrichtung bis zum Ufer: aus der ruhigen Fläche gerechnet, damit es nicht flimmert. Die Wellen verschieben nur, wie hoch am Ufer der Blick ankommt
-    if (wGrad > 0.0) { float tg = 1e5; if (c > 0.0) tg = wShore / max(c, 0.01); else if (uLook.w > 0.0 && wShore < uLook.w * 1.6) { tg = max(2.0 * uLook.w - wShore, wShore) / max(-c, 0.01); side = -wToBank; } t = mix(t, tg, wGrad); }
+    if (wGrad > 0.0) { float tg = 1e5; if (c > 0.0) tg = wShore / max(c, 0.01); else if (uLook.w > 0.0 && wShore < uLook.w * 1.6) { tg = max(2.0 * uLook.w - wShore, wShore) / max(-c, 0.01); side = -wToBank; }
+#if defined(W_FELD) && defined(W_SHORE_TEX) && !defined(W_MIRROR)
+    // Liegt das nächste Ufer im Rücken, sucht der Blick das Ufer gegenüber in der Maske. Sonst spiegelte die nahe Hälfte eines Sees nur Himmel und sah aus wie ein weißer Saum
+    else { float w = max(wShore, 1.5); for (int i = 0; i < 6; i++) { vec2 q = vAlphaMapUv + r0 * w / uFeld; if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) { w = 1e5; break; } float a = wShoreOf(textureLod(alphaMap, q, 0.0)); a *= a * uShoreP.y; if (a < 1.0) break; w += a; } tg = w; side = -wToBank; }
+#endif
+    t = mix(t, tg, wGrad); }
     t = mix(min(t, 1500.0), 1e5, smoothstep(0.7, 1.0, wShore / uShoreP.y));
     // Die Stelle am Ufer in festen Weltachsen: so bleibt das Muster ruhig, auch wenn die Richtung zum Ufer leicht schwankt
     vec2 hp = vWp.xz + r0 * min(t, 600.0); float u = (abs(side.x) > abs(side.y) ? hp.y : hp.x) + dot(wSlow, vec2(-side.y, side.x)) * min(t, 40.0) * 0.8, hgt = max(wV.y / max(length(wV.xz), 0.001) + 2.0 * dot(wV.xz, wSlow), 0.0) * t, blurH = (2.0 * wBlur + wRough * 0.4) * t, soft = texture2D(tGust, vec2(u / 53.0, hgt / 37.0 + 0.3)).r, tone = soft;
     // Was dort steht: von Haus zu Haus oder von Baum zu Baum eine andere Farbe, unten nass und dunkel, die Seite zur Sonne hell, bei Häusern dunkle Fenster
     if (uBankP.x > 0.0) { float cu = u / uBankP.x + soft * 0.5, cell = floor(cu), sd = step(0.0, side.x + side.y * 0.7) * 37.7; tone = mix(fract(sin(cell * 12.9898 + sd) * 43758.5453), fract(sin((cell + 1.0) * 12.9898 + sd) * 43758.5453), smoothstep(0.9, 1.0, fract(cu))); }
     float top = uLook.z * (uBankP.x > 0.0 ? 0.8 + 0.4 * tone : 0.55 + 0.9 * soft), hit = 1.0 - smoothstep(top - blurH - 0.3, top + blurH + 0.6, hgt);
-    vec3 bc = mix(uBank, uBank2, tone) * (0.85 + 0.3 * soft);
+    vec3 bc = mix(mix(uBank, uBank2, tone), vec3(0.5, 0.47, 0.4), wZier) * (0.85 + 0.3 * soft);
     if (uBankP.x > 0.0) { float wy = fract(hgt / 3.3 - 0.3), wx = fract(u / 2.3 + tone * 5.0); bc = mix(bc, vec3(0.035, 0.04, 0.045), smoothstep(0.38, 0.46, wy) * (1.0 - smoothstep(0.86, 0.94, wy)) * smoothstep(0.26, 0.32, wx) * (1.0 - smoothstep(0.68, 0.74, wx)) * clamp(1.0 - blurH / 2.2, 0.0, 1.0) * 0.8); }
     bc *= mix(vec3(0.16, 0.2, 0.15), vec3(1.0), smoothstep(0.1 - blurH * 0.5, 1.3 + blurH, hgt));
     // In einer Häuserschlucht kommt die Sonne nur bis zu einer bestimmten Höhe an die Wand, darunter liegt der Schatten der Häuser gegenüber
@@ -240,15 +271,28 @@ const FRAG_REFLECT = `#include <lights_fragment_maps>
     // Berge und Hänge hinter dem Ufer: sie steigen an, also spiegeln sie sich auch weit draußen noch, blasser, je weiter weg
     if (uBankP.y > 0.0) { float sky = uBankP.y * (0.45 + 1.1 * texture2D(tGust, r0 * 0.31 + 0.5).r), es = hgt / max(t, 0.5), eb = blurH / max(t, 0.5) + 0.01, far = (1.0 - smoothstep(sky - eb, sky + eb, es)) * (1.0 - hit);
       bc = mix(bc, mix(mix(uBank, uBank2, soft) * 0.9, uSkyLow * 2.2, 0.35 + 0.3 * smoothstep(0.3, 1.0, es / sky)), far); light = mix(light, (wIrr * 0.6 + uSunCol * max(dot(-r0, uSun.xz) * 0.6 + uSun.y * 0.5, 0.0)) * RECIPROCAL_PI, far); hit = max(hit, far); }
-    radiance = mix(radiance, bc * light, hit * 0.95); }
+    radiance = mix(radiance, bc * light, hit * 0.95 * (1.0 - 0.6 * wZier)); }
 #else
   if (uLook.w > 0.0) radiance = mix(radiance, mix(uBank, uBank2, 0.4) * wLit * 0.6, 0.7);
+#endif
+#if W_TIER >= 1 && defined(W_FELD) && !defined(W_MIRROR)
+  // Brücken spiegeln sich dunkel: Wo trifft der gespiegelte Blick in Höhe von Unterseite, Bogen und Geländer auf das Bauwerk?
+  { vec2 r1 = Rw.xz / hor; float dunkel = 0.0; for (int i = 0; i < 4; i++) { float t1 = min(float(i) * 2.6 / max(elev, 0.03), 80.0), g = texture2D(alphaMap, vAlphaMapUv + r1 * t1 / uFeld).g; dunkel = max(dunkel, smoothstep(0.06, 0.2, g) * (1.0 - smoothstep(0.27, 0.4, g)) * (1.0 - smoothstep(45.0, 80.0, t1))); }
+    radiance = mix(radiance, mix(uBank, vec3(0.16), 0.5) * wLit * 0.45, dunkel * 0.85); }
 #endif
 #ifdef W_MIRROR
   if (uMirrorOn > 0.5) { vec4 rc = uMirror * vec4(vWp, 1.0); vec2 f = normalize(wV.xz + vec2(1e-5)), muv = rc.xy / rc.w + vec2(dot(wSlow, vec2(-f.y, f.x)) * uProj.x * 0.35, dot(wSlow, f) * uProj.y) * (0.8 * clamp(wShore / 2.5, 0.2, 1.0));
     float lost = (wBlur * 0.16 + wRough * 0.02) * uProj.y, j = wNoise(gl_FragCoord.xy) - 0.5; vec3 m = vec3(0.0);
-    for (int i = 0; i < 8; i++) m += texture2D(uMirrorTex, clamp(muv + vec2(0.0, (float(i) - 3.5 + j) * lost), 0.002, 0.998)).rgb;
+    for (int i = 0; i < 8; i++) m += textureLod(uMirrorTex, clamp(muv + vec2(0.0, (float(i) - 3.5 + j) * lost), 0.002, 0.998), 0.0).rgb;
     radiance = mix(radiance, m * 0.125, 1.0 - smoothstep(0.6, 1.8, abs(vWp.y - uMirrorY))); }
+#endif
+  // Gekräuseltes Wasser spiegelt von oben gesehen wenig und zum Horizont hin mehr Himmel: So liegt dort ein heller Schimmer statt einer einzigen Fläche
+  if (uSpiegel != 1.0 && wZier < 0.5) radiance *= uSpiegel * mix(0.62, 1.7, pow(1.0 - clamp(wV.y, 0.0, 1.0), 24.0));
+#if W_TIER >= 1
+  // Breite trübe Flüsse: Böen und Strömung als helle und dunkle Felder, sonst liegt dort weit draußen eine einzige graue Fläche
+  if (uSpiegel > 1.0) { float f1 = texture2D(tGust, wP / 95.0 + uOffCD.zw).r, f2 = texture2D(tGust, vec2(wP.x + wP.y * 0.6, wP.y - wP.x * 0.6) / 31.0 - uOffCD.zw).r; radiance *= clamp(1.0 + (f1 - 0.5) * 0.35 + (f2 - 0.5) * 0.25, 0.7, 1.35) * /* Schwebstoffe färben auch, was sich spiegelt: gelbbraun statt grau wie eine Straße */ vec3(1.09, 1.0, 0.88) * /* Wellenflanken: zum Betrachter geneigt dunkel, abgewandt hell */ clamp(1.0 + dot(wLow * wResB + wa2 * uWave.y * wResA2, -wV.xz / max(length(wV.xz), 0.001)) * 2.5, 0.6, 1.5);
+    // Kurze Kabbelwellen von Schiffen und Wind, drei Größen gegeneinander gedreht: sie bleiben bis zum anderen Ufer als feine Striche stehen
+    vec2 c1 = wTex(tA, wP / 13.0 + uOffAB.xy).xy, c2 = wTex(tA, vec2(wP.y, -wP.x) / 29.0 + uOffAB.zw).xy, c3 = wTex(tA, wP / 83.0 - uOffAB.xy).xy; radiance *= clamp(1.0 + dot(c1 + vec2(-c2.y, c2.x) + c3 * smoothstep(60.0, 200.0, wDist), -wV.xz / max(length(wV.xz), 0.001)) * (0.9 + 1.3 * smoothstep(15.0, 150.0, wDist)), 0.6, 1.45); }
 #endif
 }`;
 
@@ -261,12 +305,12 @@ const FRAG_OUT = `{ float wF = 0.02 + 0.98 * pow(1.0 - clamp(dot(wN, wV), 0.0, 1
 export function water(o: WaterOpts) {
   const w0: [number, number] = o.wind ?? [.8, .6], fit = (want: Tier, m: WaterMaps) => (!m.b || !m.gust ? 0 : !m.foam || !m.bed ? Math.min(want, 1) : want) as Tier;
   let maps = o.maps, tier = fit(o.tier, maps), look: WaterLook = { ...WATER[o.kind ?? 'see'] }, wind = new Vector2(...w0).normalize(), now = 0, mirror = o.mirror ?? null, depth = o.depth ?? null, ringAt = 0;
-  const made: MeshPhysicalMaterial[] = [], rings: { x: number; z: number; t: number; s: number }[] = [];
+  const /** Materialien, die noch leben */ made = new Set<MeshPhysicalMaterial>(), rings: { x: number; z: number; t: number; s: number }[] = [];
   const U = {
     uOrigin: { value: new Vector2() }, uOffAB: { value: new Vector4() }, uOffCD: { value: new Vector4() }, uOffF: { value: new Vector2() }, uFlowP: { value: new Vector3() },
     tA: { value: maps.a as Texture | null }, tB: { value: maps.b }, tGust: { value: maps.gust }, tFoam: { value: maps.foam }, tBed: { value: maps.bed },
     uSun: { value: o.sun }, uSunCol: { value: o.sunColor ?? new Color('#fff1dc').multiplyScalar(3.5) }, uAmbient: { value: o.ambient ?? new Color('#dbe8f8').multiplyScalar(.28) }, uSkyLow: { value: o.skyLow ?? new Color('#c8d8e8') }, uSkyHigh: { value: o.skyHigh ?? new Color('#4f86c9') },
-    uShallow: { value: new Color() }, uDeep: { value: new Color() }, uBed: { value: new Color() }, uBank: { value: new Color() }, uBank2: { value: new Color() }, uBankP: { value: new Vector2() }, uBody: { value: new Vector3() }, uWave: { value: new Vector4() }, uLook: { value: new Vector4() }, uFoam: { value: new Vector4() }, uStones: { value: 1 }, uShoreP: { value: new Vector2(30, 200) },
+    uShallow: { value: new Color() }, uDeep: { value: new Color() }, uBed: { value: new Color() }, uBank: { value: new Color() }, uBank2: { value: new Color() }, uBankP: { value: new Vector2() }, uBody: { value: new Vector3() }, uWave: { value: new Vector4() }, uLook: { value: new Vector4() }, uFoam: { value: new Vector4() }, uStones: { value: 1 }, uSpiegel: { value: 1 }, uShoreP: { value: new Vector2(30, 200) },
     uSwell: { value: [new Vector4(), new Vector4(), new Vector4()] }, uRing: { value: Array.from({ length: RINGS }, () => new Vector4()) }, uProj: { value: new Vector2(1, 1) },
     uMirrorTex: mirror?.tex ?? { value: null }, uMirror: mirror?.mat ?? { value: new Matrix4() }, uMirrorOn: mirror?.on ?? { value: 0 }, uMirrorY: mirror?.y ?? { value: 0 },
     tDepth: { value: depth?.tex ?? null as Texture | null }, uDepthP: { value: new Vector4(.3, 20000, 1, 1) },
@@ -274,7 +318,7 @@ export function water(o: WaterOpts) {
   };
   const paint = () => {
     U.uShallow.value.copy(lin(look.shallow)); U.uDeep.value.copy(lin(look.deep)); U.uBed.value.copy(lin(look.bed)); U.uBank.value.copy(lin(look.bank)); U.uBank2.value.copy(lin(look.bank2)); U.uBankP.value.set(look.houses, look.rise); U.uBody.value.set(look.clarity, look.slope, look.max);
-    U.uWave.value.set(look.wave[0], look.wave[1], look.wave[2], look.calm); U.uLook.value.set(look.rough[0], look.rough[1], look.bankH, look.half); U.uFoam.value.set(look.foam[0], look.foam[1], look.foam[2], 0); U.uStones.value = look.stones;
+    U.uWave.value.set(look.wave[0], look.wave[1], look.wave[2], look.calm); U.uLook.value.set(look.rough[0], look.rough[1], look.bankH, look.half); U.uFoam.value.set(look.foam[0], look.foam[1], look.foam[2], 0); U.uStones.value = look.stones; U.uSpiegel.value = look.spiegel ?? 1;
     if (depth) U.uDepthP.value.set(depth.near, depth.far, 1 / depth.width, 1 / depth.height);
   };
   const defs = (m: MeshPhysicalMaterial) => { const d = m.defines as Record<string, string | number>; d.W_TIER = tier; if (tier >= 3 && mirror) d.W_MIRROR = ''; else delete d.W_MIRROR; if (tier >= 3 && depth) d.W_DEPTH = ''; else delete d.W_DEPTH; if (o.sky) d.W_SKY = ''; else delete d.W_SKY; m.needsUpdate = true; };
@@ -285,8 +329,8 @@ export function water(o: WaterOpts) {
     /** Material für eine Wasserfläche. Die Fläche soll Schatten empfangen (receiveShadow), wirft aber keinen */
     make(w: WaterMake = {}) {
       const m = new MeshPhysicalMaterial({ color: 0x000000, roughness: .05, metalness: 0, ior: 1.333, alphaMap: w.mask ?? null, transparent: !!w.mask && !!w.soft, alphaTest: w.mask && !w.soft ? .5 : 0 });
-      const d = m.defines as Record<string, string | number>; if (w.mask) { d.W_COVER = w.cover ?? '(1.0 - wMask.b)'; if (w.shoreTex) d.W_SHORE_TEX = '(' + w.shoreTex + ')'; } if (w.shore) d.W_SHORE_ATTR = ''; if (w.flow) d.W_FLOW = ''; if (w.drop) d.W_DROP = '';
-      const own = { uShoreP: { value: new Vector2(w.shoreDefault ?? 30, w.reach ?? 200) } };
+      const d = m.defines as Record<string, string | number>; if (w.mask) { d.W_COVER = w.cover ?? '(1.0 - wMask.b)'; if (w.shoreTex) d.W_SHORE_TEX = '(' + w.shoreTex + ')'; } if (w.shore) d.W_SHORE_ATTR = ''; if (w.flow) d.W_FLOW = ''; if (w.drop) d.W_DROP = ''; if (w.mask && w.feld) d.W_FELD = ''; if (w.mask && w.klar?.length) d.W_KLAR = w.klar.length / 4;
+      const own = { uShoreP: { value: new Vector2(w.shoreDefault ?? 30, w.reach ?? 200) }, uFeld: { value: new Vector2(...(w.feld ?? [1, 1])) }, uKlar: { value: Array.from({ length: (w.klar?.length ?? 0) / 4 }, (_, i) => new Vector4(w.klar![i * 4], w.klar![i * 4 + 1], w.klar![i * 4 + 2], w.klar![i * 4 + 3])) } };
       m.onBeforeCompile = sh => {
         Object.assign(sh.uniforms, U, own);
         sh.vertexShader = VERT_HEAD + sh.vertexShader.replace('#include <begin_vertex>', VERT_BODY);
@@ -294,7 +338,7 @@ export function water(o: WaterOpts) {
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = wRough;').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);')
           .replace('#include <lights_fragment_maps>', FRAG_REFLECT).replace('#include <opaque_fragment>', FRAG_OUT);
       };
-      m.customProgramCacheKey = () => 'wasser'; defs(m); made.push(m); return m;
+      m.customProgramCacheKey = () => 'wasser'; defs(m); made.add(m); /* Wer eine Wasserfläche löscht, gibt nur ihr Material frei. Sonst hielte die Liste die Materialien aller Kacheln fest, und set() stellte auch die toten um */ m.addEventListener('dispose', () => made.delete(m)); return m;
     },
     /** Einmal je Bild: Zeit in Sekunden und die Kamera, mit der gleich gezeichnet wird */
     update(time: number, camera: PerspectiveCamera) {
@@ -320,7 +364,8 @@ export function water(o: WaterOpts) {
     ring(x: number, z: number, strength = 1) { rings[ringAt] = { x, z, t: now, s: strength * .2 }; ringAt = (ringAt + 1) % RINGS; },
     /** Höhe der Wasserfläche über ihrer Ruhelage an einem Punkt, passend zum Bild */
     height(x: number, z: number, time = now) { return swellAt(look, x, z, time); },
-    dispose() { made.forEach(m => m.dispose()); made.length = 0; },
+    dispose() { for (const m of [...made]) m.dispose(); made.clear(); },
+    /** So viele Materialien leben gerade */ get zahl() { return made.size; },
   };
 }
 export type Water = ReturnType<typeof water>;

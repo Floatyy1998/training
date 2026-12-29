@@ -9,14 +9,15 @@ import { PbfReader } from 'pbf';
 import { look, tarmac } from '../src/lib/worldlook';
 import { conform, finder, roadOf, type Path } from '../src/lib/worldgeo';
 import { styleOf } from '../src/lib/worldstyle';
-import { MATS, paintOf, REACH, roads, rulesOf, specOf, waysOf, type Way } from '../src/lib/worldroads';
+import { BILD, MATS, paintOf, REACH, roads, rulesOf, specOf, waysOf, type Way } from '../src/lib/worldroads';
 import { roadLook } from '../src/lib/worldroadlook';
 import type { Tier } from '../src/lib/worldtier';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => q.has(k) ? Number(q.get(k)) : d, info = document.getElementById('info')!;
 const W = window as unknown as { __ready?: boolean; __error?: string; __tris?: number; __stats?: unknown };
 /** Kachel in Zoom 14, Startpunkt der Teststrecke (Breite, Länge; null: Mitte), Art der Straße für die Strecke */
-const PLACES: Record<string, { t: [number, number]; at: [number, number] | null; cls: RegExp; len: number }> = {
+const PLACES: Record<string, { t: [number, number]; at: [number, number] | null; cls: RegExp; len: number; /** Blickpunkt (Breite, Länge) ohne Strecke, mit r=0 */ ziel?: [number, number] }> = {
+  kreisel: { t: [8118, 5746], at: null, cls: /^secondary$/, len: 0, ziel: [47.2443, -1.6105] }, autobahn: { t: [8583, 5552], at: null, cls: /^motorway$/, len: 0, ziel: [50.0523, 8.5965] },
   berlin: { t: [8802, 5373], at: null, cls: /^(primary|secondary|tertiary)$/, len: 1100 }, shibuya: { t: [14549, 6452], at: null, cls: /^(primary|secondary|tertiary)$/, len: 1000 },
   toskana: { t: [8694, 5991], at: [43.4677, 11.0432], cls: /^(secondary|tertiary)$/, len: 1300 }, alpen: { t: [8668, 5793], at: [46.533, 10.474], cls: /^secondary$/, len: 1700 }, huez: { t: [8467, 5888], at: [45.0837, 6.0600], cls: /^secondary$/, len: 1700 },
   venedig: { t: [8753, 5865], at: null, cls: /^(path|minor)$/, len: 700 }, amsterdam: { t: [8414, 5384], at: null, cls: /^(secondary|tertiary|minor)$/, len: 1000 }, manhattan: { t: [4824, 6157], at: null, cls: /^(primary|secondary|tertiary)$/, len: 1200 } };
@@ -25,7 +26,7 @@ const OLD: Record<string, [number, string]> = { motorway: [15, '#5b5f66'], trunk
 
 async function mean() {
   const out: string[] = [];
-  for (const m of MATS) { if (m === 'stahl') continue; const im = new Image(); im.src = '/world/strasse/' + m + '_k.webp'; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d')!; g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, s = [0, 0, 0];
+  for (const m of MATS) { if (m === 'stahl') continue; const im = new Image(); im.src = '/world/strasse/' + BILD[MATS.indexOf(m)].farbe + '_k.webp'; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d')!; g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, s = [0, 0, 0];
     for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) { const v = d[i + k] / 255; s[k] += v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; } out.push(`${m}: [${s.map(v => (v / (d.length / 4)).toFixed(3)).join(', ')}]`); }
   info.textContent = out.join('\n'); W.__ready = true;
 }
@@ -129,7 +130,7 @@ async function main() {
   const RL = roadLook({ tier, yellow: rules.yellow, base: '/world/strasse/', anisotropy: gl.capabilities.getMaxAnisotropy() }), made = RL.meshes(out); scene.add(...made.list);
 
   // Kamera: vom Rad aus oder im Kreis um einen Punkt der Strecke oder eine Kreuzung
-  const s = num('s', path ? path.total * .4 : 0), pi = path ? Math.max(0, Math.min(path.n - 1, Math.round(s / 3))) : 0, ref = path ? new Vector3(path.x[pi], path.y[pi], path.z[pi]) : new Vector3(num('sx', 0), groundAt(num('sx', 0), num('sz', 0)), num('sz', 0));
+  const s = num('s', path ? path.total * .4 : 0), pi = path ? Math.max(0, Math.min(path.n - 1, Math.round(s / 3))) : 0, ref = path ? new Vector3(path.x[pi], path.y[pi], path.z[pi]) : ((x: number, z: number) => new Vector3(x, groundAt(x, z), z))(PL.ziel ? (PL.ziel[1] - lon0) * kx : num('sx', 0), PL.ziel ? -(PL.ziel[0] - lat0) * kz : num('sz', 0));
   const nodes = new Map<string, { x: number; z: number; arms: number; prio: number }>(); for (const w of ways) { if (w.area) continue; const sp = specOf(w, rules, built(w.pts[0], w.pts[1])); if (!sp?.hard || sp.prio < 4) continue; const m = w.pts.length / 2; for (let i = 0; i < m; i++) { const k = w.pts[i * 2].toFixed(1) + ',' + w.pts[i * 2 + 1].toFixed(1), e = nodes.get(k) ?? { x: w.pts[i * 2], z: w.pts[i * 2 + 1], arms: 0, prio: 0 }; e.arms += i === 0 || i === m - 1 ? 1 : 2; e.prio = Math.max(e.prio, sp.prio); nodes.set(k, e); } }
   const cross = [...nodes.values()].filter(e => e.arms >= 3 && e.x > x0 + 30 && e.x < x1 - 30 && e.z > z0 + 30 && e.z < z1 - 30).sort((a, b) => Math.hypot(a.x - ref.x, a.z - ref.z) - Math.hypot(b.x - ref.x, b.z - ref.z)), jn = num('j', 0), J = jn > 0 ? cross[Math.min(cross.length, jn) - 1] : null;
   const target = J ? new Vector3(J.x, groundAt(J.x, J.z), J.z) : ref.clone(); if (q.has('dx') || q.has('dz')) { target.x += num('dx', 0); target.z += num('dz', 0); target.y = groundAt(target.x, target.z); }

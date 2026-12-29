@@ -1,17 +1,17 @@
-// Figuren der 3D-Welt: das Rennrad und, bis die Menschenfigur geladen ist oder falls sie nicht lädt, ein einfacher Körper. Vorn ist +z, oben +y, links +x
-import { BoxGeometry, CanvasTexture, CatmullRomCurve3, CircleGeometry, CylinderGeometry, DoubleSide, Group, LatheGeometry, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Quaternion, SRGBColorSpace, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3, type BufferGeometry, type Material } from 'three';
+// Figuren der 3D-Welt: das Rennrad und der Mensch darauf. Bis er geladen ist oder falls er nicht lädt, wirft ein unsichtbarer einfacher Körper nur seinen Schatten. Vorn ist +z, oben +y, links +x
+import { BoxGeometry, CanvasTexture, CatmullRomCurve3, CircleGeometry, CylinderGeometry, DoubleSide, Group, LatheGeometry, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Quaternion, RingGeometry, SRGBColorSpace, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3, type BufferGeometry, type Material } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { FIT, human, type Body } from './human';
+import { FIT, human, type Body, type Halt } from './human';
 import { decode, type Look } from './look';
 import type { Tier } from './worldtier';
 
-/** ready meldet, ob die Menschenfigur geladen wurde (false: es bleibt bei der einfachen Figur) */
-export type Figure = { root: Group; top: number; update: (dt: number, v: number, cad?: number | null) => void; dispose: () => void; ready: Promise<boolean> };
+/** ready meldet, ob die Menschenfigur beim ersten Versuch geladen wurde (false: es folgen drei weitere, so lange sieht man Schatten und Markierung) */
+export type Figure = { root: Group; top: number; update: (dt: number, v: number, cad?: number | null) => void; dispose: () => void; ready: Promise<boolean>; /** Leine halten: ein Arm wird zur Leine geführt, siehe human.ts */ halt: (h: Halt | null) => void; /** Mitte der Faust im Raum von root */ hand: (seite: 1 | -1, out: Vector3) => Vector3 };
 let G: { tube: BufferGeometry; ball: BufferGeometry; box: BufferGeometry; blob: BufferGeometry } | null = null;
 const geo = () => G ??= { tube: new CylinderGeometry(1, 1, 1, 7), ball: new SphereGeometry(1, 12, 9), box: new BoxGeometry(1, 1, 1), blob: new CircleGeometry(1, 24) };
 /** Weicher dunkler Fleck unter der Figur, damit sie auf dem Boden steht */
 let SOFT: CanvasTexture | null = null;
-const soft = () => { if (SOFT) return SOFT; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, r = g.createRadialGradient(32, 32, 2, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.55, 'rgba(255,255,255,.5)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return SOFT = new CanvasTexture(c); };
+const soft = () => { if (SOFT) return SOFT; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, r = g.createRadialGradient(32, 32, 2, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(.55, '#808080'); r.addColorStop(1, '#000'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return SOFT = new CanvasTexture(c); };
 const UP = new Vector3(0, 1, 0), t1 = new Vector3(), t2 = new Vector3(), V = (x: number, y: number, z: number) => new Vector3(x, y, z);
 /** Stab zwischen zwei Punkten legen */
 function span(m: Mesh, a: Vector3, b: Vector3) { t1.subVectors(b, a); const l = t1.length() || 1e-3; m.position.addVectors(a, b).multiplyScalar(.5); m.quaternion.setFromUnitVectors(UP, t1.divideScalar(l)); m.scale.y = l; }
@@ -78,14 +78,17 @@ function bike(): Bike {
  *  tier: Grafikstufe aus worldtier.ts, ohne Angabe schätzt die Figur sie selbst */
 export function figure(sport: 'bike' | 'run', color: string, ghost = false, look?: Look | string | null, tier?: Tier): Figure {
   const g = geo(), root = new Group(), doll = new Group(), mats: Material[] = [], L = look && typeof look === 'object' ? look : decode(look, color); root.add(doll); let body: Body | null = null, dead = false;
-  // Die Menschenfigur ersetzt die einfache, sobald sie da ist
-  const ready = human(sport, color, ghost, L, tier).then(b => { if (!b) return false; if (dead) { b.dispose(); return false; } body = b; doll.visible = false; root.add(b.root); b.update(0, 0, 0); return true; }).catch(() => false);
-  const end = () => { dead = true; body?.dispose(); mats.forEach(m => m.dispose()); };
+  // Der Mensch. Lädt er nicht, folgen drei weitere Versuche mit wachsender Pause. So lange zeigt ein Ring am Boden in der Farbe des Sportlers, wo er ist
+  let ring: Mesh<RingGeometry, MeshBasicMaterial> | null = null; const ohneRing = () => { if (!ring) return; ring.removeFromParent(); ring.geometry.dispose(); ring.material.dispose(); ring = null; };
+  const lade = () => human(sport, color, ghost, L, tier).then(b => { if (!b) return false; if (dead) { b.dispose(); return false; } body = b; b.halt(griff); doll.visible = false; ohneRing(); root.add(b.root); b.update(0, 0, 0); return true; }).catch(() => false);
+  const ready = lade(); void ready.then(async da => { if (da || dead) return; ring = new Mesh(new RingGeometry(.5, .62, 40), new MeshBasicMaterial({ color, transparent: true, opacity: .85, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = .05; ring.renderOrder = 2; root.add(ring); for (const p of [2000, 6000, 18000]) { await new Promise(r => setTimeout(r, p)); if (dead || await lade()) return; } });
+  const end = () => { dead = true; ohneRing(); body?.dispose(); mats.forEach(m => m.dispose()); };
+  let griff: Halt | null = null; const halt = (h: Halt | null) => { griff = h; body?.halt(h); }, faust = (s: 1 | -1, out: Vector3) => body ? body.hand(s, out) : griff ? out.copy(griff.ziel) : out.set(.26 * s, .95, .16);
   const see = ghost ? { transparent: true, opacity: .42, depthWrite: false } : {};
   const mat = (c: string) => { const m = new MeshLambertMaterial({ color: ghost ? color : c, ...see }); mats.push(m); return m; };
   /** Glänzende Oberfläche fürs Rad. Der Geist bekommt alles in seiner Farbe und durchscheinend */
   const gloss = (c: string, roughness: number, metalness = 0) => { const m = new MeshStandardMaterial({ color: ghost ? color : c, roughness, metalness: ghost ? 0 : metalness, ...see }); mats.push(m); return m; };
-  const shirt = mat(L.jersey), dark = mat(L.shorts), skin = mat('#d8b9a0');
+  /* Der einfache Körper selbst ist nie zu sehen, nur sein Schatten */ const schatten = new MeshBasicMaterial({ colorWrite: false, depthWrite: false }); mats.push(schatten); const shirt = schatten, dark = schatten, skin = schatten;
   const add = (geom: BufferGeometry, m: Material, parent: Group = root) => { const x = new Mesh(geom, m); parent.add(x); return x; };
   const rod = (m: Material, r: number, a?: Vector3, b?: Vector3, parent: Group = root, rz = r) => { const x = add(g.tube, m, parent); x.scale.set(r, 1, rz); if (a && b) span(x, a, b); return x; };
   const shadow = new Mesh(g.blob, new MeshBasicMaterial({ color: '#000000', alphaMap: soft(), transparent: true, opacity: ghost ? .07 : .13, depthWrite: false })); mats.push(shadow.material as Material); shadow.rotation.x = -Math.PI / 2; shadow.position.y = .03; shadow.renderOrder = 1; root.add(shadow);
@@ -111,7 +114,7 @@ export function figure(sport: 'bike' | 'run', color: string, ghost = false, look
       for (let i = 0; i < 2; i++) { const a = turn + (i ? Math.PI : 0), y = FIT.bbY + FIT.crank * Math.cos(a), z = FIT.bbZ + FIT.crank * Math.sin(a); pedals[i].position.y = y; pedals[i].position.z = z; pedals[i].rotation.x = .2 - .15 * Math.sin(a); if (!body) { foot.set(i ? -FIT.pedalX : FIT.pedalX, y + .1, z - .1); leg(i, hipJ[i], foot); } }
     };
     set();
-    return { root, top: 1.76, update(dt, v, cad) { wheel += v * dt / FIT.wheel; turn += (cad ?? (v > .6 ? 58 + Math.min(34, v * 2.6) : 0)) / 60 * Math.PI * 2 * dt; set(); body?.update(dt, v, turn); }, dispose: end, ready };
+    return { root, top: 1.76, update(dt, v, cad) { wheel += v * dt / FIT.wheel; turn += (cad ?? (v > .6 ? 58 + Math.min(34, v * 2.6) : 0)) / 60 * Math.PI * 2 * dt; set(); body?.update(dt, v, turn); }, dispose: end, ready, halt, hand: faust };
   }
 
   shadow.scale.set(.42, .5, 1);
@@ -128,5 +131,5 @@ export function figure(sport: 'bike' | 'run', color: string, ghost = false, look
     }
   };
   set(0);
-  return { root, top: 1.9, update(dt, v) { const f = v < .2 ? 0 : v < 2.2 ? .75 + .18 * v : 1.25 + .06 * v, want = f ? Math.min(.45, v / (4 * f)) : 0; phase = (phase + f * dt) % 1; amp += (want - amp) * Math.min(1, dt * 6); if (body) body.update(dt, v, 0); else set(v); }, dispose: end, ready };
+  return { root, top: 1.9, update(dt, v) { const f = v < .2 ? 0 : v < 2.2 ? .75 + .18 * v : 1.25 + .06 * v, want = f ? Math.min(.45, v / (4 * f)) : 0; phase = (phase + f * dt) % 1; amp += (want - amp) * Math.min(1, dt * 6); if (body) body.update(dt, v, 0); else set(v); }, dispose: end, ready, halt, hand: faust };
 }

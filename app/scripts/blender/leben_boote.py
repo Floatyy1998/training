@@ -1,7 +1,8 @@
 # Boote für die 3D-Welt: venezianische Gondel (mit Ruder), Ruderboot, Motorboot, liegendes Segelboot, japanischer Flachkahn (mit Stange).
 # Jedes Boot ist ein Netz von 1 bis 4 Tausend Dreiecken. Farbe und Eckenschatten werden aus echten Materialien (Holz, Lack, Metall, Stoff) in ein gemeinsames Bild gebacken.
 # Ergebnis: boote.glb (nur Netze, Bug zeigt nach +z, Wasserlinie auf Höhe 0), boote.webp (2048), boote.h.webp (1024), boote.json (Maße, Plätze der Menschen, Quellen).
-# Aufruf: blender -b --factory-startup -P leben_boote.py -- <Ordner der Texturen (lib/tex)> <Zielordner> [Größe einer Zelle = 1024] [Strahlen = 48]
+# Aufruf: blender -b --factory-startup -P leben_boote.py -- <Ordner der Texturen (lib/tex)> <Zielordner> [Größe einer Zelle = 1024] [Strahlen = 48] [Ordner für Vorschaubilder]
+# Mit BOOTE=vaporetto in der Umgebung entsteht nur das Linienschiff von Venedig in eigenen Dateien (vaporetto.glb, .webp, .h.webp, .json): 24 m lang, wird nur dort geladen.
 import bpy, bmesh, sys, os, json, math
 import numpy as np
 from mathutils import Vector, Matrix
@@ -9,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import people_lib as L
 
 TEX, OUT = L.args()[:2]; CELL = int(L.args()[2]) if len(L.args()) > 2 else 1024; RAYS = int(L.args()[3]) if len(L.args()) > 3 else 48
+NUR = os.environ.get('BOOTE', ''); NAME = NUR or 'boote'
 L.reset(); sc = bpy.context.scene
 
 # ---------- Materialien: Fotos aus der Sammlung, von allen Seiten aufgelegt, mit einer Farbe getönt ----------
@@ -20,6 +22,7 @@ MATS = {
     'weiss': ('PaintedWood009C', 1, (.95, .95, .93), False), 'klinker': ('brown_planks_05', 1, (1.25, 1.27, 1.25), False), 'gruen': ('PaintedWood009C', 1, (.12, .3, .2), False), 'blau': ('PaintedWood009C', 1, (.1, .17, .33), False),
     'rumpf': (None, 1, (.86, .87, .86), False), 'unterwasser': (None, 1, (.32, .08, .07), False), 'streifen': (None, 1, (.08, .13, .3), False), 'glas': (None, 1, (.05, .07, .09), False), 'gummi': (None, 1, (.03, .03, .03), False),
     'stahl': ('Metal061C', 1, (.95, .97, 1), False), 'eisen': ('Metal046B', 1, (1, 1, 1), False), 'messing': ('Metal048C', 1, (1, .9, .6), False), 'motor': (None, 1, (.1, .11, .12), False),
+    'creme': (None, 1, (.8, .74, .57), False), 'dachweiss': (None, 1, (.74, .75, .72), False), 'schwarz': (None, 1, (.03, .03, .032), False), 'boden': (None, 1, (.2, .21, .21), False), 'gelb': (None, 1, (.75, .42, .04), False), 'orange': (None, 1, (.75, .17, .03), False), 'sitzblau': (None, 1, (.03, .11, .34), False),
     'kissen': ('Fabric062', .4, (.6, .07, .07), False), 'teppich': ('Fabric062', .4, (.42, .05, .06), False), 'kissen_blau': ('Fabric062', .4, (.12, .16, .36), False), 'segel': ('Fabric062', .4, (.14, .2, .42), False), 'tuch': ('Fabric062', .4, (.9, .88, .82), False),
 }
 QUELLEN = {}
@@ -222,6 +225,65 @@ def flachboot():
     seats = [dict(p=page((x, y, .345 - .45)), yaw=(math.pi / 2 if x < 0 else -math.pi / 2), clip='sitz', opt=True) for y in (-.9, .2, 1.3) for x in (-.47, .47)]
     INFO['flachboot'] = dict(len=2 * Lh, wide=1.7, rough=.8, speed=1.25, crew=[dict(p=page(stand), clip='ruder')] + seats, oar=dict(p=page(piv), swing=-.14)); return [ob, ro]
 
+def vaporetto():
+    """Linienschiff von Venedig: schwarzer Rumpf mit rotem Unterwasserschiff, cremeweiße Aufbauten, vorn offene Sitze, dann die Einstiegsfläche, Steuerstand, Kajüte und offenes Heck, darüber ein flaches Dach"""
+    b = Boot('vaporetto', .012); Lh = 11.9; BO = .62
+    def f(u): a = abs(u); w = (2.08 * (1 - max(0, -u - .3) ** 2.1 / .7 ** 2.1) ** .72 if u < 0 else 2.08 * (1 - .34 * max(0, (u - .72) / .28) ** 2.4)) + .03; zk = -.75 + (1.15 * max(0, a - .55) ** 2 / .2 if u < 0 else .5 * max(0, u - .6) ** 2 / .16); zh = BO + (.62 * max(0, a - .42) ** 1.7 / .39 if u < 0 else 0); return w, min(zk, zh - .25), zh
+    W = lambda y: f(y / Lh)[0]; H = lambda y: f(y / Lh)[2]
+    st = stations(33, -Lh, Lh, f); out, inn = b.hull(st, kante(.5, .25), .05, .3, 'schwarz', 'boden', m_rim='schwarz', m_under='unterwasser', ends=(False, True))
+    b.deck(inn, 0, 32, .02, 'boden', .02)
+    def wand(y0, y1, z0, z1, m, ein=0., dick=.05, innen=None, relativ=False):
+        """Senkrechte Wand, die der Bordkante folgt, auf beiden Seiten. relativ: Höhen gelten über der Bordkante"""
+        n = max(1, round((y1 - y0) / .75)); ys = [lerp(y0, y1, i / n) for i in range(n + 1)]
+        for s in (-1, 1):
+            q = lambda y, d, z: Vector((s * max(.02, W(y) - ein - d), y, z + (H(y) if relativ else 0)))
+            for a, c in zip(ys, ys[1:]):
+                b.face([q(a, 0, z0), q(c, 0, z0), q(c, 0, z1), q(a, 0, z1)], m, (s, 0, 0)); b.face([q(a, dick, z0), q(c, dick, z0), q(c, dick, z1), q(a, dick, z1)], innen or m, (-s, 0, 0)); b.face([q(a, 0, z1), q(c, 0, z1), q(c, dick, z1), q(a, dick, z1)], m, (0, 0, 1))
+            for y, w in ((y0, -1), (y1, 1)): b.face([q(y, 0, z0), q(y, dick, z0), q(y, dick, z1), q(y, 0, z1)], m, (0, w, 0))
+    D = 2.86                                      # Unterkante des Daches
+    wand(-Lh + .12, -4.1, 0, .58, 'creme', relativ=True); wand(-.9, 11.72, BO, 1.42, 'creme'); wand(-Lh + .3, 11.8, -.06, .03, 'gummi', -.045, .09, relativ=True)   # Schanzkleid, Scheuerleiste
+    b.box(-W(11.6) + .03, W(11.6) - .03, 11.68, 11.76, BO, 1.42, 'creme'); b.box(-.34, .34, -11.55, -10.5, 1.1, 1.22, 'nuss')
+    # Kajüte hinten: Fensterband mit Pfosten, darüber der Kranz
+    y0, y1 = .9, 9.7; n = 7; wand(y0, y1, 1.42, 2.36, 'glas', .035, .03); wand(y0, y1, 2.36, D, 'creme'); step = (y1 - y0) / n
+    for i in range(n + 1): y = y0 + i * step; h = .1 if i in (0, n) else .065; wand(y - h, y + h, 1.42, 2.36, 'creme', -.004)
+    wand(y0, y1, 1.94, 1.975, 'creme', .025, .02)
+    for y, s in ((y0, -1), (y1, 1)):
+        w = W(y) - .05; b.box(-w, w, y - .03, y + .03, BO, 1.42, 'creme'); b.box(-w, w, y - .03, y + .03, 2.36, D, 'creme'); b.box(-w, w, y - .015, y + .015, 1.42, 2.36, 'glas'); b.box(-.45, .45, y + s * .035 - .02, y + s * .035 + .02, BO + .03, 2.4, 'nuss')
+        for x in (-w + .05, -.5, .5, w - .05): b.box(x - .05, x + .05, y - .035, y + .035, 1.42, 2.36, 'creme')
+    # Steuerstand: schmaler Kasten in der Mitte vor der Kajüte, vorn schräge Scheiben
+    b.box(-.95, .95, -.75, .88, BO, 1.5, 'creme'); b.box(-.93, .93, -.73, .88, 1.5, 2.4, 'glas'); b.box(-.95, .95, -.75, .88, 2.4, D, 'creme')
+    for x in (-.93, -.31, .31, .93): b.box(x - .035, x + .035, -.765, -.7, 1.5, 2.4, 'creme')
+    for x in (-.93, .93):
+        for y in (.05, .84): b.box(x - .035, x + .035, y - .035, y + .035, 1.5, 2.4, 'creme')
+    # Einstiegsfläche: gelbe Kante, Schranken, Poller mit Tau
+    for s in (-1, 1):
+        for i in range(7): y = -4.0 + i * .44; b.box(s * 1.98 - .11, s * 1.98 + .11, y, y + .22, BO + .015, BO + .035, 'gelb'); b.box(s * 1.98 - .11, s * 1.98 + .11, y + .22, y + .44, BO + .015, BO + .032, 'gummi')
+        b.box(s * 1.98 - .06, s * 1.98 + .06, -2.72, -2.2, BO, 1.45, 'creme'); b.rod((s * 1.8, -2.46, BO), (s * 1.8, -2.46, 1.2), .09, .09, 'eisen', 8); b.capsule((s * 1.8, -2.7, 1.12), (s * 1.8, -2.22, 1.12), .06, 'eisen', 6)
+        for z in (1.0, 1.42): b.rod((s * 2.0, -2.2, z), (s * 2.0, -.92, z), .02, .02, 'stahl', 5, False); b.rod((s * 2.0, -4.1, z), (s * 2.0, -2.72, z), .02, .02, 'stahl', 5, False)
+        for y in (-4.05, -.95, -7.2): b.rod((s * (W(y) - .09), y, H(y)), (s * (W(y) - .09), y, D + .02), .03, .03, 'creme', 6, False)
+        for y in (10.7, 11.6): b.rod((s * (W(y) - .09), y, 1.4), (s * (W(y) - .09), y, D + .02), .03, .03, 'creme', 6, False)
+        b.rod((s * (W(-8.4) - .1), -8.4, 1.72), (s * (W(-4.1) - .1), -4.1, 1.5), .02, .02, 'stahl', 5, False)
+        r0 = Matrix.Rotation(math.radians(90), 3, 'Y')
+        for k in range(12):                        # Rettungsring außen am Steuerstand
+            a, c = k * math.pi / 6, (k + 1) * math.pi / 6; o = Vector((s * .99, .45, 1.12)); p = lambda t: o + Vector((0, math.cos(t) * .27, math.sin(t) * .27)); b.rod(p(a), p(c), .055, .055, 'orange' if k % 3 else 'rumpf', 6, False)
+    # Sitze: vorn vier Reihen, am Heck eine Bank ringsum
+    def sitz(x, y, vorn=-1): z = BO + .02; b.box(x - .22, x + .22, y - .22, y + .2, z + .4, z + .46, 'sitzblau'); b.box(x - .22, x + .22, y - vorn * .2 - .025, y - vorn * .2 + .025, z + .46, z + .88, 'sitzblau', Matrix.Rotation(math.radians(vorn * 8), 3, 'X'), (x, y - vorn * .2, z + .46)); b.box(x - .03, x + .03, y - .03, y + .03, z, z + .4, 'stahl')
+    vorn = [(x, y) for y in (-7.6, -6.6, -5.6, -4.6) for x in (-1.2, -.7, .7, 1.2) if abs(x) < W(y) - .42]; hint = [(x, 10.75) for x in (-1.1, -.55, 0, .55, 1.1)]
+    for x, y in vorn: sitz(x, y)
+    for x, y in hint: sitz(x, y, 1)
+    # Dach: dünn, leicht gewölbt, vorn schmaler, mit Kasten und Lichtern
+    ys = [lerp(-8.3, 11.75, i / 22) for i in range(23)]; row = lambda y: [Vector((k * (min(W(y), 2.1) + .06) * (1 if y > -7.4 else .9), y, D + .13 - .1 * abs(k) ** 2.2)) for k in (-1, -.6, -.2, .2, .6, 1)]
+    for a, c in zip(ys, ys[1:]):
+        A, C = row(a), row(c); dz = Vector((0, 0, .1))
+        for i in range(5): b.face([A[i], A[i + 1], C[i + 1], C[i]], 'dachweiss', (0, 0, 1)); b.face([A[i] - dz, A[i + 1] - dz, C[i + 1] - dz, C[i] - dz], 'creme', (0, 0, -1))
+        for i, s in ((0, -1), (5, 1)): b.face([A[i], C[i], C[i] - dz, A[i] - dz], 'creme', (s, 0, 0))
+    for y, s in ((ys[0], -1), (ys[-1], 1)):
+        A = row(y)
+        for i in range(5): b.face([A[i], A[i + 1], A[i + 1] - Vector((0, 0, .1)), A[i] - Vector((0, 0, .1))], 'creme', (0, s, 0))
+    b.box(-.5, .5, 3.2, 4.6, D + .12, D + .34, 'dachweiss'); b.box(-.4, .4, 6.6, 7.4, D + .12, D + .28, 'dachweiss'); b.rod((0, -.4, D + .1), (0, -.4, D + .75), .025, .02, 'stahl', 6); b.box(-.07, .07, -.47, -.33, D + .75, D + .88, 'glas')
+    ob = b.finish(); steht = [(-1.3, -3.5, .3), (-.6, -3.1, 2.2), (.2, -3.6, -1.1), (1.1, -3.3, -2.6), (1.35, -1.7, 1.4), (.5, -2.1, .2), (-.3, -1.6, 2.9), (-1.2, -1.5, -1.6), (-1.5, -2.9, -1.4)]
+    INFO['vaporetto'] = dict(len=2 * Lh, wide=4.25, rough=.5, speed=2.9, crew=[dict(p=page((x, y, BO + .02)), yaw=w, clip='steh', opt=True) for x, y, w in steht] + [dict(p=page((x, y - .02, BO + .48 - .45)), clip='sitz', opt=True) for x, y in vorn] + [dict(p=page((x, y + .02, BO + .48 - .45)), yaw=math.pi, clip='sitz', opt=True) for x, y in hint]); return [ob]
+
 def page(v): v = Vector(v); return [round(v.x, 3), round(v.z, 3), round(-v.y, 3)]   # Blender (z oben, Bug nach -y) → Seite (y oben, Bug nach +z)
 
 # ---------- Backen: Farbe und Eckenschatten je Zelle des gemeinsamen Bildes ----------
@@ -245,7 +307,8 @@ def unwrap(obs):
     bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=.008, area_weight=0, correct_aspect=True, scale_to_bounds=False); bpy.ops.uv.pack_islands(margin=.008, rotate=True); bpy.ops.object.mode_set(mode='OBJECT')
 
 GROUPS = [('gondel', gondel), ('flachboot', flachboot), ('segelboot', segelboot), ('klein', lambda: ruderboot() + motorboot())]   # je Gruppe eine Zelle; die zwei kleinen Boote teilen sich eine
-N = 2; atlas = np.zeros((CELL * N, CELL * N, 3), np.float32); done = []
+if NUR: GROUPS = [(NUR, globals()[NUR])]
+N = 1 if NUR else 2; atlas = np.zeros((CELL * N, CELL * N, 3), np.float32); done = []
 for gi, (gname, build) in enumerate(GROUPS):
     obs = build()
     if gname == 'klein': obs[1].location.x = 20   # beim Backen auseinander, damit sie einander nicht beschatten
@@ -262,15 +325,15 @@ for gi, (gname, build) in enumerate(GROUPS):
         ob.hide_render = True; done.append(ob)
     for ob in obs: ob.hide_set(True)
 for ob in done: ob.hide_set(False); ob.hide_render = False
-os.makedirs(OUT, exist_ok=True); L.write_webp(atlas, os.path.join(OUT, 'boote.webp'), 88); L.write_webp(L.resize(atlas, CELL * N // 2, CELL * N // 2), os.path.join(OUT, 'boote.h.webp'), 86)
+os.makedirs(OUT, exist_ok=True); L.write_webp(atlas, os.path.join(OUT, NAME + '.webp'), 88); L.write_webp(L.resize(atlas, CELL * N // 2, CELL * N // 2), os.path.join(OUT, NAME + '.h.webp'), 86)
 bpy.ops.object.select_all(action='DESELECT')
 for ob in done: ob.select_set(True)
-bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'boote.glb'), export_format='GLB', use_selection=True, export_materials='NONE', export_yup=True, export_apply=True, export_normals=True, export_texcoords=True, export_animations=False)
-json.dump(dict(gebaut='scripts/blender/leben_boote.py', lizenz='eigene Modelle; Texturen CC0 1.0', texturen=QUELLEN, boote=INFO), open(os.path.join(OUT, 'boote.json'), 'w', encoding='utf-8'), indent=1, ensure_ascii=False)
+bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, NAME + '.glb'), export_format='GLB', use_selection=True, export_materials='NONE', export_yup=True, export_apply=True, export_normals=True, export_texcoords=True, export_animations=False)
+json.dump(dict(gebaut='scripts/blender/leben_boote.py', lizenz='eigene Modelle; Texturen CC0 1.0', texturen=QUELLEN, boote=INFO), open(os.path.join(OUT, NAME + '.json'), 'w', encoding='utf-8'), indent=1, ensure_ascii=False)
 print('FERTIG', {k: v['tris'] for k, v in INFO.items()}, 'Bild', CELL * N)
 # Vorschau: python-Argument 5 = Ordner für Bilder
 if len(L.args()) > 4:
-    shots = L.args()[4]; os.makedirs(shots, exist_ok=True); img = bpy.data.images.load(os.path.join(OUT, 'boote.webp')); pm = bpy.data.materials.new('vorschau'); pm.use_nodes = True; t = pm.node_tree.nodes.new('ShaderNodeTexImage'); t.image = img; pm.node_tree.links.new(t.outputs['Color'], pm.node_tree.nodes['Principled BSDF'].inputs['Base Color']); pm.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = .5
+    shots = L.args()[4]; os.makedirs(shots, exist_ok=True); img = bpy.data.images.load(os.path.join(OUT, NAME + '.webp')); pm = bpy.data.materials.new('vorschau'); pm.use_nodes = True; t = pm.node_tree.nodes.new('ShaderNodeTexImage'); t.image = img; pm.node_tree.links.new(t.outputs['Color'], pm.node_tree.nodes['Principled BSDF'].inputs['Base Color']); pm.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = .5
     for i, ob in enumerate([o for o in done if not o.name.endswith('_ruder')]): ob.location.x = i * 9 - 18
     for ob in done:
         ob.data.materials.append(pm)

@@ -2,7 +2,10 @@
 // Aufruf: /dev/leben.html?v=nah|platz|weit|kanal|gasse|strasse|film|boot  oder &px,py,pz,tx,ty,tz  &tier=0..3  &style=<Nummer aus worldstyle.ts>  &hour=<Uhrzeit>  &t=<Sekunden Vorlauf, danach steht das Bild>  &run=1 (läuft weiter)
 //   &rider=1 (ein Fahrer fährt die Straße entlang, Menschen warten am Rand)  &sky=klar|gold|bedeckt  &bench=1 (Kosten messen)  &f=<Brennweite als Bildwinkel>
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, DirectionalLight, FogExp2, Mesh, MeshStandardMaterial, NeutralToneMapping, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, SRGBColorSpace, Vector3, WebGLRenderer, type Material } from 'three';
-import { life, LIFE, type LifeWay } from '../src/lib/worldlife';
+import { life, LIFE, type Fahrer } from '../src/lib/worldlife';
+import { lebensnetz, type Linie } from '../src/lib/worldleben';
+import { moebelbild } from '../src/lib/strassenmoebelbild';
+import { MASS, MOEBEL, type Moebel } from '../src/lib/strassenmoebel';
 import { look } from '../src/lib/worldlook';
 import { partMaterials } from '../src/lib/worldmats';
 import { box, hip, kit, place, rgb, tone, type Flat, type Kit, type Place } from '../src/lib/worldmesh';
@@ -54,26 +57,23 @@ async function main() {
   for (const [key, mat] of [['plaster', PM.plaster], ['trim', PM.trim], ['glass', PM.glass], ['stone', PM.stone], ['roof', PM.roof]] as [keyof Kit, Material][]) { const f: Flat = k[key].flat(); if (!f.idx.length) continue; const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(f.pos, 3)); g.setAttribute('normal', new BufferAttribute(f.norm, 3)); g.setAttribute('uv', new BufferAttribute(f.uv, 2)); g.setAttribute('color', new BufferAttribute(f.col, 3)); g.setIndex(new BufferAttribute(f.idx, 1)); const m = new Mesh(g, mat); m.castShadow = m.receiveShadow = true; scene.add(m); }
 
   // Das Leben: Wege, Strecke, Bänke, ein Aussichtspunkt am Kanal, das Wasser
-  const ways: LifeWay[] = [
-    { kind: 'platz', width: 0, pts: [-20, -14, 20, -14, 20, 14, -20, 14] },
-    { kind: 'gasse', width: 4.4, pts: [-20, 0, -45, 0, -68, 0] }, { kind: 'gasse', width: 3.2, pts: [-68, 0, -68, 14] }, { kind: 'gasse', width: 4.6, pts: [20, 4, 60, 4, 108, 4] },
-    { kind: 'gasse', width: 3.4, pts: [0, -14, 0, -60] }, { kind: 'gehweg', width: 2.2, off: 4.7, pts: [-110, -22, 110, -22] },
-    { kind: 'promenade', width: 3, busy: 3, pts: [-110, 17.6, -20, 17.6, 20, 17.6, 110, 17.6] }, { kind: 'gasse', width: 3, pts: [-68, 14, -68, 17.6] }, { kind: 'gasse', width: 4, pts: [0, 14, 0, 17.6] }];
-  const live = life({ tier, style, time: num('hour', 14), seed: num('seed', 5) }); scene.add(live.group);
-  live.setRoute([-200, -22, 200, -22], 2); live.setWays(ways); live.setSeats(seats); live.setStands([30, 18.7, 1.4, 0, -40, 18.7, 1.2, 0]);
-  if (q.get('water') !== '0') live.setWater([{ kind: 'kanal', width: 8, y: -.8, pts: [-200, 24, -60, 24, 60, 24, 200, 24] }]);
+  const linie = (pts: number[], half: number, auto = false): Linie => { let d = 0; return { w: { cls: auto ? 'secondary' : 'path', sub: auto ? '' : 'pedestrian', service: '', unpaved: false, paved: true, town: true, bridge: false, area: false, pts, holes: [] }, s: { half, kind: 0, walk: auto ? 2.4 : 0, rail: 0 }, car: auto, foot: !auto, skip: false, near: true, v: Array.from({ length: pts.length / 2 }, (_, i) => { if (i) d += Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]); return { x: pts[i * 2], z: pts[i * 2 + 1], d, h: half, l: auto ? 2.4 : 0, r: auto ? 2.4 : 0 }; }) }; };
+  const platz = { ...linie([], 1).w, area: true, pts: [-20, -14, 20, -14, 20, 14, -20, 14] }, netz = lebensnetz({ rand: [-150, -80, 150, 80], flaechen: [platz], haeuser: [], staemme: [], stadt: () => 1, hoch: () => 0, nass: (_x, z) => z > 20 && z < 28, belegt: (_x, z) => Math.abs(z + 22) < 3.5 ? 3 : 1, strecke: (_x, z) => Math.abs(z + 22), spiegel: () => -.8, wasser: q.get('water') === '0' ? [] : [{ art: 'kanal', pts: [-150, 24, -60, 24, 60, 24, 150, 24] }],
+    linien: [linie([-110, -22, 110, -22], 3.5, true), linie([-20, 0, -45, 0, -68, 0], 2.2), linie([-68, 0, -68, 14, -68, 17.6], 1.6), linie([20, 4, 60, 4, 108, 4], 2.3), linie([0, -14, 0, -60], 1.7), linie([-110, 17.6, -20, 17.6, 20, 17.6, 110, 17.6], 1.8), linie([0, 14, 0, 17.6], 2)] });
+  const live = life({ tier, style, time: num('hour', 14), monat: num('monat', 6), seed: num('seed', 5), strecke: (_x, z) => Math.abs(z + 22) }); scene.add(live.group); const W0 = {};
+  live.dazu(W0, netz); { const l: number[] = []; for (let i = 0; i < seats.length; i += 4) l.push(seats[i], seats[i + 3] - .45, seats[i + 1], seats[i + 2], 1); live.fest(W0, Float32Array.from(l)); }
   await live.settled();
   const riderOn = q.get('rider') === '1', rider = new Mesh(new BoxGeometry(.5, 1.7, 1.8), new MeshStandardMaterial({ color: '#c43' })); rider.visible = riderOn; rider.castShadow = true; scene.add(rider);
   const v = VIEWS[q.get('v') ?? 'nah'] ?? VIEWS.nah, eye = new Vector3(num('px', v[0]), num('py', v[1]), num('pz', v[2])), aim = new Vector3(num('tx', v[3]), num('ty', v[4]), num('tz', v[5])); cam.position.copy(eye); cam.lookAt(aim); cam.updateMatrixWorld();
   const fit = () => { gl.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }; fit(); addEventListener('resize', fit);
   sun.target.position.set(eye.x * .5, 0, eye.z * .5); sun.position.copy(sun.target.position).addScaledVector(S.sun.dir, 300);
-  let time = 0; const ground = () => 0, R = { x: 0, z: -22 };
-  const step = (dt: number) => { time += dt; R.x = -70 + (time * 5) % 140; rider.position.set(R.x, .85, R.z); live.update(dt, cam, ground, riderOn ? R : undefined); };
+  let time = 0; const R = { x: 0, z: -22 }, fahrer = (): Fahrer[] => riderOn ? [{ x: R.x, z: R.z, platz: .85, spur: Array.from({ length: 24 }, (_, i) => [R.x - 6 + i, R.z]).flat() }] : [];
+  const step = (dt: number) => { time += dt; R.x = -70 + (time * 5) % 140; rider.position.set(R.x, .85, R.z); live.update(dt, cam, fahrer()); };
   const pre = num('t', 12); for (let i = 0; i < pre * 30; i++) step(1 / 30);
   const draw = () => { S.dome.position.copy(cam.position); gl.render(scene, cam); }, ctx = gl.getContext(), px = new Uint8Array(4);
   const timed = (frames: number, tick: number) => { draw(); ctx.readPixels(0, 0, 1, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, px); const t = performance.now(); for (let i = 0; i < frames; i++) { if (tick) step(tick); draw(); ctx.readPixels(0, 0, 1, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, px); } return (performance.now() - t) / frames; };
   const say = (extra = '') => { const s = live.stats(); gl.info.reset(); draw(); info.textContent = `Stufe ${tier} · ${s.people} Menschen (${s.near} nah, ${s.far} fern, ${s.sorts} Sorten) · ${s.boats} Boote, ${s.crew} an Bord · Leben: ${s.tris.toLocaleString('de')} Dreiecke in ${s.calls} Aufrufen · Bild: ${gl.info.render.calls} Aufrufe, ${gl.info.render.triangles.toLocaleString('de')} Dreiecke${extra}`; W.__stats = { ...s, sceneCalls: gl.info.render.calls, sceneTris: gl.info.render.triangles, budget: LIFE[tier] }; };
-  draw(); draw(); let blocked = 0; W.__step = (dt, n) => { for (let i = 0; i < n; i++) { step(dt); blocked = Math.max(blocked, live.stats().block); } say(` · im Weg höchstens ${blocked}`); }; // für Filmstreifen: von außen weiterschalten
+  draw(); draw(); W.__step = (dt, n) => { for (let i = 0; i < n; i++) step(dt); say(); }; // für Filmstreifen: von außen weiterschalten
   if (q.get('bench') === '1') { // Kosten: Bild mit und ohne Leben, dazu die Rechenzeit von update allein; der beste von fünf Durchgängen zählt
     let on = 1e9, off = 1e9, cpu = 1e9; for (let r = 0; r < 5; r++) { live.group.visible = true; timed(5, 0); on = Math.min(on, timed(40, 0)); live.group.visible = false; timed(5, 0); off = Math.min(off, timed(40, 0)); live.group.visible = true; const t = performance.now(); for (let i = 0; i < 200; i++) step(1 / 60); cpu = Math.min(cpu, (performance.now() - t) / 200); }
     say(` · mit Leben ${on.toFixed(2)} ms, ohne ${off.toFixed(2)} ms, update ${cpu.toFixed(3)} ms`); Object.assign(W.__stats!, { on, off, cpu }); W.__ready = true; return; }
@@ -91,4 +91,15 @@ async function atlas(ids: string[]) {
       for (let i = 0; i < p.length; i += 4) { if (cut && p[i + 3] < 128) { p[i] = 255; p[i + 1] = 0; p[i + 2] = 255; } p[i + 3] = 255; } x.putImageData(d, 0, 0); document.body.append(c); } }
   W.__ready = true;
 }
-(q.has('atlas') ? atlas(q.get('atlas')!.split(',')) : main()).catch(e => { W.__error = String(e?.message ?? e); info.textContent = 'Fehler: ' + W.__error; console.error(e); });
+// &moebel=auto_klein,rad:2 zeigt Straßenmöbel aus der Nähe auf einem Bogen, je zwei Ansichten: von vorn und von hinten schräg. Nach dem Doppelpunkt das Los für Farbe und Abwandlung (0 bis 9)  &weit=<Meter bis zum Rand, sonst 3>  &style, &tier, &sky wie oben
+async function schau(namen: string[]) {
+  const tier = Math.max(0, Math.min(3, Math.round(num('tier', 3)))) as Tier, gl = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); gl.outputColorSpace = SRGBColorSpace; gl.toneMapping = NeutralToneMapping; photoTone(gl, .25); gl.setPixelRatio(1); gl.setSize(innerWidth, innerHeight); gl.autoClear = false; document.body.append(gl.domElement);
+  const S = await loadSky(gl, (q.get('sky') ?? 'klar') as SkyKind, { tier, toward: new Vector3(-.8, 0, .6), ground: new Color(.2, .19, .17) }), scene = new Scene(), cam = new PerspectiveCamera(num('f', 45), 1, .1, 6000); scene.environment = S.environment; S.dome.scale.setScalar(5000); scene.add(S.dome);
+  const sun = new DirectionalLight(S.sun.colour, S.sun.intensity); gl.shadowMap.enabled = true; gl.shadowMap.type = PCFSoftShadowMap; sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0005; sun.shadow.normalBias = .03; { const c = sun.shadow.camera; c.left = c.bottom = -8; c.right = c.top = 8; c.far = 200; c.updateProjectionMatrix(); } scene.add(sun, sun.target); const boden = new Mesh(new PlaneGeometry(4000, 4000), new MeshStandardMaterial({ color: '#6d6a64', roughness: .95 })); boden.rotation.x = -Math.PI / 2; boden.receiveShadow = true; scene.add(boden);
+  const B = moebelbild({ tier, stil: num('style', 5) }), stuecke: number[] = []; namen.forEach((n, i) => { const [t, los] = n.split(':'); stuecke.push(MOEBEL.indexOf(t as Moebel), i * 60, 0, 0, 0, (Number(los ?? i % 10) + .5) / 10, 0, 0, 0); }); scene.add(B.group); await B.ready; B.kachel({ free: [] }, { stuecke: Float32Array.from(stuecke), kabel: new Float32Array(0) });
+  const zahl = namen.length * 2, je = Math.max(2, Math.ceil(Math.sqrt(zahl * innerWidth / innerHeight / 1.6) / 2) * 2), reihen = Math.ceil(zahl / je), w = Math.floor(innerWidth / je), h = Math.floor(innerHeight / reihen); gl.setScissorTest(true); const fehlt: string[] = [];
+  for (let k = 0; k < zahl; k++) { const i = k >> 1, m = MASS[namen[i].split(':')[0] as Moebel], x = i * 60, vorn = k % 2 ? -1 : 1, a = num('weit', 3) + Math.max(m.b, m.t) / 2 * .8; cam.aspect = w / h; cam.updateProjectionMatrix(); cam.position.set(x + a * .74, 1.6, a * .67 * vorn); cam.lookAt(x, .55, 0); cam.updateMatrixWorld(); sun.target.position.set(x, 0, 0); sun.position.copy(sun.target.position).addScaledVector(S.sun.dir, 100); S.dome.position.copy(cam.position); for (let t = 0; t < 8; t++) B.update(.25, cam, h); if (!B.stats().stuecke) fehlt.push(namen[i]);
+    const y = innerHeight - h * (Math.floor(k / je) + 1); gl.setViewport(k % je * w, y, w - 2, h - 2); gl.setScissor(k % je * w, y, w - 2, h - 2); gl.clear(); gl.render(scene, cam); }
+  info.textContent = namen.join('  ') + (fehlt.length ? '   FEHLT: ' + fehlt.join(' ') : ''); if (fehlt.length) W.__error = 'fehlt: ' + fehlt.join(' '); W.__ready = true;
+}
+(q.has('moebel') ? schau(q.get('moebel')!.split(',')) : q.has('atlas') ? atlas(q.get('atlas')!.split(',')) : main()).catch(e => { W.__error = String(e?.message ?? e); info.textContent = 'Fehler: ' + W.__error; console.error(e); });

@@ -44,18 +44,31 @@ export function tierChoice(): TierChoice {
 export function setTierChoice(c: TierChoice) { try { if (c === 'auto') localStorage.removeItem(KEY); else localStorage.setItem(KEY, String(c)); } catch { /* privates Fenster */ } }
 
 /** Regelt im Betrieb nach: ruckelt es dauerhaft, eine Stufe runter; läuft es lange sehr flüssig, eine Stufe hoch (höchstens bis zur Obergrenze).
- *  Nur bei "Automatisch". `frame(ms)` einmal je Bild aufrufen; `on` meldet die neue Stufe. */
+ *  Nur bei "Automatisch". `frame(ms, arbeit)` einmal je Bild aufrufen; `on` meldet die neue Stufe.
+ *  arbeit: so lange rechnen Prozessor und Grafikkarte wirklich an einem Bild (ms). Browser bremsen von sich aus, etwa im Stromsparmodus oder an Bildschirmen mit 30 Hz: gleichmäßige 33 ms, obwohl das Gerät fast nichts tut.
+ *  Dann bringt eine kleinere Stufe nichts, und es bleibt bei der jetzigen. */
 export function governor(start: Tier, top: Tier, on: (t: Tier) => void, auto = true) {
-  let tier = start, slow = 0, fast = 0, quiet = 4000, avg = 16, downs = 0;
+  let tier = start, slow = 0, fast = 0, quiet = 4000, avg = 16, downs = 0, streu = 0, last = Infinity;
+  /** gleichmäßiger Takt, und die Arbeit füllt ihn nicht einmal gut zur Hälfte */
+  const gebremst = () => streu < Math.max(1.5, avg * .08) && last < avg * .55;
   return {
-    get tier() { return tier; },
-    frame(ms: number) {
-      if (!auto || ms > 250) return;                                           // Tab im Hintergrund oder Ladepause zählt nicht
-      avg += (ms - avg) * .05;
+    get tier() { return tier; }, /** Der Browser bremst, nicht das Gerät */ get gebremst() { return gebremst(); },
+    frame(ms: number, arbeit = Infinity) {
+      if (ms > 250) return;                                                    // Tab im Hintergrund oder Ladepause zählt nicht
+      streu += (Math.abs(ms - avg) - streu) * .05; avg += (ms - avg) * .05; last = Number.isFinite(last) && Number.isFinite(arbeit) ? last + (arbeit - last) * .05 : arbeit; if (!auto) return;
       if (quiet > 0) { quiet -= ms; return; }                                  // nach jedem Wechsel erst zur Ruhe kommen lassen
-      slow = avg > 24 ? slow + ms : Math.max(0, slow - ms * 2); fast = avg < 11 ? fast + ms : 0;
+      slow = avg > 24 && !gebremst() ? slow + ms : Math.max(0, slow - ms * 2); fast = avg < 11 ? fast + ms : 0;
       if (slow > 3000 && tier > 0) { tier = (tier - 1) as Tier; downs++; slow = fast = 0; quiet = 5000; on(tier); }
       else if (fast > 20000 && tier < top && downs < 2) { tier = (tier + 1) as Tier; slow = fast = 0; quiet = 8000; on(tier); } // nach zwei Abstufungen nicht mehr hochpendeln
     },
   };
+}
+
+/** Wie lange die Grafikkarte an einem Bild rechnet: Marke hinter die Befehle setzen und nachsehen, wann sie durch ist. Auf etwa 3 ms genau und eher zu hoch. `miss` nach dem Zeichnen rufen, gemessen wird nur ab und zu */
+export function grafikzeit(gl: WebGL2RenderingContext) {
+  let ms = Infinity, offen = false, nr = 0;
+  return { get ms() { return ms; }, miss() {
+    if (offen || nr++ % 10) return; const marke = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), ab = performance.now(); if (!marke) return; gl.flush(); offen = true;
+    const sieh = () => { const d = performance.now() - ab; if (d < 400 && !gl.isContextLost() && gl.getSyncParameter(marke, gl.SYNC_STATUS) !== gl.SIGNALED) { setTimeout(sieh, 2); return; } gl.deleteSync(marke); offen = false; ms = Number.isFinite(ms) ? ms + (d - ms) * .3 : d; }; setTimeout(sieh, 2);
+  } };
 }

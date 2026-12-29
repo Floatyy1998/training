@@ -1,0 +1,23 @@
+// Werkstatt für einzelne Begleittiere: mehrere Arten nebeneinander in einer Haltung oder einem Gang. Nur zum Entwickeln
+// Aufruf: /dev/tierschau.html?ids=hund_labrador,lama:weiss &z=Stehen|Sitzen|Liegen|Schnuppern &v=<m/s> &t=<Sekunden> &stufe=0..3 &a=<Grad um das Tier> &hoch=<Grad> &breit=<m Bildausschnitt> &auf=kopf|ganz &sil=1 (schwarzer Umriss)
+//   &film=<Bilder>: mehrere Augenblicke eines Schritts nebeneinander (nur eine Art) &band=<Farbe ohne #> &nackt=1 ohne Zubehör &info=1 Zahlen im Bild. Viele Bilder nacheinander: window.__zeig('<Abfrage>'), siehe tierstudio.ts
+import { Mesh, MeshBasicMaterial, Vector3, type Object3D } from 'three';
+import { ladeTier, type Tier, type Zustand } from '../src/lib/tiere';
+import type { Tier as Stufe } from '../src/lib/worldtier';
+import { seite, warte } from './tierstudio';
+
+seite(s => async q => {
+  const num = (k: string, d: number) => q.has(k) ? Number(q.get(k)) : d, stufe = num('stufe', 3) as Stufe, sil = q.get('sil') === '1', film = num('film', 0), v = num('v', 0), t = num('t', 2.4), z = q.get('z') as Zustand | null, a = num('a', 90) * Math.PI / 180, hoch = num('hoch', 8) * Math.PI / 180, ids = (q.get('ids') ?? 'hund_labrador').split(',');
+  const { cam } = s; if (!sil) s.boden(d => ({ x: 0, y: 0, z: d, hx: 0, hz: 1, slope: 0 }), -40, 40, num('weg', 1.6));
+  const liste = film ? Array.from({ length: film }, () => ids[0]) : ids, arten = await Promise.all(liste.map(i => ladeTier(i.split(':')[0], stufe))), rx = Math.cos(a), rz = -Math.sin(a), tiere: Tier[] = [], quer = Math.max(...arten.map(x => Math.abs(Math.sin(a)) * x.plan.masse.laenge + Math.abs(Math.cos(a)) * x.plan.masse.breite)) * num('abstand', 1.12), breit = (liste.length - 1) * quer;
+  arten.forEach((x, i) => { const n = x.neu({ variante: liste[i].split(':')[1], seed: 5 + (film ? 0 : i), zubehoer: q.get('nackt') === '1' ? [] : Object.keys(x.plan.zubehoer ?? {}).slice(0, 1), band: '#' + (q.get('band') ?? 'a3222b'), tier: stufe }), o = i * quer - breit / 2; n.root.position.set(rx * o, 0, rz * o); s.buehne.add(n.root); s.merken(n); tiere.push(n); });
+  const p = arten[0].plan, hoehe = Math.max(...arten.map(x => x.plan.masse.hoehe)), at = new Vector3(0, hoehe * .5, 0), dir = new Vector3(Math.sin(a) * Math.cos(hoch), Math.sin(hoch), Math.cos(a) * Math.cos(hoch)), takt = 1 / (p.gaenge[v > (p.gang.gaenge.Galopp?.ab ?? 99) ? 'Galopp' : v > (p.gang.gaenge.Trab?.ab ?? 99) ? 'Trab' : 'Schritt']?.dauer ?? 1), dt = 1 / 60;
+  const vorlauf = Math.round(t * 60); tiere.forEach((n, i) => { const extra = film ? i / film / takt : 0; for (let k = 0; k < vorlauf; k++) n.update(dt, v, z ?? undefined); if (extra > 0) for (let k = 0; k < 20; k++) n.update(extra / 20, v, z ?? undefined); }); s.scene.updateMatrixWorld(true);
+  if (q.get('auf') === 'kopf') { tiere[0].knochen('Kopf', at); at.y += p.masse.schulter * num('kh', .02); at.addScaledVector(new Vector3(0, 0, 1), p.masse.schulter * .12); } if (q.has('ty')) at.y = num('ty', 0); if (q.has('tz')) at.z = num('tz', 0); s.licht(at, Math.max(1.4, breit * .7 + p.masse.laenge));
+  cam.fov = 20; cam.aspect = innerWidth / innerHeight; const b = num('breit', q.get('auf') === 'kopf' ? p.masse.schulter * .75 : Math.max(liste.length * quer + .15, hoehe * 1.25 * cam.aspect)); cam.position.copy(at).addScaledVector(dir, b / cam.aspect / 2 / Math.tan(cam.fov * Math.PI / 360)); if (!sil) cam.position.y = Math.max(.03, cam.position.y); cam.lookAt(at);
+  if (sil) { const schwarz = new MeshBasicMaterial({ color: '#000' }); schwarz.dispose(); }
+  for (let i = 0; i < 4; i++) { s.bild(sil); await warte(120); tiere.forEach(n => n.update(0, v, z ?? undefined)); } s.bild(sil);
+  document.getElementById('umriss')?.remove(); if (sil) { const c = s.gl.domElement, d = document.createElement('canvas'); d.id = 'umriss'; d.width = c.width; d.height = c.height; const x = d.getContext('2d')!; x.drawImage(c, 0, 0); const im = x.getImageData(0, 0, d.width, d.height), D = im.data; for (let i = 0; i < D.length; i += 4) { const w = Math.min(D[i], D[i + 1], D[i + 2]) > 250 ? 255 : 0; D[i] = D[i + 1] = D[i + 2] = w; } x.putImageData(im, 0, 0); d.style.cssText = 'position:fixed;inset:0;width:100%;height:100%'; document.body.appendChild(d); }
+  let eigen = 0; const zaehle = (o: Object3D) => { const m = o as Mesh, g = m.geometry as (Mesh['geometry'] & { instanceCount?: number }) | undefined; if (m.isMesh && m.visible && g) eigen += (g.getIndex()?.count ?? 0) / 3 * (g.instanceCount ?? 1); }; tiere[0].root.traverse(zaehle);
+  return `${liste.join(' ')} · ${z ?? v + ' m/s'} · Stufe ${stufe} · ein Tier ${Math.round(eigen)} Dreiecke`;
+});

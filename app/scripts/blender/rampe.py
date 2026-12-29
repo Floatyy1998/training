@@ -34,6 +34,28 @@ def halb(a):
     return a.reshape(h // 2, 2, w // 2, 2, c).mean((1, 3))
 
 
+def maske_halb(a):
+    """Farbmaske der Fernstufe (h, w, 3) auf die halbe Kantenlänge bringen; mit schreibe(..., 100) verlustfrei speichern. Im Blaukanal steht 1 = Akzentfarbe, .5 = Wandfarbe, 0 = eigene Farbe.
+    Mitteln macht aus einem farbigen Flügel (1) neben dem weißen Rahmen (0) genau .5, also eine Linie in der Wandfarbe um jedes Fenster ("Rostflecken" auf Stufe 0). Darum: je Bildpunkt eine
+    Klasse, und beim Verkleinern gewinnt die Mehrheit. Verlustbehaftet darf das Bild nicht gespeichert werden: WebP legt den Blaukanal nur in halber Auflösung ab und mischt ihn wieder."""
+    b = a[:, :, 2]
+    kl = np.where(b > .72, 2, np.where(b > .25, 1, 0))
+    feld = [(y, x) for y in (-1, 0, 1) for x in (-1, 0, 1)]
+    weit = lambda m: np.logical_or.reduce([np.roll(m, r, (0, 1)) for r in feld])
+    wand = kl == 1
+    echt = weit(np.logical_and.reduce([np.roll(wand, r, (0, 1)) for r in feld]))      # mindestens drei Punkte breit: wirklich Wand
+    naht = wand & ~echt & weit(weit(kl == 2)) & weit(weit(kl == 0))                    # schmale Linie zwischen Akzent und eigener Farbe: nur ein Übergang (Kantenglättung, Bildkompression)
+    kl[naht] = np.where(b[naht] > .5, 2, 0)
+    akz = kl == 2
+    for r in ((0, 1), (0, -1), (1, 0), (-1, 0)):                                       # Gitter und Sprossen sind zwei Punkte breit: einen Punkt zugeben, sonst verlieren sie die Mehrheit
+        kl[np.roll(akz, r, (0, 1)) & (kl == 0)] = 2
+    teil = lambda n: halb((kl == n).astype(np.float32)[:, :, None])[:, :, 0]
+    z = halb(a[:, :, :3])
+    z[:, :, :2] = np.round(z[:, :, :2] * 32) / 32                                      # Schatten und Rauheit in 32 Stufen: in der Ferne nicht zu sehen, das verlustfreie Bild wird halb so groß
+    z[:, :, 2] = np.where(teil(2) >= .5, 1, np.where(teil(1) >= .5, .5, 0))
+    return z
+
+
 def saum(a, da, n=32):
     """Setzt ein Bild (h, w, c) von den gedeckten Punkten (da > 0) aus n Punkte weit in die leeren Flächen fort"""
     a, w = a * da[:, :, None], da.copy()
@@ -258,7 +280,6 @@ class Knoten:
 
 class Bau:
     """Ein Teil des Bausatzes. Ursprung: Mitte unten der Öffnung bzw. links unten bei Bändern, auf der Wandebene (z = 0)."""
-    _lauf = 0
 
     def __init__(self, kit, name, rolle, meta):
         self.kit, self.name, self.rolle, self.meta = kit, name, rolle, meta
@@ -266,8 +287,9 @@ class Bau:
 
     def _insel(self):
         """Eigener Platz im UV-Raum, damit eigene Abwicklungen nicht zusammenwachsen"""
-        Bau._lauf += 1
-        return Bau._lauf * 500.
+        # je Teil neu gezählt und eng gesetzt: weit draußen lösen Zahlen mit 32 Bit dünne Stäbe nicht mehr auf, sie fallen dann auf null Breite zusammen
+        self._platz = getattr(self, '_platz', 0) + 1
+        return self._platz * 20.
 
     def flaeche(self, pkt, mat, uv=None):
         i = len(self.v)
@@ -328,8 +350,8 @@ class Bau:
             self.viereck((x0, ya, za), (x1, ya, za), (x1, yb, zb), (x0, yb, zb), mat, [(o, t), (o + x1 - x0, t), (o + x1 - x0, t + l), (o, t + l)])
             t += l
         if enden:
-            self.flaeche([(x0, y, z) for z, y in reversed(prof)], mat)
-            self.flaeche([(x1, y, z) for z, y in prof], mat)
+            self.flaeche([(x0, y, z) for z, y in prof], mat)
+            self.flaeche([(x1, y, z) for z, y in reversed(prof)], mat)
 
     def zug(self, prof, pfad, mat, zu=True):
         """Zieht einen Querschnitt [(a, z), ...] an einem Umriss [(x, y), ...] in der Wandebene entlang (Gewände um Bögen).
@@ -420,6 +442,116 @@ class Bau:
     def grenzen(self):
         a = np.array(self.v)
         return a.min(0), a.max(0)
+
+
+# Wie Blender die Werte eines Netzes je Sorte herausgibt: Name des Felds, Zahlen je Eintrag, Zahlentyp
+WERTE = {'FLOAT': ('value', 1, np.float32), 'INT': ('value', 1, np.int32), 'INT8': ('value', 1, np.int32), 'BOOLEAN': ('value', 1, bool), 'FLOAT2': ('vector', 2, np.float32), 'FLOAT_VECTOR': ('vector', 3, np.float32),
+         'FLOAT_COLOR': ('color', 4, np.float32), 'BYTE_COLOR': ('color', 4, np.float32), 'QUATERNION': ('value', 4, np.float32), 'INT32_2D': ('value', 2, np.int32), 'INT16_2D': ('value', 2, np.int32), 'FLOAT4X4': ('value', 16, np.float32)}
+
+
+def trenne(me):
+    """Je Punkt und Lichtrichtung ein eigener Punkt; gibt zurück, wie viele dazukamen. Cycles kennt je Punkt nur eine Richtung: teilen sich zwei Flächen bloß einen Eckpunkt oder eine scharfe Kante, läge sonst auf der ebenen Fläche ein Verlauf.
+    Jeder neue Punkt nimmt alle Werte seines Vorbilds mit (etwa 'lokal', den Ort im Teil): blieben sie null, liefen Fotos zu Streifen aus. Werte je Ecke und je Fläche rührt das nicht an. Probe: probe_trenne.py"""
+    n, m = len(me.loops), len(me.vertices)
+    if not n:
+        return 0
+    vi, no, co = np.empty(n, np.int32), np.empty(n * 3, np.float32), np.empty(m * 3, np.float32)
+    me.loops.foreach_get('vertex_index', vi)
+    me.corner_normals.foreach_get('vector', no)
+    me.vertices.foreach_get('co', co)
+    key = np.column_stack((vi, np.rint(no.reshape(-1, 3) * 100).astype(np.int32)))
+    u, inv = np.unique(key, axis=0, return_inverse=True)      # nach dem Punkt sortiert: die erste Richtung behält ihn, jede weitere bekommt einen neuen
+    neu = np.r_[False, u[1:, 0] == u[:-1, 0]]
+    ziel = np.where(neu, m + np.cumsum(neu) - 1, u[:, 0]).astype(np.int32)
+    k = int(neu.sum())
+    if k:
+        her, werte = u[neu, 0], {}
+        for a in me.attributes:
+            if a.domain == 'POINT' and a.name != 'position':
+                if a.data_type not in WERTE:
+                    raise TypeError('trenne kennt die Sorte %s von %s nicht' % (a.data_type, a.name))
+                feld, b, typ = WERTE[a.data_type]
+                w = np.empty(m * b, typ)
+                a.data.foreach_get(feld, w)
+                werte[a.name] = feld, w.reshape(-1, b)
+        me.vertices.add(k)
+        me.vertices.foreach_set('co', np.r_[co, co.reshape(-1, 3)[her].ravel()])
+        for name, (feld, w) in werte.items():
+            me.attributes[name].data.foreach_set(feld, np.r_[w, w[her]].ravel())
+        me.loops.foreach_set('vertex_index', ziel[inv.ravel()])
+        for a in ('sharp_edge', 'sharp_face'):
+            if a in me.attributes:
+                me.attributes.remove(me.attributes[a])
+        me.update(calc_edges=True)
+    return k
+
+
+def stirnen_aufhellen(ao, obs, mindest=.75):
+    """Untergrenze für kleine Stirnflächen an Stufen und Schwellen: Zwischen Laibung und Boden backen sie fast schwarz, im Bild steht dann ein dunkles Loch neben dem hellen Tritt.
+    Die Farbe wird später mit .45 + .55 * ao malgenommen; hier steigt ao so weit, dass die Stirn nie dunkler wird als mindest mal der Tritt darüber. Gibt die Zahl der Flächen zurück.
+    ao: Bild (h, w, 4) mit Deckung, wird geändert. Klein heißt: senkrecht, bis 25 cm hoch, bis 0,1 m², Oberkante höchstens 1 m über dem Boden"""
+    h, w = ao.shape[:2]
+    zahl = 0
+
+    def punkte(me, uv, p):
+        q = uv[p.loop_start:p.loop_start + p.loop_total] * (w, h)
+        x0, y0 = np.maximum(np.floor(q.min(0)).astype(int) - 1, 0)
+        x1, y1 = np.minimum(np.ceil(q.max(0)).astype(int) + 1, (w, h))
+        if x1 <= x0 or y1 <= y0:
+            return None
+        gx, gy = np.meshgrid(np.arange(x0, x1) + .5, np.arange(y0, y1) + .5)
+        drin = np.zeros(gx.shape, bool)
+        for i in range(1, len(q) - 1):
+            a, b, c = q[0], q[i], q[i + 1]
+            d = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+            if abs(d) < 1e-9:
+                continue
+            u = ((gx - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (gy - a[1])) / d
+            v = ((b[0] - a[0]) * (gy - a[1]) - (gx - a[0]) * (b[1] - a[1])) / d
+            t = 1.5 / math.sqrt(abs(d))                 # knapp über den Rand: dort liegen angeschnittene Bildpunkte
+            drin |= (u > -t) & (v > -t) & (u + v < 1 + t)
+        drin &= ao[y0:y1, x0:x1, 3] > .5                # nur, was wirklich gebacken ist
+        return slice(y0, y1), slice(x0, x1), drin
+
+    for o in obs:
+        me = o.data
+        if not len(me.polygons):
+            continue
+        co = np.empty(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get('co', co)
+        co = co.reshape(-1, 3)
+        uv = np.empty(len(me.loops) * 2, np.float32)
+        me.uv_layers.active.data.foreach_get('uv', uv)
+        uv = uv.reshape(-1, 2)
+        kaesten = {}
+
+        def kasten(p):
+            if p.index not in kaesten:
+                e = co[list(p.vertices)]
+                kaesten[p.index] = e.min(0), e.max(0)
+            return kaesten[p.index]
+        tritte = [p for p in me.polygons if p.normal.z > .9 and p.area > .015 and p.center.z < 1.03]
+        for p in me.polygons:
+            if abs(p.normal.z) > .3 or not .002 < p.area < .1:
+                continue
+            lo, hi = kasten(p)
+            if hi[2] - lo[2] > .25 or hi[2] > 1:
+                continue
+            ueber = [t for t in tritte if hi[2] - .02 < t.center.z < hi[2] + .05 and (kasten(t)[0][:2] - .06 < p.center[:2]).all() and (kasten(t)[1][:2] + .06 > p.center[:2]).all()]
+            if not ueber:
+                continue
+            tritt, ziel = punkte(me, uv, max(ueber, key=lambda t: t.area)), punkte(me, uv, p)
+            if not tritt or not ziel:
+                continue
+            hell = ao[tritt[0], tritt[1], 0][tritt[2]]
+            unten = (mindest * (.45 + .55 * float(hell.mean())) - .45) / .55 if len(hell) else 0
+            if unten <= 0:
+                continue
+            feld = ao[ziel[0], ziel[1], :3]
+            if feld[ziel[2]].size and float(feld[ziel[2]].min()) < unten:
+                feld[ziel[2]] = unten + (1 - unten) * feld[ziel[2]]     # gestaucht statt abgeschnitten: der Verlauf bleibt
+                zahl += 1
+    return zahl
 
 
 class Bausatz:
@@ -617,7 +749,18 @@ class Bausatz:
                 f[fest] = 1
                 for l, q in zip(f.loops, uv):
                     l[uvl].uv = q
-        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.0004)
+        # Punkte zusammenlegen, aber nicht an Blechen und Tüchern mit Vorder- und Rückseite an derselben Stelle: dort fiele sonst eine der beiden Seiten weg
+        orte = {}
+        bm.normal_update()
+        for f in bm.faces:
+            orte.setdefault(frozenset((round(v.co.x, 4), round(v.co.y, 4), round(v.co.z, 4)) for v in f.verts), []).append(f)
+        frei = {v for l in orte.values() if any(f.normal.dot(l[0].normal) < -.5 for f in l) for f in l for v in f.verts}
+        bmesh.ops.remove_doubles(bm, verts=[v for v in bm.verts if v not in frei], dist=.0004)
+        # Flächen, die sich nur in einer Ecke berühren, wieder trennen: sonst mittelt der Renderer dort ihre Lichtrichtungen, und Fotos mit Kastenprojektion verziehen sich zu dunklen Schlieren
+        for v in list(bm.verts):
+            if len(v.link_faces) > 1:
+                offen = [e for e in v.link_edges if len(e.link_faces) == 1]
+                bmesh.utils.vert_separate(v, offen if len(offen) > 2 else [])
         bm.to_mesh(me)
         bm.free()
         fl = np.zeros(len(me.polygons), np.int32)
@@ -693,22 +836,51 @@ class Bausatz:
         if aktiv:
             aktiv.select_set(True)
         t = time.time()
-        bpy.ops.object.bake(type=art, margin=rand, margin_type='EXTEND', use_clear=False, target='IMAGE_TEXTURES', use_selected_to_active=bool(aktiv), **kw)
+        # Cycles kennt beim Backen je Punkt nur EINE Lichtrichtung. Wo sich Flächen verschiedener Richtung einen Punkt teilen (Wand und Fensterrahmen), lagen sonst Verläufe auf ebenen Flächen.
+        # Darum backt dieser Durchgang einen Abzug, in dem jede Lichtrichtung ihren eigenen Punkt hat (trenne); das gespeicherte Netz bleibt, wie es ist. Netze mit eigenen Normalen haben das schon hinter sich
+        getrennt = []
+        for o in obs:
+            if o.type == 'MESH' and not o.data.has_custom_normals:
+                alt, neu = o.data, o.data.copy()
+                if trenne(neu):
+                    o.data = neu
+                    getrennt.append((o, alt, neu))
+                else:
+                    bpy.data.meshes.remove(neu)
+        try:
+            bpy.ops.object.bake(type=art, margin=rand, margin_type='EXTEND', use_clear=False, target='IMAGE_TEXTURES', use_selected_to_active=bool(aktiv), **kw)
+        finally:
+            for o, alt, neu in getrennt:
+                try:
+                    o.data = alt
+                    bpy.data.meshes.remove(neu)
+                except (ReferenceError, RuntimeError):   # eine Hülle hat das Netz schon wieder weggeräumt
+                    pass
         print('  gebacken', art, round(time.time() - t, 1), 's')
 
     def fertig(self, vorschau=None):
         t0 = time.time()
         sc, N = self.sc, self.atlas
         obs, waende = [], []
+        ort, rechts = -9., -1e9   # Plätze alle 9 m; ein breites Teil bekommt mehrere, sonst läge es beim Backen im Schatten der Rückwand seines Nachbarn
         for i, b in enumerate(self.teile):
-            ob = self._objekt(b, i * 9.)
             lo, hi = b.grenzen()
+            ort += 9.
+            while ort + lo[0] - 1.2 < rechts + .1:
+                ort += 9.
+            rechts = ort + hi[0] + 1.2
+            ob = self._objekt(b, ort)
             b.lo, b.hi, b.ob = lo, hi, ob
             obs.append(ob)
-            w = self._wand(b, i * 9., lo, hi)
+            w = self._wand(b, ort, lo, hi)
             if w:
                 waende.append(w)
         # --- Abwicklung: gleiche Schärfe überall, dann dicht packen ---
+        # Blender rechnet beim Abwickeln und Packen das Seitenverhältnis des aktiven Bildes ein: ohne diese Zeilen wäre das ein Foto, bei nicht quadratischen Fotos lägen die Teile dann verzerrt im Atlas
+        for m in self.mats.values():
+            z = m['mat'].node_tree.nodes.get('BACKZIEL')
+            if z:
+                m['mat'].node_tree.nodes.active = z
         for o in obs:
             o.select_set(True)
         bpy.context.view_layer.objects.active = obs[0]
@@ -736,22 +908,29 @@ class Bausatz:
                 mitte = uv[ls].mean(0)
                 uv[ls] = mitte + (uv[ls] - mitte) * g
             me.uv_layers.active.data.foreach_set('uv', uv.ravel())
-        bpy.ops.object.mode_set(mode='EDIT')
-        bpy.ops.mesh.select_all(action='SELECT')
-        bpy.ops.uv.select_all(action='SELECT')
-        bpy.ops.uv.pack_islands(rotate=True, margin_method='FRACTION', margin=3 / N, shape_method='AABB')
-        bpy.ops.object.mode_set(mode='OBJECT')
-        fl, uvf = 0., 0.
-        for o in obs:
-            me = o.data
-            uv = np.empty(len(me.loops) * 2, np.float32)
-            me.uv_layers.active.data.foreach_get('uv', uv)
-            uv = uv.reshape(-1, 2)
-            for p in me.polygons:
-                fl += p.area
-                q = uv[p.loop_start:p.loop_start + p.loop_total]
-                uvf += abs(sum(q[i][0] * q[(i + 1) % len(q)][1] - q[(i + 1) % len(q)][0] * q[i][1] for i in range(len(q)))) / 2
-        dichte = math.sqrt(uvf / fl) * N
+        # Abstand der Stücke im Atlas: grobe Atlanten (große Teile, wenig Punkte je Meter) brauchen mehr, sonst mischt sich auf Entfernung das Nachbarstück in die Kanten (weiße und schwarze Striche an Fugen).
+        # Kostet der breite Rand aber mehr als ein Achtel der Schärfe (viele schmale Stäbe), bleibt es bei 3
+        fein = 0
+        for rand in (3, 6, 3):
+            bpy.ops.object.mode_set(mode='EDIT')
+            bpy.ops.mesh.select_all(action='SELECT')
+            bpy.ops.uv.select_all(action='SELECT')
+            bpy.ops.uv.pack_islands(rotate=True, margin_method='FRACTION', margin=rand / N, shape_method='AABB')
+            bpy.ops.object.mode_set(mode='OBJECT')
+            fl, uvf = 0., 0.
+            for o in obs:
+                me = o.data
+                uv = np.empty(len(me.loops) * 2, np.float32)
+                me.uv_layers.active.data.foreach_get('uv', uv)
+                uv = uv.reshape(-1, 2)
+                for p in me.polygons:
+                    fl += p.area
+                    q = uv[p.loop_start:p.loop_start + p.loop_total]
+                    uvf += abs(sum(q[i][0] * q[(i + 1) % len(q)][1] - q[(i + 1) % len(q)][0] * q[i][1] for i in range(len(q)))) / 2
+            dichte = math.sqrt(uvf / fl) * N
+            if dichte >= 60 or (fein and (rand == 3 or dichte > fein * .875)):
+                break
+            fein = dichte
         print('Atlas: %.1f m2 Fläche, %.0f Punkte je Meter, Füllung %.0f %%' % (fl, dichte, uvf * 100))
         # --- Backen ---
         neu = lambda name, n: bpy.data.images.new(name, n, n, alpha=True, float_buffer=True)
@@ -759,8 +938,15 @@ class Bausatz:
         for name, art, proben, kw in (('c', 'DIFFUSE', 48, {'pass_filter': {'COLOR'}}), ('r', 'ROUGHNESS', 4, {}), ('n', 'NORMAL', 24, {}), ('ao', 'AO', 128, {}), ('g', 'EMIT', 2, {})):
             img = neu(name, N)
             img.colorspace_settings.name = 'Non-Color'
-            self._backe(art, img, proben, obs, **kw)
-            bilder[name] = pixel(img).copy()
+            img.pixels.foreach_set(np.zeros(N * N * 4, np.float32))   # leer anfangen: neue Bilder sind schwarz mit voller Deckung, dann hält saum() alles für gebacken, und Schwarz mischt sich in jede Kante
+            # Blender malt den Rand jedes Teils auch über seine schon fertigen Nachbarn im Atlas: deshalb nur ein Punkt Rand beim Backen, den Rest setzt saum() fort, ohne Fertiges anzurühren
+            self._backe(art, img, proben, obs, rand=1, **kw)
+            a = pixel(img).copy()
+            da = a[:, :, 3] > .5
+            if name == 'ao':
+                print('  Stirnflächen aufgehellt:', stirnen_aufhellen(a, obs))
+            bilder[name] = saum(a, da.astype(np.float32), 10)
+            bilder[name][bilder[name][:, :, 3] < .01] = a[da].mean(0)   # Stäbe, die schmaler sind als ein Bildpunkt, trifft das Backen nicht: mittlere Farbe statt Schwarz
             bpy.data.images.remove(img)
         ao = bilder['ao'][:, :, 0]
         farbe = nach_srgb(bilder['c'][:, :, :3] * (.45 + .55 * ao)[:, :, None])
@@ -840,7 +1026,8 @@ class Bausatz:
             schreibe(os.path.join(self.aus, '%s_%s.webp' % (self.name, kurz)), a, q)
             tex[kurz] = '%s_%s.webp' % (self.name, kurz)
             if kurz != 'fn':   # schwache Geräte zeichnen nur die flache Stufe, ohne Relief: Farbe und Maske in halber Größe
-                schreibe(os.path.join(self.aus, '%s_%s_k.webp' % (self.name, kurz)), halb(a), q)
+                klein, qk = (maske_halb(a), 100) if kurz == 'form' else (halb(a), q)   # die Farbmaske darf weder gemittelt noch verlustbehaftet gespeichert werden (siehe maske_halb)
+                schreibe(os.path.join(self.aus, '%s_%s_k.webp' % (self.name, kurz)), klein, qk)
                 tex[kurz + '_k'] = '%s_%s_k.webp' % (self.name, kurz)
         bpy.data.objects.remove(fo)
         # --- GLB und JSON ---

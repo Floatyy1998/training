@@ -22,12 +22,12 @@ def setup(samples=96):
     s.world = bpy.data.worlds.new('welt'); s.world.use_nodes = True
     return s
 
-def sky(up=1.0, down=1.0):
+def sky(up=1.0, down=1.0, achse='Z'):
     """Gleichmäßiges Himmelslicht: so zeigt ein Bild die reine Farbe mal Verschattung. down < up macht Unterseiten dunkler."""
     t = bpy.context.scene.world.node_tree; t.nodes.clear(); N = t.nodes.new; L = t.links.new
     tc = N('ShaderNodeTexCoord'); sep = N('ShaderNodeSeparateXYZ'); mr = N('ShaderNodeMapRange'); bg = N('ShaderNodeBackground'); out = N('ShaderNodeOutputWorld')
     mr.inputs[1].default_value = -.25; mr.inputs[2].default_value = .25; mr.inputs[3].default_value = down; mr.inputs[4].default_value = up
-    L(tc.outputs['Generated'], sep.inputs[0]); L(sep.outputs['Z'], mr.inputs[0]); L(mr.outputs[0], bg.inputs['Strength']); bg.inputs['Color'].default_value = (1, 1, 1, 1); L(bg.outputs[0], out.inputs[0])
+    L(tc.outputs['Generated'], sep.inputs[0]); L(sep.outputs[achse], mr.inputs[0]); L(mr.outputs[0], bg.inputs['Strength']); bg.inputs['Color'].default_value = (1, 1, 1, 1); L(bg.outputs[0], out.inputs[0])
 
 _img = {}
 def image(path, data=False):
@@ -138,6 +138,9 @@ class Mesh:
             for i in range(sides): a = i / sides * math.tau; self.v.append(tuple(Vector(p) + (x * math.cos(a) + y * math.sin(a)) * r)); self.uv.append((0, 0)); self.col.append(col)
         for k in range(len(pts) - 1):
             for i in range(sides): a, c = b + k * sides + i, b + k * sides + (i + 1) % sides; self.f.append((a, c, c + sides)); self.f.append((a, c + sides, a + sides))
+    def join(self, o, M=None, tone=1.):
+        """Hängt eine Kopie eines anderen Netzes an, mit M verschoben, tone hellt auf oder ab"""
+        b = len(self.v); self.v += [tuple(M @ Vector(p)) for p in o.v] if M else o.v; self.uv += o.uv; self.col += [tuple(x * tone for x in c) for c in o.col] if tone != 1 else o.col; self.f += [tuple(i + b for i in t) for t in o.f]; return self
     def object(self, name, mats, smooth=True):
         me = bpy.data.meshes.new(name); me.from_pydata(self.v, [], self.f); uvl = me.uv_layers.new(name='uv'); ca = me.color_attributes.new('tint', 'FLOAT_COLOR', 'POINT')
         uv = np.array(self.uv, np.float32); li = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', li); uvl.data.foreach_set('uv', uv[li].ravel())
@@ -146,16 +149,70 @@ class Mesh:
         for m in mats: me.materials.append(m)
         o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); return o
 
-def shoot(objs, mats, cam_m, width, height, res, raw=False, name='bild'):
-    """Aufnahme ohne Fluchtpunkt. objs bekommen dafür die Materialien mats (je Objekt eine Liste). Gibt das Bild als Feld zurück"""
-    s = bpy.context.scene; cd = bpy.data.cameras.get('kam') or bpy.data.cameras.new('kam'); co = bpy.data.objects.get('kam')
-    if not co: co = bpy.data.objects.new('kam', cd); s.collection.objects.link(co)
-    cd.type = 'ORTHO'; cd.ortho_scale = max(width, height); cd.clip_start = .01; cd.clip_end = 2000; co.matrix_world = cam_m; s.camera = co
-    s.render.resolution_x, s.render.resolution_y = res; s.view_settings.view_transform = 'Raw' if raw else 'Standard'
-    for o, ms in zip(objs, mats):
-        o.data.materials.clear()
-        for m in ms: o.data.materials.append(m)
-    p = os.path.join(TMP, name + '.png'); s.render.filepath = p; bpy.ops.render.render(write_still=True); return load(p)
+# Aufnahmen: jede Karte wird nur bestellt (card), entwickeln() nimmt alle offenen zusammen auf. Alle Karten mit gleichem Himmel liegen nebeneinander auf einem großen Bogen, aber jede in eigener Tiefe, so nimmt keine der anderen Licht.
+# Das spart den Anlauf, der je Aufnahme länger dauert als das Rechnen. Was schon einmal genau so aufgenommen wurde, kommt aus dem Speicher
+OFFEN = []; _inhalt = {}
+def abdruck(j):
+    """Prüfsumme über alles, was eine Karte ausmacht: Netze, Materialien samt Bildinhalt, Himmel, Rahmen, Größe"""
+    import hashlib
+    h = hashlib.sha1(repr(([round(float(x), 6) for x in j['fr']], j['res'], j['ss'], j['licht'], bpy.context.scene.cycles.samples)).encode())
+    def feld(c, k, n, t=np.float32): a = np.empty(len(c) * n, t); c.foreach_get(k, a); h.update(a.tobytes())
+    def baum(t):
+        for n in t.nodes:
+            h.update(repr((n.bl_idname, [(q.name, tuple(q.default_value) if hasattr(q.default_value, '__len__') and not isinstance(q.default_value, str) else q.default_value) for q in n.inputs if hasattr(q, 'default_value')], getattr(n, 'attribute_name', ''), getattr(n, 'operation', ''), getattr(n, 'blend_type', ''))).encode())
+            if getattr(n, 'image', None):
+                p = bpy.path.abspath(n.image.filepath); k = (p, os.path.getmtime(p))
+                if k not in _inhalt: _inhalt[k] = hashlib.sha1(open(p, 'rb').read()).digest()
+                h.update(_inhalt[k] + n.image.colorspace_settings.name.encode())
+        h.update(repr([(l.from_node.bl_idname, l.from_socket.name, l.to_node.bl_idname, l.to_socket.name) for l in t.links]).encode())
+    for o, cm, nm in zip(j['objs'], j['cm'], j['nm']):
+        me = o.data; feld(me.vertices, 'co', 3); feld(me.loops, 'vertex_index', 1, np.int32); feld(me.corner_normals, 'vector', 3)
+        for u in me.uv_layers: feld(u.data, 'uv', 2)
+        for a in me.attributes:
+            if a.data_type == 'FLOAT_COLOR': feld(a.data, 'color', 4)
+            elif a.data_type == 'FLOAT_VECTOR' and a.name != 'position': feld(a.data, 'vector', 3)
+        for m in cm + nm: baum(m.node_tree)
+    return h.hexdigest()
+
+def entwickeln(breit=4096, hoch=4096):
+    """Nimmt alle bestellten Karten auf und trägt Farbe mit Deckkraft (col) und Richtung (nor) in sie ein"""
+    s = bpy.context.scene; d = os.path.join(TMP, 'speicher'); os.makedirs(d, exist_ok=True); neu = {}; alle = list(OFFEN); OFFEN.clear()
+    for j in alle:
+        j['datei'] = os.path.join(d, abdruck(j) + '.npz')
+        for o in j['objs']: o.hide_render = True
+        if not os.path.exists(j['datei']): neu.setdefault(tuple(j['licht']), []).append(j)
+    for licht, l in neu.items():
+        l.sort(key=lambda j: -j['res'][1] * j['ss'])
+        while l:
+            x = y = zeile = weit = 0; bogen = []; rest = []
+            for j in l:
+                w, h = j['res'][0] * j['ss'], j['res'][1] * j['ss']; rand = 10 + int(j.get('rand', 0) * w)
+                if x + w + 2 * rand > breit: x = 0; y += zeile; zeile = 0
+                if y + h + 2 * rand > hoch and bogen: rest.append(j); continue
+                j['ort'] = (x + rand, y + rand); bogen.append(j); x += w + 2 * rand; zeile = max(zeile, h + 2 * rand); weit = max(weit, x)
+            l = rest; W, H = weit, y + zeile; cd = bpy.data.cameras.get('kam') or bpy.data.cameras.new('kam'); co = bpy.data.objects.get('kam')
+            if not co: co = bpy.data.objects.new('kam', cd); s.collection.objects.link(co)
+            cd.type = 'ORTHO'; cd.ortho_scale = max(W, H) / 100; cd.clip_start = .1; cd.clip_end = 1e5; co.matrix_world = Matrix.Translation((W / 200, H / 200, 90)); s.camera = co; s.render.resolution_x = W; s.render.resolution_y = H; sky(*licht)
+            for i, j in enumerate(bogen):
+                fr = j['fr']; w, h = j['res'][0] * j['ss'], j['res'][1] * j['ss']; sx, sy = w / (fr[1] - fr[0]) / 100, h / (fr[3] - fr[2]) / 100; M = Matrix.Translation((j['ort'][0] / 100 - fr[0] * sx, j['ort'][1] / 100 - fr[2] * sy, -100 * i)) @ Matrix.Diagonal((sx, sy, (sx * sy) ** .5, 1))
+                for o in j['objs']: o.matrix_world = M; o.hide_render = False
+            feld = {}
+            for k, raw in (('cm', False), ('nm', True)):
+                s.view_settings.view_transform = 'Raw' if raw else 'Standard'
+                for j in bogen:
+                    for o, ms in zip(j['objs'], j[k]):
+                        o.data.materials.clear()
+                        for m in ms: o.data.materials.append(m)
+                s.render.filepath = os.path.join(TMP, f'bogen_{os.getpid()}.png'); bpy.ops.render.render(write_still=True); feld[k] = load(s.render.filepath); os.remove(s.render.filepath)
+            print(f'BOGEN {W}x{H} mit {len(bogen)} Karten', flush=True)
+            for j in bogen:
+                ss, res = j['ss'], j['res']; x, y = j['ort']; t = np.s_[y:y + res[1] * ss, x:x + res[0] * ss]; col, nor = feld['cm'][t], feld['nm'][t]
+                if ss > 1: a = col[..., 3:4]; f = lambda q: q.reshape(res[1], ss, res[0], ss, -1).mean((1, 3)); aa = f(a); col = np.concatenate((f(col[..., :3] * a) / np.maximum(aa, 1e-4), aa), -1); nor = f(nor[..., :3] * a) / np.maximum(aa, 1e-4)
+                np.savez(j['datei'], col=col.astype(np.float16), nor=nor[..., :3].astype(np.float16))
+                for o in j['objs']: o.hide_render = True
+    for j in alle:
+        z = np.load(j['datei']); j['karte'].update(col=z['col'].astype(np.float32), nor=z['nor'].astype(np.float32)); os.utime(j['datei'])
+        for o in j['objs']: bpy.data.objects.remove(o)
 
 # ---------------------------------------------------------------- Zweige
 def hsv(rng, base, dh, ds, dv):
@@ -178,14 +235,19 @@ def blade(M, mesh, ln, wd, col, col2, curl=.2, n=4):
         for sx in (-1, 1): mesh.v.append(tuple(M @ Vector((sx * w / 2, t * ln, -curl * t * t * ln)))); mesh.uv.append((0, 0)); mesh.col.append(c)
     for j in range(n): a = b + j * 2; mesh.f.append((a, a + 1, a + 3)); mesh.f.append((a, a + 3, a + 2))
 
+_src = {}
+def leafsrc(lf, lib):
+    k = (lf['src'], lf.get('tip', 'auto'), str(lf.get('pick')))
+    if k not in _src: _src[k] = Leaves(os.path.join(lib, 'tex', lf['src']), lf.get('tip', 'auto'), lf.get('pick'), lf.get('least', .0012))
+    return _src[k]
+
 def twig(spec, seed, lib):
-    """Baut einen Zweig flach in der Ebene x/y (Fuß im Ursprung, Spitze nach +y) und gibt (Objekte, Farbmaterialien, Richtungsmaterialien, Rahmen) zurück.
-    Blätter kommen aus einem Fotoatlas (leaf.src), oder sind gezeichnet: leaf.kind = 'bluete' (Blüten) oder 'spreite' (schmale Streifen)"""
-    rng = random.Random(seed); L = spec['L']; lf = spec['leaf']; kind = lf.get('kind', 'foto'); src = Leaves(os.path.join(lib, 'tex', lf['src']), lf.get('tip', 'auto'), lf.get('pick'), lf.get('least', .0012)) if kind == 'foto' else None
-    leaves, drawn, wood = Mesh(), Mesh(), Mesh(); st = spec.get('stems', {}); base = spec.get('tone', (1, 1, 1)); tj = spec.get('jit', (.02, .12, .16)); wc = spec.get('stemcol', (.16, .11, .07)); extra = spec.get('extra')
+    """Baut einen Zweig in wahrer Größe (Fuß im Ursprung, Spitze nach +y, Oberseite nach +z). Gibt seine Netze zurück: leaves (Blätter aus einem Fotoatlas, leaf.src), drawn (gezeichnet: Blüten, Streifen, Nadeln), wood (Stiele)"""
+    rng = random.Random(seed); L = spec['L']; lf = spec.get('leaf', {}); kind = lf.get('kind', 'foto'); src = leafsrc(lf, lib) if kind == 'foto' and lf else None
+    leaves, drawn, wood = Mesh(), Mesh(), Mesh(); st = spec.get('stems', {}); base = spec.get('tone', (1, 1, 1)); tj = spec.get('jit', (.02, .12, .16)); wc = spec.get('stemcol', (.16, .11, .07)); extra = spec.get('extra'); nd = spec.get('nadeln')
     def leaf(p, ang, lfx=lf, k=kind):
         ln = max(.3 * lfx['len'][0], rng.gauss(*lfx['len'])); droop = spec.get('droop', .12) * rng.uniform(.3, 1.6); fold = spec.get('fold', .06) * rng.uniform(.4, 1.4)
-        M = Matrix.Translation(Vector(p) + Vector((0, 0, rng.uniform(-.012, .012)))) @ Matrix.Rotation(-ang, 4, 'Z') @ Matrix.Rotation(math.radians(rng.gauss(0, spec.get('pitch', 16))), 4, 'X') @ Matrix.Rotation(math.radians(rng.gauss(0, spec.get('roll', 22))), 4, 'Y')
+        M = Matrix.Translation(Vector(p) + Vector((0, 0, rng.uniform(-.008, .008)))) @ Matrix.Rotation(-ang, 4, 'Z') @ Matrix.Rotation(math.radians(rng.gauss(spec.get('hebe', 0), spec.get('pitch', 16))), 4, 'X') @ Matrix.Rotation(math.radians(rng.gauss(0, spec.get('roll', 22))), 4, 'Y')
         if k == 'bluete': blossom(M @ Matrix.Rotation(rng.uniform(0, 6.3), 4, 'Z') @ Matrix.Translation((0, 0, rng.uniform(0, .02))), drawn, rng, ln / 2, lfx['col'], lfx.get('core', (.75, .25, .35)))
         elif k == 'spreite':
             blade(M, drawn, ln, ln * lfx.get('ratio', .08), hsv(rng, lfx['col'], *tj), hsv(rng, lfx.get('col2', lfx['col']), *tj), lfx.get('curl', .15), lfx.get('n', 4))
@@ -194,43 +256,68 @@ def twig(spec, seed, lib):
                 for q in range(int(ln / .045)):
                     t = .08 + .86 * (q + rng.uniform(.2, .8)) / int(ln / .045); wl = wd * (math.sin(math.pi * min(1., t * 1.25 + .12)) ** .7) * (1 - t) ** .35 / 2; dk = tuple(c * rng.uniform(.8, .93) for c in c0)
                     for sx in (-1, 1): blade(M @ Matrix.Translation((0, t * ln, -lfx.get('curl', .15) * t * t * ln + .002)) @ Matrix.Rotation(-sx * math.radians(72), 4, 'Z'), drawn, wl * 1.02, .012, dk, dk, 0, 2)
+        elif k == 'faecher':  # Blatt aus Teilblättern, die von einem Punkt ausgehen (Akazie, Ginkgo, Jacaranda)
+            blade(M, drawn, ln, ln * lfx.get('ratio', .5), hsv(rng, lfx['col'], *tj), hsv(rng, lfx.get('col2', lfx['col']), *tj), lfx.get('curl', .1), 2)
+        elif k == 'ginkgo':  # Fächer am langen Stiel, in der Mitte eingeschnitten, Rand leicht gewellt
+            c = hsv(rng, lfx['col'], *tj); c2 = hsv(rng, lfx.get('col2', lfx['col']), *tj); s0 = .36 * ln; wood.tube([tuple(M @ Vector((0, t * s0, 0))) for t in (0, .5, 1)], [.0008] * 3, 3, wc); b = len(drawn.v); off = math.radians(rng.uniform(52, 68)); drawn.v.append(tuple(M @ Vector((0, s0, 0)))); drawn.uv.append((0, 0)); drawn.col.append(c)
+            for q in range(13): u = q / 6 - 1; a = u * off; R_ = .66 * ln * (1 - .24 * max(0., 1 - abs(u) / .16)) * rng.uniform(.95, 1.03) * (1 - .1 * abs(u) ** 3); drawn.v.append(tuple(M @ Vector((math.sin(a) * R_, s0 + math.cos(a) * R_, -droop * ln * .5 + fold * R_ * abs(u) + rng.uniform(-.02, .02) * ln)))); drawn.uv.append((0, 0)); drawn.col.append(c2)
+            drawn.f += [(b, b + 1 + q, b + 2 + q) for q in range(12)]
+        elif k == 'fieder':  # gefiedertes Blatt: feine Blättchen beidseits einer Rippe
+            c = hsv(rng, lfx['col'], *tj); c2 = hsv(rng, lfx.get('col2', lfx['col']), *tj); m = lfx.get('n', 10); wood.tube([tuple(M @ Vector((0, t * ln, -.12 * t * t * ln))) for t in (0, .5, 1)], [.0009] * 3, 3, wc)
+            for q in range(m):
+                t = (q + .6) / m; fl = lfx.get('fl', .02) * (math.sin(math.pi * (.15 + .8 * t)) ** .5)
+                for sx in (-1, 1): blade(M @ Matrix.Translation((0, t * ln, -.12 * t * t * ln)) @ Matrix.Rotation(-sx * math.radians(lfx.get('fa', 65)), 4, 'Z') @ Matrix.Rotation(math.radians(rng.gauss(0, 14)), 4, 'Y'), drawn, fl, fl * lfx.get('ratio', .35), c, c2, .1, 2)
         else:
-            b = rng.choice(src.box); wd = ln * b['wid'] / b['len']
+            b = rng.choice(src.box); wd = ln * b['wid'] / b['len'] * lfx.get('schmal', 1.)
             def uv(s, t): q = b['base'] + b['ax'] * (t * b['len']) + b['px'] * (s * b['wid']); return (q[1] / src.w, q[0] / src.h)
             leaves.grid(M, 3, 4, lambda s, t: (s * wd, t * ln, -droop * t * t * ln + fold * abs(s) * wd * 2), uv, hsv(rng, base, *tj))
+    def needles(pts, r0, depth):
+        """Nadeln rund um einen Trieb. nadeln: len (Mittel, Streuung), dicht (Nadeln je Meter), breit, winkel (zum Trieb), scheitel (0 rundum, 1 flach nach beiden Seiten gekämmt), col, col2 (junge Triebe), bueschel (Zahl der Nadeln, die von einem Punkt ausgehen), ab und ab0 (Seitentriebe und Haupttrieb tragen Nadeln erst ab diesem Anteil: so entstehen die Pinsel der Kiefern)"""
+        n = len(pts) - 1; total = sum((pts[i + 1] - pts[i]).length for i in range(n)); ab = nd.get('ab', 0) if depth else nd.get('ab0', nd.get('ab', 0)); cnt = int(total * (1 - ab) * nd['dicht']); b = nd.get('bueschel', 1)
+        for q in range(cnt):
+            f = (ab + (1 - ab) * (q + rng.random()) / cnt) * n; i = min(n - 1, int(f)); p = pts[i].lerp(pts[i + 1], f - i); d = (pts[i + 1] - pts[i]).normalized(); x = Vector((d.y, -d.x, 0)); x = x.normalized() if x.length > 1e-3 else Vector((1, 0, 0)); z = x.cross(d); ph0 = rng.uniform(0, math.tau)
+            for w in range(b):
+                ph = ph0 + w * math.tau / b + rng.uniform(-.3, .3) if b > 1 else ph0; sc = nd.get('scheitel', .5); rad = (x * math.cos(ph) + z * math.sin(ph) * (1 - sc)).normalized(); wi = math.radians(rng.gauss(*nd.get('winkel', (55, 9)))) * (1 - .35 * (f / n)); dd = (d * math.cos(wi) + rad * math.sin(wi)).normalized(); ln = max(.4 * nd['len'][0], rng.gauss(*nd['len'])) * (1 - .3 * max(0., f / n - .8) / .2)
+                young = min(1., max(0., (f / n - .45) * 2.2)) * (1 if depth else .8); c0 = nd['col']; c1 = nd.get('col2', c0); c = hsv(rng, tuple(c0[k] + (c1[k] - c0[k]) * young for k in range(3)), *tj)
+                sd = dd.cross(Vector((rng.uniform(-.4, .4), rng.uniform(-.4, .4), 1))).normalized(); hw = nd.get('breit', .0016) / 2; b0 = len(drawn.v); q0 = p + rad * r0 * .5; mid = q0 + dd * ln * .55; end = q0 + dd * ln - Vector((0, 0, nd.get('hang', .05) * ln))
+                for v in (q0 - sd * hw, q0 + sd * hw, mid + sd * hw, mid - sd * hw, end): drawn.v.append(tuple(v)); drawn.uv.append((0, 0)); drawn.col.append(c)
+                drawn.f += [(b0, b0 + 1, b0 + 2), (b0, b0 + 2, b0 + 3), (b0 + 3, b0 + 2, b0 + 4)]
     def stem(p0, ang, length, r0, depth):
         """Ein Stiel als leicht gebogener Linienzug. Trägt Blätter und Seitenstiele"""
-        n = max(3, int(length / .05)); pts = [Vector(p0)]; a = ang; bend = rng.uniform(-1, 1) * st.get('curve', .25) / n
-        for i in range(n): a += bend + rng.uniform(-.04, .04); pts.append(pts[-1] + Vector((math.sin(a), math.cos(a), 0)) * (length / n) + Vector((0, 0, rng.uniform(-.004, .004))))
-        wood.tube([tuple(p) for p in pts], [max(.0012, r0 * (1 - .75 * i / n)) for i in range(n + 1)], 4, wc)
+        n = max(3, int(length / .04)); pts = [Vector(p0)]; a = ang; bend = rng.uniform(-1, 1) * st.get('curve', .25) / n; zz = spec.get('zickzack', 0)
+        for i in range(n): a += bend + rng.uniform(-.04, .04); aa = a + (zz if i % 2 else -zz); pts.append(pts[-1] + Vector((math.sin(aa), math.cos(aa), 0)) * (length / n) + Vector((0, 0, rng.uniform(-.004, .004) - spec.get('stemdroop', 0) * (i / n) * length / n)))
+        rad = [max(spec.get('stemmin', .0012), r0 * (1 - .75 * i / n)) for i in range(n + 1)]; wood.tube([tuple(p) for p in pts], rad, 4, wc)
         def at(t): f = min(.9999, t) * n; i = int(f); return pts[i].lerp(pts[i + 1], f - i), math.atan2((pts[i + 1] - pts[i]).x, (pts[i + 1] - pts[i]).y)
-        step = spec.get('step', .04); t = spec.get('from', .2) if depth == 0 else .1; side = rng.choice((-1, 1))
-        while t < 1:
-            p, da = at(t)
-            for q in range(2 if spec.get('arrange') == 'opp' else 1):
-                side = -side; leaf(p, da + side * math.radians(rng.gauss(*spec.get('angle', (52, 10)))) * (1 - .3 * t))
-                if extra and rng.random() < extra['share']: leaf(p, da + rng.uniform(-1, 1), extra, extra.get('kind', 'foto'))
-            t += step / length * rng.uniform(.75, 1.25)
-        if spec.get('top', True): p, da = at(1); leaf(p, da + rng.uniform(-.15, .15))
+        if nd: needles(pts, r0, depth)
+        if lf:
+            step = spec.get('step', .04); t = spec.get('from', .2) if depth == 0 else .1; side = rng.choice((-1, 1))
+            while t < 1:
+                p, da = at(t)
+                for q in range(2 if spec.get('arrange') == 'opp' else 1):
+                    side = -side; leaf(p, da + side * math.radians(rng.gauss(*spec.get('angle', (52, 10)))) * (1 - .3 * t))
+                    if extra and rng.random() < extra['share']: leaf(p, da + rng.uniform(-1, 1), extra, extra.get('kind', 'foto'))
+                t += step / length * rng.uniform(.75, 1.25)
+            if spec.get('top', True): p, da = at(1); leaf(p, da + rng.uniform(-.15, .15))
         ns = st.get('side', 0) if depth == 0 else st.get('sub', 0) if depth == 1 else 0
         for i in range(ns):
-            t = (.14 if depth == 0 else .25) + .74 * (i + rng.uniform(.2, .8)) / ns; p, da = at(t); sgn = 1 if i % 2 else -1
+            t = (st.get('t0', .14) if depth == 0 else .25) + st.get('span', .74) * (i + rng.uniform(.2, .8)) / ns; p, da = at(t); sgn = 1 if i % 2 else -1
             stem(p, da + sgn * math.radians(st.get('angle', 42) + rng.uniform(-8, 8)), length * st.get('ratio', .5) * (1 - st.get('fade', .5) * t) * rng.uniform(.8, 1.15), r0 * .55, depth + 1)
-    stem((0, 0, 0), rng.uniform(-.04, .04), L, spec.get('stemr', .006), 0); objs, cms, nms = [], [], []
-    if leaves.v:
-        cm = mat_leaf('blatt', os.path.join(src.dir, 'color.jpg'), os.path.join(src.dir, 'opacity.jpg')); objs.append(leaves.object('blaetter', [cm])); cms.append([cm]); nms.append([mat_normal('blatt_n', os.path.join(src.dir, 'opacity.jpg'))])
-    if drawn.v: objs.append(drawn.object('gezeichnet', [])); cms.append([mat_plain('farbe')]); nms.append([mat_normal('farbe_n')])
-    objs.append(wood.object('stiele', [])); cms.append([mat_plain('holz')]); nms.append([mat_normal('holz_n')])
-    v = np.array(leaves.v + drawn.v + wood.v); pad = .012; fr = (v[:, 0].min() - pad, v[:, 0].max() + pad, min(0, v[:, 1].min()) - .002, v[:, 1].max() + pad)
-    return objs, cms, nms, fr
+    stem((0, 0, 0), rng.uniform(-.04, .04), L, spec.get('stemr', .006), 0); return dict(leaves=leaves, drawn=drawn, wood=wood, src=src)
 
-def card(objs, cmats, nmats, fr, ppm, name, maxpx=1024):
-    """Nimmt den Zweig von oben auf: Farbe mit Deckkraft und Richtungsbild. Gibt dict mit Feldern und Maßen zurück"""
-    w, h = fr[1] - fr[0], fr[3] - fr[2]; k = min(1, maxpx / (max(w, h) * ppm)); res = (max(8, int(round(w * ppm * k / 4)) * 4), max(8, int(round(h * ppm * k / 4)) * 4))
-    cam = Matrix.Translation(((fr[0] + fr[1]) / 2, (fr[2] + fr[3]) / 2, 5)); sky(1, 1)
-    col = shoot(objs, cmats, cam, w, h, res, name=name + '_c'); nor = shoot(objs, nmats, cam, w, h, res, raw=True, name=name + '_n')
-    for o in objs: bpy.data.objects.remove(o)
-    return dict(name=name, col=col, nor=nor[..., :3], w=w, h=h, pivot=(0 - fr[0]) / w)
+def bild(z, name, ppm, maxpx=1024, ss=1, licht=None):
+    """Nimmt die Netze eines Zweigs oder Reises von oben auf und gibt die Karte zurück"""
+    objs, cms, nms, vs = [], [], [], []
+    for i, (lv, src) in enumerate(z['laub'] if 'laub' in z else [(z['leaves'], z['src'])]):
+        if not lv.v: continue
+        cp, op = os.path.join(src.dir, 'color.jpg'), os.path.join(src.dir, 'opacity.jpg'); objs.append(lv.object(f'blaetter{i}', [])); cms.append([mat_leaf(f'blatt{i}', cp, op)]); nms.append([mat_normal(f'blatt{i}_n', op)]); vs += lv.v
+    for m, k in ((z['drawn'], 'farbe'), (z['wood'], 'holz')):
+        if m.v: objs.append(m.object(k, [])); cms.append([mat_plain(k)]); nms.append([mat_normal(k + '_n')]); vs += m.v
+    v = np.array(vs); pad = .006; fr = (v[:, 0].min() - pad, v[:, 0].max() + pad, min(0, v[:, 1].min()) - .002, v[:, 1].max() + pad); return card(objs, cms, nms, fr, ppm, name, maxpx, ss, licht)
+
+def card(objs, cmats, nmats, fr, ppm, name, maxpx=1024, ss=1, licht=None, res=None, rand=0.):
+    """Bestellt eine Karte: Netze von oben gesehen, Farbe mit Deckkraft und Richtungsbild. Die Felder col und nor stehen erst nach entwickeln() darin. ss: so viel feiner rechnen und dann verkleinern. fr = Rahmen in Metern (links, rechts, unten, oben), der Fuß liegt bei 0, 0. licht: Himmel von oben und von unten im Bild (für Laubballen, die aufrecht in der Krone sitzen)"""
+    w, h = fr[1] - fr[0], fr[3] - fr[2]; k = min(1, maxpx / (max(w, h) * ppm)); res = res or (max(8, int(round(w * ppm * k / 4)) * 4), max(8, int(round(h * ppm * k / 4)) * 4))
+    c = dict(name=name, w=w, h=h, pivot=(0 - fr[0]) / w, r=[round(float(x), 4) for x in fr]); OFFEN.append(dict(karte=c, objs=objs, cm=cmats, nm=nmats, fr=fr, res=res, ss=ss, rand=rand, licht=tuple(((licht or (1, 1)) + ('Y',))[:3]))); return c
 
 # ---------------------------------------------------------------- Atlas
 class Atlas:
@@ -238,23 +325,28 @@ class Atlas:
     def __init__(s, width=2048, height=2048, gap=8): s.W = width; s.H = height; s.gap = gap; s.items = []
     def add(s, c): s.items.append(c)
     def build(s):
-        col = np.zeros((s.H, s.W, 4), np.float32); nor = np.zeros((s.H, s.W, 3), np.float32); nor[...] = (.5, .5, 1.); x = y = s.gap; row = 0; info = {}
+        x = y = s.gap; row = 0; info = {}; platz = []
         for c in sorted(s.items, key=lambda c: -c['col'].shape[0]):
             h, w = c['col'].shape[:2]
-            if x + w + s.gap > s.W: x = s.gap; y += row + s.gap; row = 0
+            if x + w + s.gap > s.W: x = s.gap; y = -(-(y + row + s.gap) // 16) * 16; row = 0
             if y + h + s.gap > s.H: raise RuntimeError(f"Atlas voll bei {c['name']}: {w} x {h} passt nicht mehr auf {s.W} x {s.H}")
-            col[y:y + h, x:x + w] = c['col']; nor[y:y + h, x:x + w] = c['nor'][..., :3]; row = max(row, h)
-            info[c['name']] = dict(w=round(c['w'], 4), h=round(c['h'], 4), pivot=round(c.get('pivot', .5), 4), uv=(x / s.W, y / s.H, (x + w) / s.W, (y + h) / s.H), **c.get('more', {})); x += w + s.gap
-        m = col[..., 3] > .35; col[..., :3] = dilate(col[..., :3], m, 14); nor = dilate(nor, m, 14); s.used = (y + row + s.gap) / s.H
+            platz.append((c, x, y, w, h)); row = max(row, h); x = -(-(x + w + s.gap) // 16) * 16
+        s.H = -(-(y + row + s.gap) // 16) * 16; col = np.zeros((s.H, s.W, 4), np.float32); nor = np.zeros((s.H, s.W, 3), np.float32); nor[...] = (.5, .5, 1.)  # nur so hoch wie nötig
+        for c, x, y, w, h in platz: col[y:y + h, x:x + w] = c['col']; nor[y:y + h, x:x + w] = c['nor'][..., :3]; info[c['name']] = dict(w=round(c['w'], 4), h=round(c['h'], 4), pivot=round(c.get('pivot', .5), 4), r=c.get('r'), uv=(x / s.W, y / s.H, (x + w) / s.W, (y + h) / s.H), **c.get('more', {}))
+        m = col[..., 3] > .35; col[..., :3] = dilate(col[..., :3], m, 14); nor = dilate(nor, m, 14); s.used = sum(w * h for _, _, _, w, h in platz) / (s.W * s.H)
         return col, nor, info
 
 # ---------------------------------------------------------------- Bäume als Blender-Objekte (für Fernbilder und Vorschau)
-def mat_tex(name, path, alpha=False, tone=(1, 1, 1), attr=None, translucent=0.):
+def mat_tex(name, path, alpha=False, tone=(1, 1, 1), attr=None, translucent=0., uvk=1., weich=False):
+    """Bild mal Tönung. weich: Laub bekommt Licht aus der ganzen Halbkugel seiner nach außen gebogenen Richtung (Merkmal bn), egal von welcher Seite man die Karte sieht. Sonst wäre jede zweite Karte als Ganzes dunkel"""
     m = bpy.data.materials.new(name); m.use_nodes = True; t = m.node_tree; t.nodes.clear(); N = t.nodes.new; L = t.links.new
     tex = N('ShaderNodeTexImage'); tex.image = image(path); mul = N('ShaderNodeMixRGB'); mul.blend_type = 'MULTIPLY'; mul.inputs[0].default_value = 1; mul.inputs[2].default_value = (*tone, 1); L(tex.outputs[0], mul.inputs[1])
     src = mul.outputs[0]
     if attr: at = N('ShaderNodeAttribute'); at.attribute_name = attr; m2 = N('ShaderNodeMixRGB'); m2.blend_type = 'MULTIPLY'; m2.inputs[0].default_value = 1; L(src, m2.inputs[1]); L(at.outputs['Color'], m2.inputs[2]); src = m2.outputs[0]
     dif = N('ShaderNodeBsdfDiffuse'); out = N('ShaderNodeOutputMaterial'); L(src, dif.inputs['Color'])
+    if weich:
+        an = N('ShaderNodeAttribute'); an.attribute_name = 'bn'; ne = N('ShaderNodeVectorMath'); ne.operation = 'SCALE'; ne.inputs['Scale'].default_value = -1; L(an.outputs['Vector'], ne.inputs[0]); L(an.outputs['Vector'], dif.inputs['Normal'])
+        tl = N('ShaderNodeBsdfTranslucent'); L(src, tl.inputs['Color']); L(ne.outputs[0], tl.inputs['Normal']); ad = N('ShaderNodeAddShader'); L(dif.outputs[0], ad.inputs[0]); L(tl.outputs[0], ad.inputs[1]); dif = ad
     if translucent: tl = N('ShaderNodeBsdfTranslucent'); L(src, tl.inputs['Color']); mx = N('ShaderNodeMixShader'); mx.inputs[0].default_value = translucent; L(dif.outputs[0], mx.inputs[1]); L(tl.outputs[0], mx.inputs[2]); dif = mx
     if alpha: tr = N('ShaderNodeBsdfTransparent'); mix = N('ShaderNodeMixShader'); L(tex.outputs['Alpha'], mix.inputs[0]); L(tr.outputs[0], mix.inputs[1]); L(dif.outputs[0], mix.inputs[2]); L(mix.outputs[0], out.inputs[0])
     else: L(dif.outputs[0], out.inputs[0])
@@ -266,29 +358,24 @@ def bobj(geo, name):
     me.polygons.foreach_set('use_smooth', np.ones(len(me.polygons), bool)); me.normals_split_custom_set_from_vertices(n.tolist())
     o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); return o
 
-def impostor(objs, cmats, nmats, radius, top, fh, name, views=8, cols=4):
-    """Fernbild: der Baum aus acht Richtungen, je Farbe mit Deckkraft und Richtung. Gibt eine Karte für den Atlas zurück"""
-    width = 2 * radius * 1.04; height = top * 1.03 + .1; ppm = fh / height; fw = min(384, max(16, int(math.ceil(width * ppm / 4)) * 4)); rows = views // cols
-    col = np.zeros((rows * fh, cols * fw, 4), np.float32); nor = np.zeros((rows * fh, cols * fw, 4), np.float32); sky(1, 1)
-    for k in range(views):
-        a = k * math.tau / views; z = Vector((math.sin(a), -math.cos(a), 0)); x = Vector((math.cos(a), math.sin(a), 0)); y = Vector((0, 0, 1)); c = Vector((0, 0, height / 2 - .1)) + z * (radius * 3 + 20)
-        M = Matrix(((x.x, y.x, z.x, c.x), (x.y, y.y, z.y, c.y), (x.z, y.z, z.z, c.z), (0, 0, 0, 1)))
-        cc = shoot(objs, cmats, M, width, height, (fw, fh), name=name + '_f'); nn = shoot(objs, nmats, M, width, height, (fw, fh), raw=True, name=name + '_fn')
-        r, q = k // cols, k % cols; col[r * fh:(r + 1) * fh, q * fw:(q + 1) * fw] = cc; nor[r * fh:(r + 1) * fh, q * fw:(q + 1) * fw] = nn
-    return dict(name=name, col=col, nor=nor[..., :3], w=width, h=height, more=dict(cols=cols, rows=rows))
-
-def preview(path, eye, at, res=(1280, 720), samples=48, sun=(.55, -.45, .62)):
-    """Probebild mit Sonne und Himmel, nur zum Beurteilen der Form. Die Wahrheit ist die Werkstatt im Browser"""
-    s = bpy.context.scene; s.render.film_transparent = False; s.view_settings.view_transform = 'Standard'; t = s.world.node_tree; t.nodes.clear(); N = t.nodes.new
-    bg = N('ShaderNodeBackground'); bg.inputs['Color'].default_value = (.5, .68, 1., 1); bg.inputs['Strength'].default_value = 1.1; out = N('ShaderNodeOutputWorld'); t.links.new(bg.outputs[0], out.inputs[0])
-    ld = bpy.data.lights.new('sonne', 'SUN'); ld.energy = 3.6; ld.angle = .02; lo = bpy.data.objects.new('sonne', ld); s.collection.objects.link(lo); lo.rotation_euler = Vector(sun).to_track_quat('Z', 'Y').to_euler()
-    cd = bpy.data.cameras.new('auge'); cd.lens = 24; co = bpy.data.objects.new('auge', cd); s.collection.objects.link(co); co.location = eye; co.rotation_euler = (Vector(eye) - Vector(at)).to_track_quat('Z', 'Y').to_euler(); s.camera = co
-    s.render.resolution_x, s.render.resolution_y = res; s.cycles.samples = samples; s.cycles.use_denoising = True; s.render.filepath = path; bpy.ops.render.render(write_still=True)
-    bpy.data.objects.remove(lo); bpy.data.objects.remove(co); s.render.film_transparent = True; s.cycles.use_denoising = False
+def impostor(objs, cmats, nmats, radius, top, fh, name, views=4, cols=4):
+    """Bestellt das Fernbild: der Baum aus vier Richtungen im Abstand von 45 Grad, je Farbe mit Deckkraft und Richtung. Von der Gegenseite sieht man denselben Umriss gespiegelt, das macht der Browser. Gibt die Karte für den Atlas und ihren Abschluss zurück, der nach entwickeln() aufzurufen ist"""
+    width = 2 * radius * 1.04; height = top * 1.03 + .1; ppm = fh / height; fw = min(512, max(16, int(math.ceil(width * ppm / 4)) * 4)); rows = views // cols; teile = []; w2 = fw / ppm / 2
+    for k in range(views):  # Netz so drehen, dass man es von oben ansieht: x rechts, y oben, z zur Kamera
+        a = k * math.tau / 8; D = np.array(((math.cos(a), math.sin(a), 0), (0, 0, 1), (math.sin(a), -math.cos(a), 0)), np.float32); oo = []
+        for o in objs:
+            me = o.data.copy(); n = len(me.vertices); v = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', v); me.vertices.foreach_set('co', (v.reshape(-1, 3) @ D.T).ravel()); b = me.attributes['bn'].data; b.foreach_get('vector', v); q = v.reshape(-1, 3) @ D.T; b.foreach_set('vector', q.ravel()); me.update(); me.normals_split_custom_set_from_vertices(q.tolist())
+            p = bpy.data.objects.new(f'{name}_{k}', me); bpy.context.scene.collection.objects.link(p); oo.append(p)
+        teile.append(card(oo, cmats, nmats, (-w2, w2, -.1, height - .1), ppm, name, licht=(1.15, .4), res=(fw, fh), rand=.12))
+    c = dict(name=name, w=width, h=height, more=dict(cols=cols, rows=rows))
+    def fertig():
+        c['col'] = np.zeros((rows * fh, cols * fw, 4), np.float32); c['nor'] = np.zeros((rows * fh, cols * fw, 3), np.float32)
+        for k, t in enumerate(teile): r, q = k // cols, k % cols; c['col'][r * fh:(r + 1) * fh, q * fw:(q + 1) * fw] = t['col']; c['nor'][r * fh:(r + 1) * fh, q * fw:(q + 1) * fw] = t['nor']
+    return c, fertig
 
 # ---------------------------------------------------------------- Ausgabe
 def write_glb(path, nodes, matnames):
-    """Schlichtes GLB ohne Bilder. nodes: Liste aus dict(name, prims=[(Material, Geo)]). Dreht nach glTF: y nach oben"""
+    """Schlichtes GLB ohne Bilder. nodes: Liste aus dict(name, prims=[(Material, Geo)]) oder dict(name, punkte=[(Ort, Längsrichtung, Oberseite, Lichtrichtung, Größe, Nummer des Reises, Schwingen, Licht)]) oder dict(name, linien=[(Ort, Halbmesser, Schwingen, Licht, Zeichen)]). Dreht nach glTF: y nach oben"""
     blob = bytearray(); views = []; accs = []; meshes = []; gn = []
     def acc(arr, typ, comp, norm=False, mm=False, target=None):
         while len(blob) % 4: blob.append(0)
@@ -300,6 +387,12 @@ def write_glb(path, nodes, matnames):
         accs.append(a); return len(accs) - 1
     for nd in nodes:
         prims = []
+        if 'punkte' in nd:
+            dreh = lambda i: np.array([(q[i][0], q[i][2], -q[i][1]) for q in nd['punkte']], np.float32); at = dict(POSITION=acc(dreh(0), 'VEC3', 5126, mm=True, target=34962), NORMAL=acc(dreh(2), 'VEC3', 5126, target=34962), _DIR=acc(dreh(1), 'VEC3', 5126, target=34962), _AUS=acc(dreh(3), 'VEC3', 5126, target=34962), _KARTE=acc(np.array([q[4:] for q in nd['punkte']], np.float32), 'VEC4', 5126, target=34962))
+            meshes.append(dict(name=nd['name'], primitives=[dict(attributes=at, mode=0)])); gn.append(dict(name=nd['name'], mesh=len(meshes) - 1)); continue
+        if 'linien' in nd:
+            at = dict(POSITION=acc(np.array([(q[0][0], q[0][2], -q[0][1]) for q in nd['linien']], np.float32), 'VEC3', 5126, mm=True, target=34962), _HOLZ=acc(np.array([q[1:] for q in nd['linien']], np.float32), 'VEC4', 5126, target=34962))
+            meshes.append(dict(name=nd['name'], primitives=[dict(attributes=at, mode=0)])); gn.append(dict(name=nd['name'], mesh=len(meshes) - 1)); continue
         for mi, g in nd['prims']:
             p, n, uv, w, f = g.arrays()
             if not len(f): continue

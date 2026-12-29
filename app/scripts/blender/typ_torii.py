@@ -33,7 +33,9 @@ def pfosten(N, seite, n, mat_fuss='schwarz'):
     rz = lambda z: r0 + (r1 - r0) * z / HOCH
     stange(N, [ring(-1.6, .46), ring(.0, .46), ring(.1, .44), ring(.2, .36), ring(.24, rz(.24) + .03)], 'stein', kappen=False)  # Sockel (Kamebara), reicht unter den Boden
     stange(N, [ring(.22, rz(.22) + .012), ring(.74, rz(.74) + .012), ring(.76, rz(.76))], mat_fuss, kappen=False)
-    stange(N, [ring(.76, rz(.76))] + [ring(z, rz(z)) for z in (1.6, 2.6, 3.6, HOCH + .02)], 'rot', kappen=False)
+    stange(N, [ring(.76, rz(.76))] + [ring(z, rz(z)) for z in (1.6, 2.6, 3.6, HOCH + .12)], 'rot', kappen=False)
+    if n > 6:  # Daiwa: Ring auf dem Pfosten, auf dem der Balken aufliegt; er folgt dessen Schwung und steckt oben in ihm
+        stange(N, [ring(HOCH - .16, r1 + .01), ring(HOCH - .14, r1 + .055), ring(HOCH + .03, r1 + .055), ring(HOCH + .05, r1 + .01)], 'schwarz', kappen=True)
 
 
 def balken(N, laenge, z0, hoch, tief, mat, st, schraeg=0., dach=None, auf=0.):

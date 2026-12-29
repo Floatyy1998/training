@@ -59,7 +59,7 @@ export const STYLES: Style[] = [
   { name: 'Südostasien', kit: 'suedostasien', walls: ['#efe6d2', '#e6d0a0', '#cfe0d0', '#b9d6dc', '#e9c9b0', '#f3efe6', '#d9cfae', '#e0b08a', '#c9d6a0', '#d6c3b0'], roofs: ['#8a4a3a', '#9a5a45', '#6f7478', '#7a3f33', '#5a6f66', '#b06a48'], shut: .15, shutters: ['#5a4636', '#3f5a44', '#2f5f7a'], frames: ['#f3f1ea', '#5a4636', '#3b3e44'], win: [1.1, 1.4, .95, 3.2], surround: false, rise: .2, over: .7, flat: [.3, .65], brick: 0, wood: 0, h: [4, 7, 9, 16], office: [.25, .7], ground: '#8f8d89', paved: .9, chimney: 0 },
   { name: 'Südasien', kit: 'suedasien', walls: ['#efe6d2', '#e6c86a', '#e3a0a8', '#8fb8d6', '#f3efe6', '#c9d6a0', '#e0a070', '#d6cfc0', '#b9d0c0', '#e9d9b0', '#c98a6a'], roofs: ['#b9b3a8', '#a9a399', '#c9c2b0'], shut: .05, shutters: ['#5a4636'], frames: ['#5a4636', '#3b3e44', '#f3f1ea'], win: [1, 1.3, 1, 3.3], surround: false, rise: .12, over: .3, flat: [.85, .95], brick: 0, wood: 0, h: [3.5, 7, 8, 16], office: [.2, .6], ground: '#96938c', paved: .8, chimney: 0 },
   { name: 'Afrika', kit: 'afrika', walls: ['#d9c7a0', '#c9a67a', '#e6dccb', '#b98a62', '#efe6d2', '#a9785a', '#d6c3a0', '#cfc6b4', '#c4a484', '#e0cfa8'], roofs: ['#8a8f93', '#7a5a48', '#9a9ea2', '#8f5a45', '#6f7478', '#a3654d'], shut: .03, shutters: ['#5a4636'], frames: ['#5a4636', '#3b3e44', '#e9e4d8'], win: [.95, 1.15, 1.05, 3.5], surround: false, rise: .16, over: .5, flat: [.25, .5], brick: 0, wood: 0, h: [3, 5, 6, 14], office: [.2, .6], ground: '#9a948a', paved: .5, chimney: 0 },
-  { name: 'Anden', kit: 'anden', walls: ['#b5705a', '#a8654a', '#c98a6a', '#d9c7a0', '#e6dccb', '#9a5a45', '#bd7d5d', '#efe6d2', '#c4a484'], roofs: ['#8a8f93', '#a9654b', '#9a9ea2', '#8f5a45'], shut: 0, shutters: ['#5a4636'], frames: ['#3b3e44', '#5a4636'], win: [1, 1.2, 1.05, 3.4], surround: false, rise: .14, over: .3, flat: [.6, .8], brick: 0, wood: 0, h: [3.5, 7, 7, 13], office: [.1, .4], ground: '#958f86', paved: .7, chimney: 0 },
+  { name: 'Anden', kit: 'anden', walls: ['#b5705a', '#a8654a', '#c98a6a', '#d9c7a0', '#e6dccb', '#9a5a45', '#bd7d5d', '#efe6d2', '#c4a484'], roofs: ['#8a8f93', '#a9654b', '#9a9ea2', '#8f5a45'], shut: 0, shutters: ['#5a4636'], frames: ['#3b3e44', '#5a4636'], win: [1, 1.2, 1.05, 3.4], surround: false, rise: .14, over: .3, flat: [.6, .8], brick: 0, wood: 0, h: [3.5, 6.5, 5.8, 10.5], office: [.1, .4], ground: '#958f86', paved: .7, chimney: 0 },
   { name: 'Himalaya', kit: 'himalaya', walls: ['#efeae0', '#e6dccb', '#d9c7a8', '#f3efe6', '#b5705a', '#c9a67a'], roofs: ['#7a3f33', '#8a8f93', '#5d544f', '#6b2f2a'], shut: 0, shutters: ['#6b2f2a'], frames: ['#6b2f2a', '#3b2c24', '#7d3b34'], win: [1, 1.25, 1, 3.3], surround: false, rise: .14, over: .6, flat: [.7, .8], brick: 0, wood: 0, h: [4, 8, 7, 13], office: [0, .3], ground: '#94908a', paved: .5, chimney: 0 },
 ];
 // Ufer und Brücken je Gegend. Ohne Angabe: Beton und flache Stege
@@ -88,7 +88,7 @@ export function styleOf(lat: number, lon: number, high = 0, arid = false): numbe
   if (box(35, 44.7, -10, 36) || high < 500 && (box(44.7, 46.1, 7.5, 13.9) || box(42, 45.6, 13.4, 19.6))) return 1;
   if (box(55.4, 72, 4.5, 28) || box(60.5, 71, 28, 32) || box(60, 84, -75, -10)) return 6;
   // Britische Inseln, Benelux, Niederrhein und die deutsche Küste bis Dänemark. Harz und Weserbergland gehören schon zu Mitteleuropa
-  if (box(49.9, 61, -11, 1.9) || box(51.2, 55.4, 1.9, 7.2) || box(52.6, 55.4, 7.2, 11)) return 5;
+  if (box(49.9, 61, -11, 1.9) || /* Flandern */ box(50.75, 51.2, 2.5, 5.9) || box(51.2, 55.4, 1.9, 7.2) || box(52.6, 55.4, 7.2, 11)) return 5;
   if (box(35, 72, -25, 22.5)) return 0;
   if (box(35, 72, 22.5, 60) || box(44, 78, 60, 180) || box(36, 56, 46, 90)) return 16;
   if (box(30, 46, 129.7, 146.5) || box(24, 30, 122.9, 131.5)) return 7;
@@ -96,7 +96,15 @@ export function styleOf(lat: number, lon: number, high = 0, arid = false): numbe
   if (box(-11, 23.4, 92, 141)) return 17;
   if (box(18, 49, 97, 135)) return 12;
   if (box(5, 37, 60, 97)) return 18;
+  // Karibik samt Bahamas, aber ohne das Festland Mittel- und Südamerikas
+  if (box(17, 27, -85, -59) && !(lon < -79.9 && lat > 24.3) || box(11.9, 17, -72.5, -59) || box(10, 11.4, -61.95, -60.4)) return 9;
+  // Pazifikinseln, ohne die Osterinsel
+  if (box(-28, 12, -180, -125)) return 9;
+  // Florida, Golfküste und Südtexas gehören zu den USA, Baja California und Sonora zu Mexiko
+  if (box(24.3, 30, -88, -79.9) || box(27.5, 30, -99.4, -88) || box(25.9, 27.5, -98.3, -96.9)) return 8;
+  if (lat >= 30 && lon >= -117.2 && lon < -114.8 && lat < 32.535 + (lon + 117.12) * .078 || box(30, 31.3, -114.8, -106.4)) return arid ? DRY : 13;
   if (lon < -30) return lat >= 30 ? arid ? DRY : 8 : 13;
+  if (box(-10, 20, 141, 180) || box(-25, -10, 155, 180)) return 9;
   if (box(-48, -10, 110, 180)) return arid ? DRY : 8;
   if (arid) return DRY;
   if (box(-36, 16, -18, 52)) return 19;
@@ -107,6 +115,12 @@ export function styleOf(lat: number, lon: number, high = 0, arid = false): numbe
 export function kitAt(lat: number, lon: number, style = styleOf(lat, lon)): string {
   // Kopenhagen baut wie Amsterdam: schmale hohe Giebelhäuser am Wasser
   if (lat >= 55.55 && lat < 55.8 && lon >= 12.3 && lon < 12.75) return 'amsterdam';
+  // Festland, Kreta und Westküste Griechenlands und Zypern: Betonhäuser mit umlaufenden Balkonen und Steindörfer statt italienischer Fronten
+  if (style === 1 && (lat >= 34.7 && lat < 41.2 && lon >= 19.3 && lon < 26.4 || lat >= 34.4 && lat < 35.8 && lon >= 32.2 && lon < 34.7) && !(lat > 39.75 && lon < 20.3)) return 'kykladen_stadt';
+  // Bulgarien, Rumäniens Süden, Serbien, Nordmazedonien, Kosovo, Bosnien und Innerer Balkan bauen wie Osteuropa, nur die Küsten wie das Mittelmeer
+  { const b = (a0: number, a1: number, o0: number, o1: number) => lat >= a0 && lat < a1 && lon >= o0 && lon < o1; if (style === 1 && (b(41.3, 43.7, 22.4, 28.7) || b(43.6, 44.7, 20, 29.7) || b(40.85, 43.7, 20, 22.4) || b(39.65, 42.6, 19.75, 20.6) || b(43.3, 45.2, 17.7, 20))) return 'osteuropa'; }
+  // Kathmandutal und Pokhara
+  if (lat >= 27.55 && lat < 28.3 && lon >= 83.85 && lon < 85.6 && (style === 18 || style === 21)) return 'himalaya_stadt';
   return style === 5 && lat >= 49.9 && lat < 61 && lon >= -11 && lon < 1.9 ? 'london' : STYLES[style].kit;
 }
 

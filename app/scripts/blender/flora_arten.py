@@ -1,204 +1,288 @@
-# Pflanzen der 3D-Welt: die Arten. Zweige (Fotoblätter an Stielen, zu Karten gebacken), Rinden und Wuchsform je Art, dazu die Pakete je Landschaft.
+# Pflanzen der 3D-Welt: die Arten. Zweige (Fotoblätter an Stielen, zu Karten gebacken), Rinden und Wuchsform je Art, dazu die Pakete.
 # Maße in Metern, Winkel in Grad. Die Kennzahlen folgen dem echten Wuchs der Art (Höhe, Kronenform, Astwinkel, Blattgröße).
 
-# ---------------------------------------------------------------- Zweige (Karten)
+# ---------------------------------------------------------------- Zweige für die nahe Stufe: 25 bis 60 cm, Blätter und Nadeln in wahrer Größe
 # L Länge, leaf.src Fotoatlas, leaf.len (Mittel, Streuung), stems.side Seitenstiele, stems.sub Stiele zweiter Ordnung, step Blattabstand, ppm Bildpunkte je Meter.
-# leaf.kind 'bluete' und 'spreite' sind gezeichnet (Blüten, schmale Blätter); bau = eigene Form aus flora_form.py
-NADEL = dict(ppm=330, leaf=dict(src='pine_tree_01_twig', pick=[0, 2], len=(.27, .04)), stems=dict(side=9, angle=46, ratio=.6, sub=3, fade=.35), step=.055, **{'from': .3}, angle=(36, 16), pitch=16, roll=30, droop=.02, fold=0, stemcol=(.22, .14, .09), stemr=.009)
+# leaf.kind 'bluete', 'spreite', 'faecher', 'fieder' und 'ginkgo' sind gezeichnet; nadeln = Nadeln rund um die Triebe; ziel = mittlere Farbe (sRGB)
+def drei(name, sp, seeds=(1, 2, 3)): return {name + 'abcd'[i]: dict(sp, seed=q, L=sp['L'] * (1, .86, 1.1, .95)[i]) for i, q in enumerate(seeds)}
+def laub(k, leaf, step, ziel, L=.54, stems=None, locker=None, **w):
+    """Zweige eines Laubbaums: drei dichte (k_a bis k_c) und drei lockere (kl_a bis kl_c). An den lockeren steht jedes Blatt frei; sie sitzen am Rand der Krone, so löst sich der Umriss in Blätter auf statt in Lappen"""
+    g = dict(angle=(52, 9), pitch=21, roll=27, zickzack=.14, stemr=.0024, stemmin=.0011, stemcol=(.2, .15, .1), jit=(.035, .18, .34), ziel=ziel); g['from'] = .1; g.update(w); st = dict(dict(side=10, angle=47, ratio=.47, fade=.55, t0=.1, span=.82), **(stems or {}))
+    return {**drei(k + '_', dict(g, L=L, leaf=leaf, step=step, stems=st)), **drei(k + 'l_', dict(dict(g, L=L * 1.07, leaf=dict(leaf, len=(leaf['len'][0] * .92, leaf['len'][1])), step=step * 1.33, pitch=g['pitch'] + 6, roll=g['roll'] + 6, zickzack=.2, stems=dict(st, side=6, angle=35, ratio=.5, fade=.35, span=.66, curve=.5)), **(locker or {})), (4, 5, 6))}
+def nadel(k, L, nadeln, ziel, stems, **w): return drei(k + '_', dict(dict(L=L, nadeln=nadeln, stems=stems, stemr=.0026, stemmin=.0014, stemcol=(.16, .08, .035), stemdroop=.12, ziel=ziel, jit=(.02, .14, .22), ppm=760), **w))
+GRUEN = dict(col=(.045, .062, .016), col2=(.12, .16, .035))
+BLUETE = dict(kind='bluete', len=(.036, .006), col=(.98, .89, .89), core=(.86, .5, .56))
 ZWEIGE = {
-    'eiche': dict(L=1.55, ppm=330, leaf=dict(src='LeafSet016', tip='up', len=(.11, .02)), stems=dict(side=9, angle=46, ratio=.5, sub=2), step=.036, angle=(55, 12), ziel=(60, 96, 38)),
-    'eiche_k': dict(L=.8, ppm=330, seed=5, leaf=dict(src='LeafSet016', tip='up', len=(.11, .02)), stems=dict(side=5, angle=44, ratio=.55), step=.034, angle=(55, 12), ziel=(66, 102, 40)),
-    'buche': dict(L=1.35, ppm=330, leaf=dict(src='LeafSet014', tip='up', len=(.088, .012)), stems=dict(side=11, angle=44, ratio=.55, sub=2), step=.027, angle=(50, 8), pitch=8, roll=10, ziel=(70, 110, 42)),
-    'linde': dict(L=1.3, ppm=330, leaf=dict(src='LeafSet004', len=(.09, .012)), stems=dict(side=11, angle=44, ratio=.52, sub=2), step=.03, angle=(55, 10), ziel=(68, 106, 44)),
-    'platane': dict(L=1.4, ppm=300, leaf=dict(src='LeafSet010', len=(.145, .025)), stems=dict(side=8, angle=46, ratio=.5, sub=2), step=.055, angle=(55, 12), ziel=(76, 110, 46)),
-    'pappel': dict(L=1.25, ppm=330, leaf=dict(src='LeafSet023', tip='right', len=(.07, .01)), stems=dict(side=10, angle=28, ratio=.6, sub=2), step=.027, angle=(48, 10), droop=.2, ziel=(72, 108, 48)),
-    'birke': dict(L=1.3, ppm=330, leaf=dict(src='LeafSet005', len=(.056, .008)), stems=dict(side=10, angle=26, ratio=.6, sub=2, curve=.5), step=.026, angle=(50, 12), droop=.25, ziel=(86, 122, 50), stemcol=(.14, .08, .06), stemr=.004),
-    'fichte_h': dict(L=1.3, ppm=300, seed=3, leaf=dict(src='fir_tree_01_twig', pick=[0, 1, 2, 4, 6, 7], len=(.27, .05)), stems=dict(side=11, angle=30, ratio=.36, sub=1, fade=.3), step=.06, arrange='opp', angle=(38, 8), pitch=9, roll=14, droop=.04, fold=0, ziel=(42, 70, 42), jit=(.01, .08, .12), stemcol=(.2, .13, .08)),
-    'fichte': dict(L=1.5, ppm=300, leaf=dict(src='fir_tree_01_twig', pick=[0, 1, 2, 4, 6, 7], len=(.3, .05)), stems=dict(side=9, angle=54, ratio=.5, sub=2, fade=.6), step=.085, arrange='opp', angle=(50, 8), pitch=7, roll=10, droop=.04, fold=0, ziel=(44, 72, 44), jit=(.01, .08, .12), stemcol=(.2, .13, .08)),
-    'kiefer': dict(NADEL, L=1.0, leaf=dict(src='pine_tree_01_twig', pick=[0, 2], len=(.21, .03)), ziel=(56, 84, 50)),
-    'zypresse': dict(L=1.0, ppm=330, leaf=dict(src='LeafSet019', len=(.34, .05)), stems=dict(side=6, angle=24, ratio=.6, fade=.3), step=.06, angle=(22, 8), pitch=10, roll=20, droop=.02, fold=0, ziel=(40, 66, 38), jit=(.01, .1, .14)),
-    'pinie': dict(NADEL, L=1.15, ziel=(58, 90, 42)),
-    'olive': dict(L=.9, ppm=360, leaf=dict(src='LeafSet013', len=(.06, .008)), stems=dict(side=11, angle=36, ratio=.55, sub=2), step=.014, arrange='opp', angle=(42, 10), pitch=20, roll=30, ziel=(108, 120, 90), stemcol=(.3, .28, .22)),
-    'kirsche': dict(L=1.1, ppm=330, leaf=dict(kind='bluete', len=(.038, .006), col=(.98, .86, .9), core=(.86, .5, .6)), stems=dict(side=11, angle=40, ratio=.5, sub=2), step=.016, arrange='opp', angle=(60, 25), stemcol=(.1, .06, .05), stemr=.007, extra=dict(share=.1, kind='spreite', len=(.04, .01), ratio=.4, col=(.35, .25, .12), col2=(.42, .32, .14))),
-    'ahorn': dict(L=.9, ppm=380, leaf=dict(src='LeafSet010', len=(.06, .01)), stems=dict(side=10, angle=44, ratio=.55, sub=2), step=.027, arrange='opp', angle=(50, 12), pitch=10, roll=12, ziel=(78, 120, 42), stemcol=(.25, .1, .08), stemr=.004),
-    'kiefer_j': dict(NADEL, L=1.05, ziel=(44, 72, 40)),
-    'bambus': dict(L=.9, ppm=380, leaf=dict(src='LeafSet020', len=(.12, .015)), stems=dict(side=8, angle=40, ratio=.55, sub=1), step=.03, angle=(40, 10), droop=.25, pitch=14, ziel=(90, 126, 50), stemcol=(.4, .5, .2), stemr=.003),
-    'kokos': dict(L=4.6, ppm=150, leaf=dict(kind='spreite', len=(.8, .08), ratio=.07, col=(.2, .4, .1), col2=(.34, .52, .16), curl=.25), step=.04, arrange='opp', angle=(58, 5), pitch=6, roll=14, **{'from': .16}, ziel=(58, 96, 38), stemcol=(.42, .5, .2), stemr=.03, jit=(.01, .1, .12)),
-    'dattel': dict(L=3.6, ppm=170, leaf=dict(kind='spreite', len=(.42, .05), ratio=.06, col=(.3, .42, .26), col2=(.42, .52, .32), curl=.05), step=.03, arrange='opp', angle=(50, 6), pitch=20, roll=10, **{'from': .12}, ziel=(86, 108, 72), stemcol=(.5, .5, .3), stemr=.025, jit=(.01, .1, .1)),
-    'tropen': dict(L=1.3, ppm=300, leaf=dict(src='island_tree_01_leaves', tip='up', len=(.16, .025)), stems=dict(side=8, angle=44, ratio=.5, sub=2), step=.045, angle=(50, 12), ziel=(48, 92, 38)),
-    'banane': dict(L=.35, ppm=200, leaf=dict(kind='spreite', len=(2.1, .15), ratio=.34, col=(.24, .46, .1), col2=(.34, .56, .14), curl=.12, n=9, rippe=(.5, .62, .3)), step=9, **{'from': 5}, ziel=(80, 124, 44), stemcol=(.4, .52, .2), stemr=.03, jit=(.01, .06, .06), pitch=2, roll=2),
-    'akazie': dict(L=.9, ppm=360, leaf=dict(src='jacaranda_tree_leaves', len=(.1, .015)), stems=dict(side=9, angle=50, ratio=.5, sub=1), step=.03, angle=(55, 14), pitch=8, roll=10, droop=.03, ziel=(84, 106, 52), stemcol=(.2, .16, .12)),
-    'eukalyptus': dict(L=1.2, ppm=330, leaf=dict(src='LeafSet020', len=(.13, .02)), stems=dict(side=9, angle=30, ratio=.6, sub=2, curve=.5), step=.03, angle=(35, 14), droop=.3, pitch=20, roll=40, ziel=(96, 118, 92), stemcol=(.35, .2, .14), stemr=.004),
-    'duerr': dict(L=.6, ppm=420, leaf=dict(src='shrub_04', len=(.03, .005)), stems=dict(side=10, angle=50, ratio=.6, sub=2), step=.02, angle=(50, 20), ziel=(118, 122, 90), stemcol=(.35, .3, .24), stemr=.005),
-    'busch': dict(L=.8, ppm=380, leaf=dict(src='LeafSet003', len=(.055, .01)), stems=dict(side=11, angle=44, ratio=.55, sub=2), step=.02, angle=(52, 12), ziel=(62, 98, 40)),
-    'buchs': dict(L=.5, ppm=420, leaf=dict(src='LeafSet002', len=(.1, .02)), stems=dict(side=7, angle=40, ratio=.6), step=.03, angle=(40, 15), ziel=(46, 76, 36)),
-    'farn': dict(L=.03, ppm=520, leaf=dict(src='fern_02', len=(.62, .06)), step=9, **{'from': 5}, ziel=(62, 104, 40), pitch=1, roll=1, droop=0, fold=0),
-    'gras': dict(bau='faecher', n=26, len=(.3, .7), breit=.012, weit=20, col=(.22, .4, .1), col2=(.4, .55, .2), aehren=.25, aehrencol=(.55, .5, .3)),
-    'trockengras': dict(bau='faecher', n=30, len=(.3, .65), breit=.009, weit=24, col=(.5, .42, .2), col2=(.72, .64, .36), aehren=.3, aehrencol=(.7, .6, .4), seed=8),
-    'blume_w': dict(bau='blumen', n=7, hoch=(.22, .42), col=(.95, .95, .92), core=(.92, .72, .1), r=.03),
-    'blume_g': dict(bau='blumen', n=8, hoch=(.18, .36), col=(.95, .78, .08), core=(.7, .45, .05), r=.022, seed=9),
-    'blume_v': dict(bau='blumen', n=7, hoch=(.25, .5), col=(.5, .3, .7), core=(.9, .8, .3), r=.02, seed=12),
-    'blume_r': dict(bau='blumen', n=5, hoch=(.3, .55), col=(.82, .1, .06), core=(.08, .06, .06), r=.036, seed=15),
-    'schilf': dict(bau='schilf', n=6, hoch=(1.6, 2.3), col=(.32, .46, .16), col2=(.5, .56, .26)),
+    **laub('buche', dict(src='LeafSet024', tip='up', pick=[0, 1, 2, 3, 4, 5], len=(.074, .013), schmal=.86), .0255, (94, 101, 45)),
+    **laub('eiche', dict(src='LeafSet016', tip='up', len=(.092, .016)), .031, (85, 97, 48), stems=dict(side=8), locker=dict(step=.036), angle=(48, 14), zickzack=.22),
+    **laub('linde', dict(src='LeafSet004', len=(.074, .012)), .029, (88, 99, 45), stems=dict(side=9)),
+    **laub('platane', dict(src='LeafSet010', len=(.15, .026)), .058, (106, 119, 57), L=.72, stems=dict(side=6, ratio=.42), locker=dict(step=.07), pitch=18),
+    **laub('birke', dict(src='LeafSet005', pick=[1, 2], len=(.046, .008)), .024, (75, 89, 37), L=.5, stems=dict(side=9, angle=36, ratio=.5, curve=.6), locker=dict(step=.027), droop=.25, stemcol=(.14, .08, .06), stemr=.0018),
+    **laub('pappel', dict(src='LeafSet023', tip='right', len=(.062, .01)), .026, (86, 100, 50), L=.5, stems=dict(side=10, angle=32, ratio=.55), angle=(48, 12), droop=.2),
+    **laub('kirsche', BLUETE, .0125, (190, 164, 146), L=.46, stems=dict(side=9, angle=42), locker=dict(step=.0145), angle=(60, 25), arrange='opp', stemcol=(.1, .06, .05), stemr=.0032, stemmin=.0018, extra=dict(share=.1, kind='spreite', len=(.03, .008), ratio=.4, col=(.35, .25, .12), col2=(.42, .32, .14))),
+    **laub('kirschl', dict(src='LeafSet024', tip='up', pick=[0, 1, 2, 3, 4, 5], len=(.088, .014), schmal=.72), .03, (86, 101, 48), L=.48, stems=dict(side=9, angle=42), angle=(54, 14), droop=.08, stemcol=(.12, .07, .05)),
+    **laub('ahorn', dict(src='LeafSet010', len=(.056, .009)), .021, (100, 112, 44), L=.4, stems=dict(side=8), arrange='opp', pitch=12, roll=14, stemcol=(.25, .1, .08)),
+    **laub('ahornr', dict(src='LeafSet010', len=(.056, .009)), .021, (126, 44, 34), L=.4, stems=dict(side=8), arrange='opp', pitch=12, roll=14, stemcol=(.25, .1, .08), jit=(.03, .2, .3)),
+    **laub('olive', dict(src='shrub_02', len=(.058, .009)), .012, (117, 117, 84), L=.4, stems=dict(side=9, angle=34, ratio=.55), locker=dict(step=.013), arrange='opp', angle=(42, 10), roll=30, stemcol=(.3, .28, .22)),
+    **laub('tropen', dict(src='island_tree_01_leaves', tip='up', len=(.15, .025)), .05, (80, 96, 44), L=.74, stems=dict(side=8), locker=dict(step=.06)),
+    **laub('akazie', dict(src='jacaranda_tree_leaves', len=(.085, .015)), .026, (98, 106, 58), L=.46, stems=dict(side=8), pitch=12, roll=14, droop=.03, stemcol=(.2, .16, .12)),
+    **laub('eukalyptus', dict(src='shrub_02', len=(.13, .022)), .034, (103, 107, 76), L=.62, stems=dict(side=8, angle=34, ratio=.5, curve=.5), locker=dict(step=.036), angle=(35, 14), droop=.3, roll=45, stemcol=(.35, .2, .14)),
+    **laub('ginkgo', dict(kind='ginkgo', len=(.075, .012), col=(.17, .23, .035), col2=(.27, .33, .06)), .028, (105, 118, 61), L=.5, stems=dict(side=8), pitch=26, roll=32, jit=(.02, .12, .16), stemcol=(.3, .26, .2)),
+    **laub('polylepis', dict(src='LeafSet002', len=(.05, .01)), .019, (100, 99, 70), L=.36, stems=dict(side=8), locker=dict(step=.022), stemcol=(.3, .14, .08), stemr=.0034),
+    **laub('erle', dict(src='LeafSet014', tip='up', len=(.05, .008)), .02, (84, 95, 43), L=.4, stems=dict(side=8, angle=38)),
+    **laub('rose', dict(src='LeafSet022', len=(.032, .006)), .0105, (74, 85, 42), L=.3, stems=dict(side=7, angle=38), locker=dict(step=.012, ziel=(112, 78, 58), extra=dict(share=.3, kind='bluete', len=(.03, .005), col=(.8, .16, .32), core=(.55, .08, .2)))),
+    **laub('bambus', dict(kind='spreite', len=(.12, .02), ratio=.13, col=(.2, .27, .05), col2=(.27, .33, .08), curl=.18), .02, (110, 121, 54), L=.5, stems=dict(side=7, angle=36, ratio=.5), angle=(36, 12), droop=.25, stemcol=(.4, .5, .2), jit=(.02, .14, .18)),
+    **laub('busch', dict(src='LeafSet003', len=(.05, .009)), .018, (86, 96, 46), L=.4, stems=dict(side=9)),
+    **laub('buchs', dict(src='LeafSet002', len=(.07, .012)), .021, (72, 85, 42), L=.3, stems=dict(side=7, angle=40)),
+    **laub('fynbos', dict(src='shrub_02', len=(.03, .006), schmal=.8), .0085, (108, 112, 68), L=.32, stems=dict(side=9, angle=36, ratio=.58), locker=dict(step=.0095, ziel=(124, 128, 98)), angle=(34, 12), roll=34, stemcol=(.24, .19, .13), stemr=.0026),
+    **laub('duerr', dict(src='shrub_04', len=(.026, .005)), .014, (118, 118, 88), L=.32, stems=dict(side=9, angle=48, ratio=.6), angle=(50, 20), stemcol=(.35, .3, .24), stemr=.003),
+    **laub('ficus', dict(src='island_tree_01_leaves', tip='up', len=(.078, .013)), .024, (71, 80, 40), L=.46, stems=dict(side=10), locker=dict(step=.03)),
+    # Jacaranda: jedes Blatt ist ein ganzer Doppelfieder von rund 30 cm aus dem Fotoscan. jacblau: blattlos, dafür Rispen aus 4 bis 5 cm langen violetten Blüten. Tipa: einfach gefiedert, Blättchen 4,5 cm
+    **laub('jacaranda', dict(src='jacaranda_tree_leaves', len=(.27, .045)), .115, (102, 113, 60), L=.62, stems=dict(side=3, angle=42, ratio=.45), locker=dict(step=.14), pitch=24, roll=30, droop=.24, stemcol=(.3, .24, .18), stemr=.0036),
+    **laub('jacblau', dict(kind='bluete', len=(.046, .008), col=(.54, .38, .71), core=(.4, .24, .56)), .0135, (145, 118, 168), L=.5, stems=dict(side=8, angle=44, ratio=.5), locker=dict(step=.017), angle=(58, 26), arrange='opp', droop=.2, stemcol=(.28, .22, .17), stemr=.0034, stemmin=.0018),
+    **laub('tipa', dict(kind='fieder', len=(.2, .035), n=9, fl=.046, ratio=.42, fa=66, col=(.13, .2, .035), col2=(.2, .28, .06)), .062, (92, 104, 56), L=.62, stems=dict(side=6, angle=42), locker=dict(step=.075), pitch=20, roll=26, droop=.2, stemcol=(.26, .21, .16), stemr=.003),
+    # Araukarie: derbe, spitze Schuppennadeln von 4 bis 5 cm rund um dicke Triebe
+    **nadel('araukarie', .5, dict(len=(.046, .007), dicht=760, breit=.0075, winkel=(38, 9), scheitel=.05, col=(.035, .056, .018), col2=(.1, .14, .035)), (94, 98, 56), dict(side=4, angle=30, ratio=.92, fade=.75, t0=.06, span=.6, curve=.9), stemr=.0085, stemmin=.004, stemcol=(.09, .11, .05), stemdroop=0),
+    # Fichte: Nadeln 2 cm rund um den Trieb, oben dichter; Tanne: flach gescheitelt und dunkler; Lärche: weiche Büschel, hell; Kiefern: lange Nadeln zu zweit an aufrechten Trieben
+    **nadel('fichte', .7, dict(GRUEN, len=(.0185, .003), dicht=1150, breit=.0019, winkel=(56, 10), scheitel=.4), (80, 85, 40), dict(side=27, sub=3, angle=45, ratio=.42, fade=.6, t0=.04, span=.88, curve=.35), ppm=660),
+    **nadel('tanne', .66, dict(GRUEN, len=(.023, .003), dicht=900, breit=.0026, winkel=(66, 8), scheitel=.85), (72, 77, 36), dict(side=18, sub=4, angle=54, ratio=.44, fade=.55, t0=.04, span=.88, curve=.2), stemdroop=.02, ppm=680),
+    **nadel('laerche', .64, dict(len=(.027, .005), dicht=48, bueschel=20, breit=.0015, winkel=(64, 16), scheitel=.15, col=(.09, .13, .03), col2=(.15, .2, .045)), (80, 91, 43), dict(side=14, sub=3, angle=50, ratio=.44, fade=.5, t0=.05, span=.87, curve=.4), stemcol=(.34, .22, .11), ppm=700),
+    **nadel('kiefer', .44, dict(len=(.056, .013), dicht=1250, bueschel=2, breit=.0013, winkel=(46, 20), scheitel=.05, ab=.18, ab0=.5, col=(.05, .066, .028), col2=(.1, .128, .045)), (94, 97, 58), dict(side=8, sub=2, angle=50, ratio=.52, fade=.42, t0=.2, span=.72, curve=.5), stemr=.004, stemmin=.002, stemcol=(.2, .12, .07), stemdroop=0),
+    **nadel('latsche', .36, dict(len=(.046, .01), dicht=950, bueschel=2, breit=.0014, winkel=(34, 14), scheitel=.05, ab=.1, ab0=.4, col=(.05, .072, .02), col2=(.1, .135, .036)), (78, 88, 42), dict(side=6, sub=1, angle=46, ratio=.55, fade=.35, t0=.16, span=.74, curve=.7), stemr=.004, stemmin=.002, stemcol=(.2, .12, .07), stemdroop=0),
+    **nadel('schwarz', .4, dict(len=(.085, .019), dicht=1150, bueschel=2, breit=.0014, winkel=(48, 23), scheitel=.05, ab=.3, ab0=.6, col=(.04, .06, .02), col2=(.08, .115, .03)), (74, 83, 42), dict(side=7, sub=1, angle=50, ratio=.52, fade=.42, t0=.2, span=.72, curve=.5), stemr=.0045, stemmin=.0022, stemdroop=0),
+    **nadel('pinie', .46, dict(len=(.105, .024), dicht=1200, bueschel=2, breit=.0014, winkel=(46, 23), scheitel=.05, ab=.38, ab0=.64, col=(.055, .08, .02), col2=(.11, .15, .035)), (88, 98, 46), dict(side=7, sub=1, angle=48, ratio=.56, fade=.42, t0=.18, span=.74, curve=.5), stemr=.0045, stemmin=.0022, stemdroop=0),
+    **drei('zypresse_', dict(L=.5, leaf=dict(src='LeafSet019', len=(.24, .035)), stems=dict(side=7, angle=26, ratio=.55, fade=.35), step=.045, angle=(24, 8), pitch=14, roll=30, droop=.02, fold=0, ziel=(68, 74, 38), jit=(.015, .12, .2), stemr=.003)),
 }
-ZWEIGE['ahorn_r'] = dict(ZWEIGE['ahorn'], ziel=(152, 44, 28), seed=4)  # Herbstrot, wie man ihn aus japanischen Gärten kennt
 
-# ---------------------------------------------------------------- Rinden: src aus der Sammlung, kachel = Breite einer Kachel in Metern, mal = gemalt (flora_form.py)
+# ---------------------------------------------------------------- Reiser: Aststücke aus Zweigen, das Bild der mittleren Stufe (flora_reis.py)
+def ballen(k, m=1., raster=.4, zl=.54, ppm=205, reihen=4, kern=1, klein=1, zweige=None, **w):
+    """Fünf Laubballen (k0 bis k4), ein großer für das Innere der Krone (kkern) und einzelne Zweige für den Rand (kklein0 bis 2). m Größe gegenüber der Buche"""
+    z = zweige or [x for x in (k + '_a', k + '_b', k + '_c', k + 'l_a', k + 'l_c') if x in ZWEIGE]; s = dict(dict(zweigl=zl, stemcol=(.2, .16, .12)), **w)
+    return {**{f'{k}{i}': dict(s, zweige=z, seed=q, L=h * m, breit=b * m, hoch=h * m, reihen=reihen, raster=raster, ppm=ppm) for i, (q, b, h) in enumerate(((1, 1.45, 1.3), (2, 1.3, 1.4), (3, 1.55, 1.2), (4, 1.35, 1.35), (5, 1.2, 1.15)))},
+        **({k + 'kern': dict(s, zweige=z[:3], seed=9, L=2.2 * m, breit=2.5 * m, hoch=2.3 * m, reihen=9, raster=raster * .75, tief=.3 * m, ppm=ppm * .73, kern=1)} if kern else {}),
+        **({f'{k}klein{i}': dict(zweige=[(k + 'l_' if k + 'l_a' in ZWEIGE else k + '_') + 'abc'[i]], einzel=1, L=zl * 1.07, breit=.8, ppm=ppm * 1.15, stielkarte=False) for i in range(3)} if klein else {})}
+def kaemme(k, liste, zl=.58, **w): return {f'{k}{i}': dict(dict(zweige=[k + '_a', k + '_b', k + '_c'], seed=q, L=L, zahl=n, zweigl=zl, fall=f, winkel=50, seite=1, ppm=205, stemcol=(.13, .08, .05)), **w) for i, (q, L, n, f) in enumerate(liste)}
+def straehnen(k, L, zahl, zl, ppm=205, n=3, **w): return {f'{k}h{i}': dict(dict(zweige=[k + '_a', k + '_c', k + 'l_a', k + 'l_c'], seed=q, L=L * f, strang=zahl, zweigl=zl, ppm=ppm, stemcol=(.14, .1, .07)), **w) for i, (q, f) in enumerate(((1, 1.), (2, .8), (3, 1.15))[:n])}
+REISER = {
+    **ballen('buche', raster=.42), **ballen('eiche', 1.05, .42), **ballen('linde'), **ballen('platane', 1.25, .52, .72), **ballen('pappel', .9, .37, .5, haeng=-.25), **ballen('kirsche', .74, .32, .46, 250), **ballen('kirschl', .76, .33, .48, 250), **ballen('ahorn', .66, .29, .4, 270, haeng=.15), **ballen('ahornr', .66, .29, .4, 270, haeng=.15),
+    **ballen('birke', .85, .37, .5, haeng=.55, klein=1), **straehnen('birke', 1.25, 4, .5), **ballen('olive', .7, .3, .4, 260), **ballen('tropen', 1.35, .56, .74), **ballen('ficus', .82, .34, .46, 240), **ballen('akazie', .85, .35, .46, 230, haeng=.05), **ballen('eukalyptus', 1., .45, .62, haeng=.6), **straehnen('eukalyptus', 1.3, 4, .62), **ballen('ginkgo', .85, .37, .5),
+    **ballen('polylepis', .62, .27, .36, 290), **ballen('erle', .62, .29, .4, 290), **ballen('rose', .42, .21, .3, 380), **ballen('busch', .6, .28, .4, 300), **ballen('buchs', .46, .21, .3, 360), **ballen('duerr', .5, .23, .32, 330), **ballen('fynbos', .5, .22, .32, 340), **straehnen('bambus', .95, 4, .5, 240),
+    **ballen('jacaranda', 1., .56, .62, reihen=3, haeng=.2), **ballen('jacblau', .9, .38, .5, 220), **ballen('tipa', 1.05, .43, .62), **ballen('araukarie', .8, .27, .5, 240, haeng=-.8, streu=16),
+    # Kiefern: Büschel stehen aufrecht auf den Zweigen, die Krone besteht aus einzelnen Schirmen
+    **ballen('kiefer', .85, .25, .44, 230, haeng=-.35, streu=26), **ballen('latsche', .6, .29, .36, 300, haeng=-1.1, streu=15), **ballen('schwarz', .72, .225, .42, 260, haeng=-.4, streu=24), **ballen('pinie', .95, .29, .48, 220, haeng=-.35, streu=24), **ballen('zypresse', .7, .27, .5, 250, haeng=-.6, streu=14),
+    **kaemme('fichte', ((1, 1.35, 8, 1.1), (2, 1.35, 8, 1.6), (3, .95, 6, .9), (4, .7, 3, .4)), .7, oben=2), **kaemme('tanne', ((1, 1.35, 9, .12), (2, 1.35, 9, .22), (3, .95, 6, .1), (4, .7, 4, .0)), .66, oben=1, auf=.02), **kaemme('laerche', ((1, 1.3, 7, .7), (2, 1.3, 7, 1.), (3, .95, 5, .5), (4, .7, 3, .3)), .64, oben=1),
+}
+
+# ---------------------------------------------------------------- Karten, die keine Zweige sind: Wedel, Gras, Blumen (bau = eigene Form aus flora_form.py)
+KARTEN = {
+    'kokos': dict(bau='wedel', L=4.8, n=96, stiel=.17, len=.98, breit=.046, ang=(66, 22), biege=20, schwung=.03, ppm=170, grob=.6, col=(.17, .33, .07), col2=(.34, .5, .15), ziel=(92, 106, 46), stemcol=(.5, .52, .2), stemr=.034, welk=.14),
+    'dattel': dict(bau='wedel', L=3.9, n=92, stiel=.13, len=.5, breit=.027, ang=(58, 20), biege=4, wirr=8, schwung=.03, ppm=200, grob=.6, col=(.28, .4, .25), col2=(.42, .52, .32), ziel=(102, 109, 78), stemcol=(.5, .5, .3), stemr=.028, welk=.06),
+    'banane': dict(L=.35, ppm=230, grob=.7, leaf=dict(kind='spreite', len=(2.1, .15), ratio=.34, col=(.24, .46, .1), col2=(.34, .56, .14), curl=.12, n=9, rippe=(.5, .62, .3)), step=9, **{'from': 5}, ziel=(106, 126, 52), stemcol=(.4, .52, .2), stemr=.03, jit=(.01, .06, .06), pitch=2, roll=2),
+    'baumfarn': dict(bau='farnwedel', grob=1, L=1.95, len=.4, n=27, t0=.07, rippe=2.4, blatt=2.7, ppm=265, stemcol=(.12, .1, .035), col=(.1, .165, .03), col2=(.17, .25, .05), ziel=(82, 100, 46)),
+    'farn': dict(bau='farnwedel', nurast=1, grob=1, L=.82, len=.15, ppm=400, col=(.11, .17, .03), col2=(.17, .24, .05), ziel=(84, 101, 45)),
+    'gras': dict(bau='faecher', nurast=1, grob=1, n=26, len=(.3, .7), breit=.012, weit=20, col=(.25, .36, .09), col2=(.42, .5, .2), aehren=.2, aehrencol=(.5, .47, .27), ziel=(98, 111, 52)),
+    'ichu': dict(bau='faecher', nurast=1, grob=1, n=110, len=(.24, .5), breit=.0052, weit=30, col=(.3, .25, .1), col2=(.58, .48, .25), aehren=0, aehrencol=(.6, .52, .34), seed=12, ziel=(134, 119, 82)),
+    'restio': dict(bau='faecher', nurast=1, grob=1, n=95, len=(.5, 1.), breit=.005, weit=26, col=(.15, .15, .05), col2=(.4, .27, .11), aehren=.3, aehrencol=(.27, .15, .07), seed=15, ziel=(102, 88, 52)),
+    'trockengras': dict(bau='faecher', nurast=1, grob=1, n=30, len=(.3, .65), breit=.009, weit=24, col=(.4, .36, .15), col2=(.62, .52, .27), aehren=.24, aehrencol=(.56, .47, .29), seed=8, ziel=(142, 126, 82)),
+    'blume_w': dict(bau='blumen', nurast=1, grob=1, n=7, hoch=(.22, .42), col=(.6, .6, .57), core=(.6, .42, .04), r=.03),
+    'blume_g': dict(bau='blumen', nurast=1, grob=1, n=8, hoch=(.18, .36), col=(.62, .47, .03), core=(.5, .3, .03), r=.022, seed=9),
+    'blume_v': dict(bau='blumen', nurast=1, grob=1, n=7, hoch=(.25, .5), col=(.26, .15, .42), core=(.5, .44, .16), r=.02, seed=12),
+    'blume_r': dict(bau='blumen', nurast=1, grob=1, n=4, je=(1, 1), laub=.7, hoch=(.24, .5), col=(.5, .035, .02), core=(.03, .02, .02), r=.036, seed=15),
+    'pestwurz': dict(bau='rundblatt', nurast=1, grob=1, R=.25, stiel=.46, ppm=330, col=(.13, .2, .05), col2=(.24, .31, .12), ziel=(88, 105, 52)), 'pestwurz2': dict(bau='rundblatt', nurast=1, grob=1, R=.17, stiel=.36, ppm=330, seed=9, col=(.13, .2, .05), col2=(.24, .31, .12), ziel=(94, 111, 54)),
+    'schilf': dict(bau='schilf', nurast=1, grob=1, n=13, hoch=(1.7, 2.5), col=(.34, .42, .15), col2=(.5, .53, .26), ziel=(108, 116, 64)),
+}
+
+# ---------------------------------------------------------------- Rinden: src aus der Sammlung, kachel = Breite einer Kachel in Metern, ziel mittlere Farbe (sRGB), matt Anteil Grau, glatt weniger Hell und Dunkel, algen grüne Flecken; mal = gemalt (flora_form.py)
 RINDEN = {
-    'eiche': dict(src='Bark001', kachel=1.1, ton=(.8, .76, .72)), 'buche': dict(src='japanese_zelkova_bark', kachel=1.5, ton=(.74, .8, .82)), 'platane': dict(src='Bark009', kachel=1.3, ton=(.82, .82, .8)), 'birke': dict(mal='birke', kachel=.9),
-    'fichte': dict(src='pine_bark', kachel=1.0, ton=(.82, .78, .76)), 'kiefer': dict(src='Bark004', kachel=1.1, ton=(1, .9, .82)),
-    'pinie': dict(src='Bark004', kachel=1.3, ton=(.95, .8, .68)), 'zypresse': dict(src='japanese_cedar_bark', kachel=1.0), 'olive': dict(src='bark_willow', kachel=1.0, ton=(1.1, 1.08, 1.05)),
-    'kirsche': dict(src='sakura_bark', kachel=1.0), 'ahorn': dict(src='trident_maple_bark', kachel=.9), 'schwarzkiefer': dict(src='Bark004', kachel=1.2, ton=(.62, .6, .6)), 'bambus': dict(mal='bambus', kachel=.5, px=(256, 256)),
-    'kokos': dict(src='palm_tree_bark', kachel=.9), 'tropen': dict(src='tree_bark_03', kachel=1.5), 'banane': dict(src='fever_tree_bark', kachel=.8, ton=(.9, 1, .8)),
-    'akazie': dict(src='bark_willow', kachel=1.0), 'eukalyptus': dict(src='Bark007', kachel=1.4), 'dattel': dict(src='palm_bark', kachel=.7), 'kaktus': dict(mal='kaktus', kachel=.114, px=(256, 256)),
-    'busch': dict(src='bark_brown_02', kachel=.8),
+    'buche': dict(src='japanese_zelkova_bark', kachel=2.0, matt=.75, ziel=(158, 152, 137), glatt=.45, relief=.6, algen=(.75, (1.02, 1.03, .7))), 'eiche': dict(src='Bark001', kachel=1.1, matt=.4, ziel=(124, 114, 101), algen=(.4, (1.0, 1.04, .74))), 'linde': dict(src='Bark007', kachel=1.2, matt=.5, ziel=(122, 116, 104), algen=(.4, (1., 1.04, .74))),
+    'platane': dict(src='Bark009', kachel=1.3, matt=.2, ziel=(166, 160, 134)), 'birke': dict(mal='birke', kachel=.9), 'pappel': dict(src='Bark001', kachel=1.0, matt=.6, ziel=(130, 124, 112), glatt=.2), 'fichte': dict(src='pine_bark', kachel=1.1, matt=.35, ziel=(122, 104, 90), glatt=.2), 'tanne': dict(src='knotted_pine_bark', kachel=1.5, matt=.8, ziel=(134, 131, 124), glatt=.1),
+    'laerche': dict(src='pine_bark', kachel=1.2, matt=.25, ziel=(132, 106, 90)), 'kiefer': dict(src='Bark004', kachel=1.2, matt=.2, ziel=(136, 112, 94)), 'pinie': dict(src='Bark004', kachel=1.4, matt=.15, ziel=(142, 114, 94)), 'schwarz': dict(src='Bark004', kachel=1.2, matt=.5, ziel=(104, 95, 87)), 'zypresse': dict(src='japanese_cedar_bark', kachel=1., matt=.4, ziel=(122, 106, 92)),
+    'olive': dict(src='bark_willow', kachel=1., matt=.5, ziel=(136, 128, 114)), 'kirsche': dict(src='sakura_bark', kachel=1., matt=.3, ziel=(112, 96, 86)), 'ahorn': dict(src='trident_maple_bark', kachel=.9, matt=.5, ziel=(124, 116, 102)), 'tropen': dict(src='Bark007', kachel=1.6, matt=.8, ziel=(134, 126, 112)), 'ficus': dict(src='japanese_zelkova_bark', kachel=1.6, matt=.8, ziel=(136, 126, 112), glatt=.25), 'akazie': dict(src='bark_willow', kachel=1., matt=.4, ziel=(118, 106, 90)),
+    'jacaranda': dict(src='bark_willow', kachel=1.1, matt=.6, ziel=(128, 119, 106)), 'tipa': dict(src='Bark001', kachel=1.2, matt=.6, ziel=(108, 100, 90)), 'araukarie': dict(src='Bark007', kachel=1.3, matt=.8, ziel=(112, 104, 95)),
+    'eukalyptus': dict(src='bark_bluegum', kachel=2.2, matt=.35, ziel=(176, 164, 146), glatt=.15), 'ginkgo': dict(src='Bark001', kachel=1.1, matt=.6, ziel=(132, 124, 112), glatt=.25), 'polylepis': dict(src='Bark014', kachel=.7, matt=.1, ziel=(152, 92, 66)), 'bambus': dict(mal='bambus', kachel=.5, px=(256, 256)), 'kokos': dict(src='palm_tree_bark', kachel=.9, matt=.5, ziel=(140, 132, 120)),
+    'dattel': dict(src='palm_bark', kachel=.7, matt=.3, ziel=(120, 104, 86)), 'baumfarn': dict(src='palm_bark', kachel=.6, matt=.4, ziel=(66, 54, 43)), 'banane': dict(src='fever_tree_bark', kachel=.8, ton=(.9, 1, .8)), 'kaktus': dict(mal='kaktus', kachel=.114, px=(256, 256)), 'agave': dict(mal='agave', kachel=1.), 'feige': dict(mal='feige', kachel=.17), 'busch': dict(src='bark_brown_02', kachel=.8, matt=.5, ziel=(104, 94, 82)),
 }
 
 # ---------------------------------------------------------------- Arten
-# H Höhe, R Kronenradius als Anteil der Höhe, clear astfreier Stammanteil, prof Kronenumriss (Höhe in der Krone → Anteil von R),
+# H Höhe, R Kronenradius als Anteil der Höhe, clear astfreier Stammanteil, prof Kronenumriss (Höhe in der Krone → Anteil von R), wolken Ballen auf der Kronenfläche (Zahl, Größe in Grad, Höhe),
 # trunk.top wie weit der Stamm reicht (1 = bis zum Wipfel), lv Astordnungen (n oder whorl am Stamm, den = Äste je Meter, ang = Winkel zur Mutterachse unten/oben),
-# twig: Karten an den letzten Ästen (per = je Meter, kron = zur Spitze hin kleiner). klein: ein einziges Netz ohne Stufen (Büsche und Kleines). weit: Sichtweite von Kleinem mal diesem Faktor.
+# krone: die Reiser liegen erst gleichmäßig auf der Kronenfläche, dann wächst das Astwerk dorthin; kern = dunkle Füllung im Inneren, klein = einzelne Zweige am Rand. twig.kamm: Nadelbäume, Aststücke der Reihe nach am Ast
+# formen: zwei Wuchsformen, frei = Einzelbaum mit tiefer Krone, stand = im Wald hochgeschossen. weit: Sichtweite von Kleinem mal diesem Faktor (Büsche, ohne Fernbild). oben: Rinde im oberen Teil heller und rötlicher (Kiefern)
 # wind: Ausschlag von Stamm (Anteil der Höhe), Ast (Anteil der Höhe), Blatt (Meter). bau: eigene Form aus flora_form.py
-def laubbaum(**k): return k
+def reis(k, klein=True, kern=True, h=()): return [f'{k}{i}' for i in range(5)] + ([k + 'kern'] if kern else []) + ([f'{k}klein{i}' for i in range(3)] if klein else []) + [f'{k}h{i}' for i in h]
+def krone(k, n, kern=(0, .4, .74), klein=0, size=(.92, 1.18), scatter=.27, hoch=.22, ksize=(.6, .85), haengend=0, offen=.76, **w):
+    """Kronenangaben für n Reiser der Art k. kern: Zahl und Lage der Füllkarten, klein: Zahl der einzelnen Zweige am Rand, haengend: Anteil der Reiser, die als Strähnen herabhängen"""
+    kr = dict(n=round(n * 1.024), tief=.25, innen=.14, tip=.35, senk=.4, rohr=1.78, spitz=.0072); kr.update(w); return dict(zahl=n, krone=kr, twig=dict(ids=[f'{k}{i}' for i in range(5)], schindel=1, size=size, scatter=scatter, hoch=hoch, **(dict(haengend=haengend, hids=[f'{k}h{i}' for i in range(3)]) if haengend else {})),
+        **(dict(kern=dict(n=kern[0], ids=[k + 'kern'], von=kern[1], bis=kern[2], size=ksize, offen=offen)) if kern[0] else {}), **(dict(klein=dict(n=klein, ids=[f'{k}klein{i}' for i in range(3)], size=(.8, 1.1))) if klein else {}))
+def haupt(n, t=(.02, 1), ang=(64, 20), curve=(12, 34), **w): return dict(dict(n=n, t=t, ang=ang, var=7, len=.74, bis=.8, curve=curve, jit=9, segs=9, sway=.2), **w)
+def gabel(den=.42, ang=(36, 30), curve=(4, 16), **w): return dict(dict(den=den, min=2, t=(.25, .8), ang=ang, var=7, len=.6, fade=.4, bis=.85, curve=curve, jit=9, segs=6, sway=.2), **w)
+HOCH = [(0, .34), (.1, .5), (.25, .74), (.5, .95), (.7, 1), (.85, .84), (.95, .56), (1, .3)]  # Waldbaum: unten einige lebende Äste, oben die volle Krone
+KEGEL = dict(top=1., taper=.05, stiff=.3, flare=1.35)
+def quirl(k, zahl, laengen=(1.35, 1.35, .95, .7), **w): return dict(zahl=zahl, twig=dict(dict(kamm=[(f'{k}{i}', l) for i, l in enumerate(laengen)], nackt=.05, size=(.88, 1.12), droop=.1, schritt=.6, roll=10), **w))
 ARTEN = {
-    'eiche': dict(name='Eiche', zweige=['eiche', 'eiche_k'], rinde='eiche', H=(12, 16), R=(.43, .5), clear=.18, lump=.22, prof=[(0, .6), (.15, .95), (.45, 1), (.75, .8), (1, .3)],
-        trunk=dict(r=(.024, .029), top=.5, taper=.5, lean=.03, wob=.05, flare=1.5),
-        lv=[dict(n=10, t=(0, 1), ang=(86, 24), var=8, len=.95, curve=(10, 34), jit=7, segs=7, taper=.3, rr=.5, sway=.18),
-            dict(den=1.1, t=(.22, 1), ang=(54, 40), var=12, len=.5, curve=8, jit=10, segs=4, rr=.55, sway=.28, fade=.4),
-            dict(den=1.8, t=(.2, 1), ang=(50, 36), var=14, len=.55, jit=12, segs=3, rr=.6, sway=.3)],
-        twig=dict(ids=['eiche', 'eiche', 'eiche_k'], per=2.2, size=(.8, 1.15), spread=55, scatter=50, flat=.75, droop=.15, shell=2, thin=6), wood=dict(near=2, mid=1, min=.016)),
-    'buche': dict(name='Buche', zweige=['buche'], rinde='buche', H=(19, 25), R=(.3, .36), clear=.3, lump=.16, prof=[(0, .55), (.2, .95), (.5, 1), (.8, .75), (1, .25)],
-        trunk=dict(r=(.017, .021), top=.75, taper=.4, lean=.02, wob=.03, flare=1.4),
-        lv=[dict(n=12, t=(0, 1), ang=(72, 22), var=7, len=.95, curve=(14, 30), jit=6, segs=7, taper=.3, rr=.42, sway=.18),
-            dict(den=.9, t=(.25, 1), ang=(50, 38), var=10, len=.5, curve=6, jit=9, segs=4, rr=.55, sway=.28, fade=.4, plane=.6),
-            dict(den=1.5, t=(.2, 1), ang=(48, 36), var=12, len=.55, jit=10, segs=3, rr=.6, sway=.3, plane=.6)],
-        twig=dict(ids=['buche'], per=2.4, size=(.95, 1.35), spread=55, scatter=35, flat=.85, droop=.2, shell=3, thin=6), wood=dict(near=2, mid=1, min=.02)),
-    'linde': dict(name='Linde', zweige=['linde'], rinde='eiche', H=(15, 20), R=(.36, .42), clear=.2, lump=.12, prof=[(0, .7), (.2, 1), (.5, .95), (.8, .65), (1, .2)],
-        trunk=dict(r=(.02, .025), top=.65, taper=.45, lean=.02, wob=.03, flare=1.45),
-        lv=[dict(n=12, t=(0, 1), ang=(80, 22), var=7, len=.95, curve=(8, 30), jit=6, segs=7, taper=.3, rr=.45, sway=.18),
-            dict(den=1.1, t=(.22, 1), ang=(52, 40), var=11, len=.5, curve=4, jit=9, segs=4, rr=.55, sway=.28, fade=.4),
-            dict(den=1.7, t=(.2, 1), ang=(50, 36), var=13, len=.55, jit=11, segs=3, rr=.6, sway=.3)],
-        twig=dict(ids=['linde'], per=2.4, size=(.95, 1.3), spread=55, scatter=45, flat=.75, droop=.3, shell=3, thin=6), wood=dict(near=2, mid=1, min=.018)),
-    'platane': dict(name='Platane', zweige=['platane'], rinde='platane', H=(17, 22), R=(.38, .45), clear=.32, lump=.2, prof=[(0, .5), (.25, .9), (.55, 1), (.85, .75), (1, .3)],
-        trunk=dict(r=(.021, .026), top=.5, taper=.55, lean=.03, wob=.04, flare=1.35),
-        lv=[dict(n=7, t=(0, 1), ang=(62, 26), var=8, len=.95, curve=(12, 30), jit=7, segs=7, taper=.3, rr=.55, sway=.18),
-            dict(den=.9, t=(.25, 1), ang=(52, 40), var=12, len=.5, curve=8, jit=10, segs=4, rr=.55, sway=.28, fade=.4),
-            dict(den=1.6, t=(.2, 1), ang=(50, 36), var=14, len=.55, jit=12, segs=3, rr=.6, sway=.3)],
-        twig=dict(ids=['platane'], per=2.4, size=(.9, 1.3), spread=55, scatter=50, flat=.7, droop=.2, shell=3, thin=6), wood=dict(near=2, mid=1, min=.018)),
-    'pappel': dict(name='Säulenpappel', zweige=['pappel'], rinde='eiche', H=(21, 27), R=(.09, .11), clear=.05, lump=.1, prof=[(0, .55), (.15, .95), (.5, 1), (.85, .7), (1, .08)],
-        trunk=dict(r=.013, top=1., taper=.08, lean=.008, wob=.01, stiff=.3, flare=1.3),
-        lv=[dict(n=64, t=(0, .96), ang=(30, 12), var=5, len=1., curve=8, jit=4, segs=4, taper=.3, rr=.3, sway=.25, top=True)],
-        twig=dict(ids=['pappel'], per=3.2, t0=.1, size=(.95, 1.35), spread=24, scatter=60, flat=.3, lift=.5, shell=1, shelldroop=-.6, thin=5), wood=dict(near=1, mid=0, min=.012), mix=.7, bend=.05, wind=(.02, .07, .04)),
-    'birke': dict(name='Birke', zweige=['birke'], rinde='birke', H=(14, 19), R=(.22, .27), clear=.3, lump=.2, prof=[(0, .6), (.2, .95), (.5, 1), (.8, .7), (1, .15)],
-        trunk=dict(r=(.011, .014), top=.92, taper=.15, lean=.03, wob=.03, flare=1.3),
-        lv=[dict(n=20, t=(0, 1), ang=(52, 26), var=8, len=.95, curve=(6, -8), jit=7, segs=6, taper=.25, rr=.4, sway=.25),
-            dict(den=1.9, t=(.2, 1), ang=(50, 40), var=12, len=.5, curve=(-25, -60), jit=9, segs=4, rr=.5, sway=.4, fade=.3)],
-        twig=dict(ids=['birke'], per=3.2, size=(.95, 1.35), spread=40, scatter=50, flat=.5, droop=1.1, tipdroop=1.4, shell=2, shelldroop=1.2, thin=6), wood=dict(near=2, mid=1, min=.012), wind=(.016, .08, .05)),
-    'fichte': dict(name='Fichte', zweige=['fichte', 'fichte_h'], rinde='fichte', H=(17, 24), R=(.16, .19), clear=.1, lump=.08, hang=.3, prof=[(0, .9), (.08, 1), (.5, .6), (.85, .22), (1, .02)], centre=.35,
-        trunk=dict(r=.014, top=1., taper=.05, lean=.01, wob=.012, stiff=.3, flare=1.35, segs=12),
-        lv=[dict(whorl=(5, .6), t=(0, .97), ang=(100, 56), var=5, len=1., curve=(-16, 30), jit=3, segs=3, taper=.25, rr=.34, sway=.3, top=True)],
-        twig=dict(ids=['fichte', 'fichte', 'fichte_h'], tipids=['fichte'], per=2.4, t0=.08, size=(.55, .9), spread=65, scatter=22, flat=.9, droop=.55, tipdroop=.3, tipsize=.65, cross=.5, kron=.5, thin=5, keep=2.2, grow=1.5, face=.6), wood=dict(near=1, mid=0, min=.014), mix=.5, bend=.2),
-    'tanne': dict(name='Tanne', zweige=['fichte', 'fichte_h'], rinde='fichte', seed=17, H=(22, 29), R=(.14, .17), clear=.16, lump=.06, hang=.2, prof=[(0, .8), (.1, 1), (.6, .78), (.9, .42), (1, .12)], centre=.4,
-        trunk=dict(r=.013, top=1., taper=.05, lean=.008, wob=.01, stiff=.3, flare=1.3, segs=12),
-        lv=[dict(whorl=(5, .7), t=(0, .97), ang=(94, 72), var=4, len=1., curve=(-4, 12), jit=3, segs=3, taper=.25, rr=.34, sway=.3, top=True)],
-        twig=dict(ids=['fichte'], tipids=['fichte'], per=2.2, t0=.08, size=(.6, .95), spread=65, scatter=20, flat=.92, droop=.25, tipdroop=.1, tipsize=.7, cross=.5, kron=.45, thin=5, keep=2.2, grow=1.5, face=.6), wood=dict(near=1, mid=0, min=.014), mix=.45, bend=.1, ton=(.8, .9, .92)),
-    'kiefer': dict(name='Waldkiefer', zweige=['kiefer'], rinde='kiefer', H=(17, 23), R=(.2, .26), clear=.55, lump=.25, prof=[(0, .5), (.3, .9), (.65, 1), (1, .45)], centre=.6,
-        trunk=dict(r=(.013, .016), top=.8, taper=.45, lean=.04, wob=.05, flare=1.25),
-        lv=[dict(n=8, t=(0, 1), ang=(78, 38), var=9, len=.95, curve=(10, 30), jit=8, segs=6, taper=.3, rr=.45, sway=.18),
-            dict(den=1.2, t=(.3, 1), ang=(52, 36), var=12, len=.5, curve=12, jit=10, segs=4, rr=.55, sway=.25, fade=.35),
-            dict(den=1.6, t=(.25, 1), ang=(46, 30), var=14, len=.5, curve=10, jit=12, segs=3, rr=.6, sway=.3)],
-        twig=dict(ids=['kiefer'], per=2.4, size=(.85, 1.25), spread=60, scatter=70, flat=.6, lift=.15, shell=3, shelldroop=.1, thin=5), wood=dict(near=2, mid=1, min=.014), mix=.7),
-    'latsche': dict(name='Latsche', zweige=['kiefer'], rinde='kiefer', var=2, klein=True, weit=3, fern=False, H=(1.3, 1.9), R=(.66, .78), clear=.0, lump=.25, prof=[(0, .7), (.4, 1), (1, .5)],
-        trunk=dict(r=.02, top=.2, taper=.5, lean=.2, wob=.1, flare=1.1, segs=3),
-        lv=[dict(n=7, t=(0, 1), ang=(82, 50), var=10, len=.95, curve=(30, 70), jit=8, segs=5, taper=.3, rr=.6, sway=.3, free=3), dict(den=2.2, t=(.3, 1), ang=(50, 36), var=12, len=.45, curve=20, jit=10, segs=3, rr=.6, sway=.4)],
-        twig=dict(ids=['kiefer'], per=3.2, size=(.45, .7), spread=60, scatter=70, flat=.6, lift=.3, shell=2, shelldroop=0, thin=3), wood=dict(near=1, mid=1, min=.012), mix=.7, wind=(.02, .06, .02)),
-    'zypresse': dict(name='Zypresse', zweige=['zypresse'], rinde='zypresse', H=(12, 18), R=(.07, .085), clear=.03, lump=.1, prof=[(0, .5), (.12, .92), (.5, 1), (.85, .62), (1, .06)],
-        trunk=dict(r=.012, top=1., taper=.08, lean=.008, wob=.01, stiff=.3, flare=1.3),
-        lv=[dict(n=44, t=(0, .96), ang=(34, 14), var=5, len=1., curve=12, jit=4, segs=3, taper=.3, rr=.3, sway=.2, top=True)],
-        twig=dict(ids=['zypresse'], per=2.3, t0=.15, size=(.85, 1.2), spread=20, scatter=60, flat=.15, lift=.55, thin=4), wood=dict(near=0, mid=0, min=.01), mix=.7, bend=.04),
-    'pinie': dict(name='Pinie', zweige=['pinie'], rinde='pinie', H=(13, 18), R=(.4, .48), clear=.6, lump=.16, prof=[(0, .3), (.3, .85), (.6, 1), (.85, .82), (1, .3)], centre=.55,
-        trunk=dict(r=(.021, .025), top=.74, taper=.6, lean=.05, wob=.05, flare=1.25),
-        lv=[dict(n=9, t=(.35, 1), ang=(76, 34), var=8, len=.95, curve=(20, 38), jit=7, segs=6, taper=.3, rr=.48, sway=.16),
-            dict(den=1.2, t=(.3, 1), ang=(50, 34), var=12, len=.5, curve=14, jit=10, segs=4, rr=.55, sway=.25, fade=.35),
-            dict(den=1.6, t=(.25, 1), ang=(46, 30), var=14, len=.5, curve=10, jit=12, segs=3, rr=.6, sway=.3)],
-        twig=dict(ids=['pinie'], per=2.2, size=(.9, 1.3), spread=60, scatter=70, flat=.6, lift=.15, shell=3, shelldroop=.1, thin=5), wood=dict(near=2, mid=1, min=.016), mix=.7),
-    'olive': dict(name='Olivenbaum', zweige=['olive'], rinde='olive', H=(5, 7.5), R=(.42, .5), clear=.22, lump=.28, prof=[(0, .6), (.3, 1), (.7, .9), (1, .4)],
-        trunk=dict(r=(.035, .045), top=.42, taper=.6, lean=.08, wob=.09, flare=1.7, segs=6),
-        lv=[dict(n=7, t=(0, 1), ang=(62, 30), var=10, len=.95, curve=(10, 30), jit=10, segs=6, taper=.3, rr=.5, sway=.2),
-            dict(den=2., t=(.25, 1), ang=(52, 38), var=14, len=.5, curve=8, jit=12, segs=4, rr=.55, sway=.3, fade=.4),
-            dict(den=2.6, t=(.2, 1), ang=(50, 36), var=14, len=.55, jit=12, segs=3, rr=.6, sway=.3)],
-        twig=dict(ids=['olive'], per=3.6, size=(.9, 1.25), spread=50, scatter=60, flat=.6, droop=.25, shell=3, thin=6), wood=dict(near=2, mid=1, min=.012), wind=(.012, .07, .04)),
-    'kirsche': dict(name='Kirschblüte', zweige=['kirsche'], rinde='kirsche', H=(6.5, 9), R=(.42, .5), clear=.22, lump=.2, prof=[(0, .5), (.3, .95), (.6, 1), (1, .5)],
-        trunk=dict(r=(.024, .03), top=.4, taper=.6, lean=.06, wob=.06, flare=1.4, segs=6),
-        lv=[dict(n=8, t=(0, 1), ang=(56, 30), var=9, len=.95, curve=(15, 35), jit=8, segs=6, taper=.3, rr=.5, sway=.2),
-            dict(den=1.6, t=(.25, 1), ang=(52, 38), var=12, len=.5, curve=6, jit=10, segs=4, rr=.55, sway=.3, fade=.4),
-            dict(den=2.2, t=(.2, 1), ang=(50, 36), var=14, len=.55, jit=12, segs=3, rr=.6, sway=.3)],
-        twig=dict(ids=['kirsche'], per=2.8, size=(.8, 1.1), spread=50, scatter=55, flat=.65, droop=.2, shell=2, thin=6), wood=dict(near=2, mid=1, min=.012), wind=(.012, .06, .02)),
-    'ahorn': dict(name='Fächerahorn', zweige=['ahorn', 'ahorn_r'], rinde='ahorn', var=2, vartwig=[dict(ids=['ahorn']), dict(ids=['ahorn_r'])], fernvar=2, H=(4.5, 6.5), R=(.5, .58), clear=.2, lump=.25, prof=[(0, .7), (.3, 1), (.7, .9), (1, .45)],
-        trunk=dict(r=(.022, .028), top=.42, taper=.6, lean=.1, wob=.08, flare=1.3, segs=6),
-        lv=[dict(n=8, t=(0, 1), ang=(70, 44), var=9, len=.95, curve=(4, -8), jit=8, segs=6, taper=.3, rr=.5, sway=.22),
-            dict(den=2.2, t=(.2, 1), ang=(52, 40), var=12, len=.5, curve=0, jit=10, segs=4, rr=.55, sway=.3, fade=.4, plane=.8),
-            dict(den=2.6, t=(.2, 1), ang=(50, 38), var=12, len=.55, jit=10, segs=3, rr=.6, sway=.3, plane=.8)],
-        twig=dict(ids=['ahorn'], per=3.2, size=(.8, 1.1), spread=55, scatter=30, flat=.9, droop=.15, shell=2, thin=6), wood=dict(near=2, mid=1, min=.01), wind=(.012, .07, .04)),
-    'schwarzkiefer': dict(name='Schwarzkiefer', zweige=['kiefer_j'], rinde='schwarzkiefer', H=(7, 10), R=(.38, .46), clear=.3, lump=.3, prof=[(0, .9), (.2, .6), (.42, 1), (.62, .55), (.82, .8), (1, .35)], centre=.5,
-        trunk=dict(r=(.022, .027), top=.85, taper=.4, lean=.15, wob=.1, flare=1.3),
-        lv=[dict(n=7, t=(0, 1), ang=(86, 62), var=8, len=.95, curve=(0, 18), jit=8, segs=6, taper=.3, rr=.45, sway=.18),
-            dict(den=1.6, t=(.3, 1), ang=(50, 36), var=12, len=.5, curve=10, jit=10, segs=4, rr=.55, sway=.25, fade=.35),
-            dict(den=2., t=(.25, 1), ang=(46, 30), var=14, len=.5, curve=10, jit=12, segs=3, rr=.6, sway=.3)],
-        twig=dict(ids=['kiefer_j'], per=2.6, size=(.75, 1.1), spread=60, scatter=70, flat=.7, lift=.2, shell=3, shelldroop=0, thin=5), wood=dict(near=2, mid=1, min=.014), mix=.7),
-    'bambus': dict(name='Bambus', zweige=['bambus'], rinde='bambus', bau='gruppe', gruppe=dict(n=(7, 10), kreis=1.0, neig=9), H=(7, 10.5), R=(.1, .14), clear=.3, lump=.1, prof=[(0, .5), (.3, 1), (.8, .8), (1, .3)],
-        trunk=dict(r=.0045, top=1., taper=.25, lean=.03, wob=.012, stiff=.5, flare=1., segs=10),
-        lv=[dict(whorl=(3, .5), t=(0, .98), ang=(58, 40), var=8, len=1., curve=(-10, -25), jit=5, segs=3, taper=.4, rr=.25, sway=.5, top=True)],
-        twig=dict(ids=['bambus'], per=4., size=(1., 1.4), spread=50, scatter=50, flat=.5, droop=.6, thin=5, least=40), wood=dict(near=0, mid=0, min=.004, minmid=.02), wind=(.03, .1, .04)),
-    'kokospalme': dict(name='Kokospalme', zweige=['kokos'], rinde='kokos', bau='palme', H=(13, 18), stamm=.16, bogen=.12, wedel=30, karte='kokos', lang=(.95, 1.1), fall=95, kugel=35, haenge=.5, wind=(.02, .1, .05)),
-    'dattelpalme': dict(name='Dattelpalme', zweige=['dattel'], rinde='dattel', bau='palme', H=(10, 15), stamm=.24, bogen=.02, wedel=64, karte='dattel', lang=(.9, 1.05), fall=45, kugel=55, haenge=-.3, wind=(.012, .07, .04)),
-    'tropenbaum': dict(name='Tropenbaum', zweige=['tropen'], rinde='tropen', H=(18, 26), R=(.34, .42), clear=.42, lump=.2, prof=[(0, .5), (.25, .9), (.6, 1), (.85, .8), (1, .35)], centre=.55,
-        trunk=dict(r=(.022, .027), top=.6, taper=.5, lean=.03, wob=.04, flare=2.2),
-        lv=[dict(n=9, t=(0, 1), ang=(62, 28), var=8, len=.95, curve=(15, 35), jit=7, segs=7, taper=.3, rr=.5, sway=.18),
-            dict(den=1., t=(.25, 1), ang=(54, 40), var=12, len=.5, curve=8, jit=10, segs=4, rr=.55, sway=.28, fade=.4),
-            dict(den=1.6, t=(.2, 1), ang=(50, 36), var=14, len=.55, jit=12, segs=3, rr=.6, sway=.3)],
-        twig=dict(ids=['tropen'], per=1.6, size=(1.1, 1.5), spread=55, scatter=50, flat=.75, droop=.2, shell=2, thin=6), wood=dict(near=2, mid=1, min=.04)),
-    'banane': dict(name='Bananenstaude', zweige=['banane'], rinde='banane', bau='palme', var=2, klein=True, weit=3, fern=False, H=(2.7, 3.7), stamm=.13, bogen=.03, wedel=11, karte='banane', lang=(.85, 1.05), fall=75, kugel=20, haenge=-.12, wind=(.02, .1, .03)),
-    'akazie': dict(name='Schirmakazie', zweige=['akazie'], rinde='akazie', H=(6.5, 9.5), R=(.55, .65), clear=.5, lump=.2, prof=[(0, .25), (.4, .6), (.75, 1), (.95, .95), (1, .6)], centre=.8,
-        trunk=dict(r=(.026, .032), top=.55, taper=.55, lean=.08, wob=.07, flare=1.3, segs=6),
-        lv=[dict(n=11, t=(.45, 1), ang=(52, 62), var=8, len=.95, curve=(-5, -25), jit=8, segs=6, taper=.3, rr=.5, sway=.18),
-            dict(den=1.4, t=(.3, 1), ang=(50, 40), var=12, len=.5, curve=-8, jit=10, segs=4, rr=.55, sway=.25, fade=.35),
-            dict(den=2., t=(.25, 1), ang=(46, 34), var=14, len=.5, jit=12, segs=3, rr=.6, sway=.3)],
-        twig=dict(ids=['akazie'], per=3.4, size=(.95, 1.3), spread=60, scatter=40, flat=.9, lift=.1, shell=4, shelldroop=0, thin=6), wood=dict(near=2, mid=1, min=.012), mix=.5),
-    'eukalyptus': dict(name='Eukalyptus', zweige=['eukalyptus'], rinde='eukalyptus', H=(18, 26), R=(.26, .33), clear=.4, lump=.35, prof=[(0, .5), (.3, .9), (.6, 1), (.85, .8), (1, .3)],
-        trunk=dict(r=(.015, .019), top=.8, taper=.35, lean=.04, wob=.04, flare=1.3),
-        lv=[dict(n=9, t=(0, 1), ang=(46, 26), var=9, len=.95, curve=(5, 15), jit=8, segs=6, taper=.3, rr=.45, sway=.2),
-            dict(den=.8, t=(.3, 1), ang=(46, 36), var=12, len=.5, curve=6, jit=10, segs=4, rr=.55, sway=.3, fade=.35),
-            dict(den=1.3, t=(.25, 1), ang=(44, 32), var=14, len=.5, jit=12, segs=3, rr=.6, sway=.35)],
-        twig=dict(ids=['eukalyptus'], per=2.4, size=(1., 1.4), spread=45, scatter=60, flat=.4, droop=1., tipdroop=1.2, shell=2, shelldroop=1., thin=6), wood=dict(near=2, mid=1, min=.014), wind=(.018, .09, .05)),
-    'kaktus': dict(name='Säulenkaktus', zweige=[], rinde='kaktus', bau='kaktus', H=(4, 7), dick=.2, arme=(1, 3), wind=(0, 0, 0)),
-    'wuestenbusch': dict(name='Wüstenbusch', zweige=['duerr'], rinde='akazie', var=2, klein=True, weit=3, fern=False, H=(.6, 1.), R=(.6, .75), clear=.0, lump=.25, prof=[(0, .6), (.5, 1), (1, .6)],
-        trunk=dict(r=.012, top=.2, taper=.6, lean=.1, wob=.1, flare=1., segs=3),
-        lv=[dict(n=8, t=(0, 1), ang=(66, 34), var=12, len=.95, curve=(10, 30), jit=10, segs=4, taper=.3, rr=.7, sway=.3, free=3), dict(den=5., t=(.2, 1), ang=(50, 36), var=14, len=.5, jit=12, segs=3, rr=.6, sway=.4)],
-        twig=dict(ids=['duerr'], per=6., size=(.6, .9), spread=50, scatter=70, flat=.4, shell=1, shelldroop=0, thin=2), wood=dict(near=2, mid=2, min=.003), wind=(.02, .06, .01)),
-    'trockengras': dict(name='Trockenes Gras', zweige=['trockengras'], rinde='akazie', bau='bueschel', var=2, klein=True, fern=False, karten=['trockengras'], n=(4, 6), neig=(2, 18), blick='seite', bogen=16, size=(.8, 1.25), kreis=.1, reihen=2, flattern=1., wind=(.22, 0, .02)),
-    'busch': dict(name='Busch', zweige=['busch'], rinde='busch', var=3, klein=True, weit=3, fern=False, H=(1.3, 2.), R=(.46, .56), clear=.0, lump=.25, prof=[(0, .55), (.45, 1), (1, .5)],
-        trunk=dict(r=.012, top=.3, taper=.6, lean=.1, wob=.08, flare=1., segs=3),
-        lv=[dict(n=9, t=(0, 1), ang=(50, 20), var=10, len=.95, curve=(5, 25), jit=9, segs=5, taper=.3, rr=.7, sway=.3, free=3), dict(den=2.4, t=(.2, 1), ang=(50, 36), var=14, len=.5, jit=12, segs=3, rr=.6, sway=.4)],
-        twig=dict(ids=['busch'], per=5., size=(.5, .8), spread=55, scatter=60, flat=.6, droop=.1, shell=2, thin=3), wood=dict(near=1, mid=1, min=.008), wind=(.03, .08, .03)),
-    'hecke': dict(name='Hecke', zweige=['buchs'], rinde='busch', var=2, klein=True, weit=3, fern=False, H=(.9, 1.2), R=(.5, .6), clear=.0, lump=.04, prof=[(0, .95), (.85, 1), (1, .8)],
-        trunk=dict(r=.012, top=.5, taper=.6, lean=.03, wob=.03, flare=1., segs=3),
-        lv=[dict(n=12, t=(0, 1), ang=(62, 25), var=10, len=.95, curve=(5, 20), jit=9, segs=4, taper=.3, rr=.7, sway=.3, free=3), dict(den=4., t=(.15, 1), ang=(55, 40), var=14, len=.5, jit=12, segs=3, rr=.6, sway=.4)],
-        twig=dict(ids=['buchs'], per=7., size=(.5, .75), spread=55, scatter=70, flat=.8, shell=2, shelldroop=0, thin=3), wood=dict(near=0, mid=0, min=.02), wind=(.01, .03, .015)),
-    'farn': dict(name='Farn', zweige=['farn'], rinde='busch', bau='bueschel', var=2, klein=True, fern=False, karten=['farn'], n=(9, 13), neig=(30, 60), blick='oben', bogen=55, size=(.9, 1.4), kreis=.06, reihen=3, flattern=.5, mix=.5, wind=(.1, 0, .02)),
-    'schilf': dict(name='Schilf', zweige=['schilf'], rinde='busch', bau='bueschel', var=2, klein=True, fern=False, karten=['schilf'], n=(4, 6), neig=(1, 8), blick='seite', bogen=8, size=(.85, 1.15), kreis=.2, reihen=2, flattern=.6, wind=(.1, 0, .03)),
-    'blume': dict(name='Blumen', zweige=['blume_w', 'blume_g', 'blume_v', 'blume_r'], rinde='busch', bau='bueschel', var=4, klein=True, fern=False, karten=['blume_w'], varkarten=[['blume_w'], ['blume_g'], ['blume_v'], ['blume_r']], n=(3, 5), neig=(2, 14), blick='seite', bogen=6, size=(.8, 1.2), kreis=.12, reihen=1, flattern=.5, wind=(.16, 0, .01)),
-    'grasbusch': dict(name='Hohes Gras', zweige=['gras'], rinde='busch', bau='bueschel', var=2, klein=True, fern=False, karten=['gras'], n=(4, 6), neig=(2, 16), blick='seite', bogen=14, size=(.8, 1.25), kreis=.1, reihen=2, flattern=1., wind=(.22, 0, .02)),
+    # Buche: der Einzelbaum mit fast geschlossener, tief hängender Krone aus mehreren Ballen, die Waldbuche mit hohem Schaft und offener Krone aus steilen Ästen
+    'buche': dict(name='Buche', reiser=reis('buche'), rinde='buche', mix=.82, var=2, fernvar=2, wood=dict(min=.0125), formen=[
+        dict(wuchs='frei', H=(17.5, 18.5), R=(.375, .39), clear=.145, lump=.13, schief=.15, hang=.05, prof=[(0, .62), (.07, .86), (.2, 1), (.45, .99), (.65, .92), (.8, .8), (.9, .63), (.97, .42), (1, .24)], wolken=[(15, 36, .25), (85, 15, .07)],
+            trunk=dict(r=(.024, .026), top=.66, taper=.3, lean=.03, wob=.05, flare=1.5, segs=14), lv=[haupt(15), gabel()], **krone('buche', 600, (170, .4, .74), 900)),
+        dict(wuchs='stand', H=(21.5, 23), R=(.24, .26), clear=.36, lump=.24, hang=.08, prof=HOCH, wolken=[(9, 42, .32), (50, 18, .1)],
+            trunk=dict(r=(.0145, .0165), top=.82, taper=.25, lean=.02, wob=.04, flare=1.5, segs=16), lv=[haupt(11, (-.12, .95), (46, 18), (4, 22), len=.8, segs=8), gabel(.45, (34, 28))], **krone('buche', 400, (50, .25, .7), 820, (.84, 1.08), .36, .3, (.5, .7), tief=.45, innen=.3))]),
+    # Eiche: breiter als hoch, knorrige, weit ausladende Äste, die Krone aus tief getrennten Ballen
+    'eiche': dict(name='Eiche', reiser=reis('eiche'), rinde='eiche', mix=.8, var=2, fernvar=2, wood=dict(min=.0125), formen=[
+        dict(wuchs='frei', H=(15.5, 17), R=(.47, .5), clear=.17, lump=.2, schief=.15, hang=.06, prof=[(0, .6), (.08, .84), (.25, 1), (.5, .97), (.7, .84), (.85, .64), (.95, .42), (1, .25)], wolken=[(11, 42, .36), (60, 17, .1)],
+            trunk=dict(r=(.033, .037), top=.5, taper=.45, lean=.04, wob=.07, flare=1.55, segs=12), lv=[haupt(11, (0, 1), (82, 24), (18, 46), jit=13, len=.8), gabel(.45, (46, 36), (-8, 22), jit=13)], **krone('eiche', 600, (160, .4, .72), 880)),
+        dict(wuchs='stand', H=(21, 23), R=(.25, .27), clear=.36, lump=.28, hang=.08, prof=HOCH, wolken=[(8, 44, .38), (46, 18, .1)],
+            trunk=dict(r=(.0165, .0185), top=.78, taper=.3, lean=.03, wob=.06, flare=1.5, segs=16), lv=[haupt(10, (-.1, .95), (58, 22), (8, 34), jit=13, len=.8, segs=8), gabel(.5, (42, 34), jit=13)], **krone('eiche', 400, (50, .25, .7), 800, (.84, 1.08), .36, .3, (.5, .7), tief=.45, innen=.3))]),
+    # Linde: dichte, hohe, ebenmäßige Kuppel, unten breit. stadt: Straßenbaum, gerade und bis über Kopfhöhe aufgeastet
+    'linde': dict(name='Linde', reiser=reis('linde'), rinde='linde', mix=.82, var=3, fernvar=3, wood=dict(min=.0125), formen=[
+        dict(wuchs='frei', H=(18.5, 20), R=(.31, .33), clear=.15, lump=.1, schief=.13, hang=.06, prof=[(0, .66), (.06, .88), (.2, 1), (.45, .95), (.68, .78), (.84, .56), (.94, .34), (1, .16)], wolken=[(20, 30, .17), (95, 13, .06)],
+            trunk=dict(r=(.022, .025), top=.8, taper=.25, lean=.02, wob=.03, flare=1.55, segs=14), lv=[haupt(18, (0, 1), (62, 18), (10, 30)), gabel()], **krone('linde', 580, (165, .4, .74), 880)),
+        dict(wuchs='stand', H=(22, 24), R=(.21, .23), clear=.34, lump=.2, hang=.08, prof=HOCH, wolken=[(12, 36, .26), (55, 17, .08)],
+            trunk=dict(r=(.014, .016), top=.85, taper=.22, lean=.02, wob=.03, flare=1.5, segs=16), lv=[haupt(13, (-.12, .95), (46, 18), (4, 22), len=.8, segs=8), gabel(.45, (34, 28))], **krone('linde', 390, (50, .25, .7), 780, (.84, 1.08), .34, .3, (.5, .7), tief=.45, innen=.3)),
+        dict(wuchs='stadt', H=(17, 18), R=(.3, .32), clear=.27, lump=.09, hang=.03, prof=[(0, .62), (.08, .88), (.24, 1), (.5, .95), (.72, .76), (.87, .52), (.95, .32), (1, .16)], wolken=[(18, 30, .16), (80, 14, .06)],
+            trunk=dict(r=(.019, .021), top=.8, taper=.25, lean=.01, wob=.015, flare=1.3, segs=14), lv=[haupt(15, (0, 1), (58, 18), (8, 26)), gabel()], **krone('linde', 430, (120, .4, .74), 700))]),
+    # Platane: hoher, fleckiger Stamm, wenige starke aufsteigende Äste, weite offene Krone
+    'platane': dict(name='Platane', reiser=reis('platane'), rinde='platane', mix=.8, var=2, fernvar=1, H=(18.5, 21), R=(.38, .41), clear=.27, lump=.2, hang=.1, prof=[(0, .55), (.12, .82), (.35, 1), (.6, .97), (.8, .78), (.93, .5), (1, .26)], wolken=[(11, 40, .34), (55, 18, .09)],
+        trunk=dict(r=(.024, .027), top=.55, taper=.5, lean=.03, wob=.05, flare=1.3, segs=12), lv=[haupt(9, (0, 1), (62, 22), (16, 38), jit=10, len=.78), gabel(.4, (42, 32), jit=11)], wood=dict(min=.0135), **krone('platane', 440, (120, .4, .72), 750)),
+    # Pyramidenpappel: schmale hohe Säule, alle Äste steil am Stamm hinauf
+    'pappel': dict(name='Säulenpappel', reiser=reis('pappel'), rinde='pappel', mix=.75, var=2, fernvar=1, H=(22, 26), R=(.088, .1), clear=.06, lump=.1, hang=.03, prof=[(0, .5), (.08, .8), (.25, .98), (.5, 1), (.75, .85), (.9, .55), (.97, .28), (1, .08)], wolken=[(46, 18, .22), (120, 9, .08)],
+        trunk=dict(r=(.0145, .016), top=.97, taper=.08, lean=.008, wob=.012, stiff=.3, flare=1.45, segs=14), lv=[haupt(34, (0, .95), (24, 12), (4, 10), len=1., bis=.85, jit=5, segs=7)], wood=dict(min=.0115), wind=(.02, .06, .04), **krone('pappel', 340, (60, .15, .6), 700, scatter=.2, hoch=.1, ksize=(.5, .65), tief=.4, innen=.2, senk=.5)),
+    # Birke: weißer schlanker Stamm, lichte Krone, die Zweige hängen als Strähnen herab
+    'birke': dict(name='Birke', reiser=reis('birke', h=(0, 1, 2)), rinde='birke', mix=.75, var=2, fernvar=2, wood=dict(min=.009), wind=(.016, .08, .05), formen=[
+        dict(wuchs='frei', H=(16.5, 18.5), R=(.2, .22), clear=.2, lump=.2, schief=.15, hang=.16, prof=[(0, .62), (.1, .86), (.3, 1), (.55, .9), (.75, .7), (.9, .46), (1, .26)], wolken=[(14, 34, .32), (50, 16, .1)],
+            trunk=dict(r=(.0115, .0135), top=.86, taper=.12, lean=.03, wob=.035, flare=1.35, segs=16), lv=[haupt(18, (0, .96), (46, 24), (2, 16), len=.8, jit=8), gabel(.5, (38, 32), (-10, -30))], **krone('birke', 330, (0, .2, .6), 480, (.85, 1.1), .3, .1, (.5, .7), haengend=.55, tief=.42, innen=.22, spitz=.0055)),
+        dict(wuchs='stand', H=(19, 21), R=(.14, .155), clear=.37, lump=.24, hang=.12, prof=HOCH, wolken=[(10, 38, .34), (40, 18, .1)],
+            trunk=dict(r=(.0085, .0098), top=.88, taper=.12, lean=.04, wob=.04, flare=1.35, segs=16), lv=[haupt(13, (-.05, .96), (42, 22), (2, 14), len=.8, jit=8, segs=7), gabel(.5, (36, 30), (-10, -30))], **krone('birke', 225, (0, .2, .6), 360, (.85, 1.1), .3, .1, (.45, .6), haengend=.5, tief=.5, innen=.3, spitz=.0055))]),
+    # Fichte: kegelförmig, Äste in Quirlen, erst fallend, an der Spitze wieder aufgebogen, die Zweige hängen wie Fransen. Im Bestand hoch hinauf kahl mit toten Aststummeln
+    'fichte': dict(name='Fichte', reiser=[f'fichte{i}' for i in range(4)], rinde='fichte', mix=.7, var=2, fernvar=2, wood=dict(min=.007, ende=.6), wind=(.012, .045, .02), formen=[
+        dict(wuchs='frei', H=(20, 21.5), R=(.165, .175), clear=.035, lump=.1, hang=.1, prof=[(0, .9), (.07, 1), (.3, .84), (.6, .53), (.85, .23), (.95, .1), (1, .04)], centre=.35,
+            trunk=dict(KEGEL, r=(.0145, .0155), lean=.006, wob=.006, segs=14), lv=[dict(whorl=(5, .43), t=(0, .97), ang=(99, 56), var=7, len=.97, curve=(-16, 34), jit=4, segs=6, taper=.2, rr=.125, sway=.35, top=True)], **quirl('fichte', 780)),
+        dict(wuchs='stand', H=(25, 27), R=(.1, .115), clear=.42, lump=.14, hang=.1, prof=[(0, .6), (.12, .95), (.3, 1), (.6, .66), (.85, .28), (.95, .12), (1, .04)], centre=.35, tot=dict(n=16, ab=.25),
+            trunk=dict(KEGEL, r=(.0095, .0105), lean=.01, wob=.008, segs=16), lv=[dict(whorl=(5, .46), t=(0, .97), ang=(98, 54), var=8, len=.97, curve=(-14, 32), jit=5, segs=5, taper=.2, rr=.18, sway=.35, top=True)], **quirl('fichte', 430, nackt=.08, roll=12))]),
+    # Tanne: dunkler, die Äste stehen waagrecht in flachen Stockwerken, der Wipfel ist abgerundet
+    'tanne': dict(name='Tanne', reiser=[f'tanne{i}' for i in range(4)], rinde='tanne', mix=.62, var=2, fernvar=2, wood=dict(min=.007, ende=.55), wind=(.012, .035, .015), formen=[
+        dict(wuchs='frei', H=(22, 24), R=(.14, .15), clear=.05, lump=.08, hang=.05, prof=[(0, .85), (.08, 1), (.35, .88), (.65, .66), (.85, .42), (.95, .26), (1, .12)], centre=.35,
+            trunk=dict(KEGEL, r=(.0145, .0155), lean=.006, wob=.006, segs=14), lv=[dict(whorl=(5, .46), t=(0, .97), ang=(93, 66), var=5, len=.97, curve=(-4, 14), jit=3, segs=5, taper=.2, rr=.125, sway=.35, top=True)], **quirl('tanne', 780, droop=.03, roll=6)),
+        dict(wuchs='stand', H=(27, 29), R=(.09, .1), clear=.42, lump=.12, hang=.05, prof=[(0, .6), (.12, .95), (.3, 1), (.6, .8), (.85, .5), (.95, .3), (1, .14)], centre=.35, tot=dict(n=12, ab=.3),
+            trunk=dict(KEGEL, r=(.0095, .0105), lean=.008, wob=.008, segs=16), lv=[dict(whorl=(5, .5), t=(0, .97), ang=(92, 64), var=6, len=.97, curve=(-4, 14), jit=4, segs=5, taper=.2, rr=.18, sway=.35, top=True)], **quirl('tanne', 430, nackt=.08, droop=.03, roll=7))]),
+    # Lärche: lichter, hellgrüner Kegel, Äste ohne feste Quirle, die Spitzen aufgebogen
+    'laerche': dict(name='Lärche', reiser=[f'laerche{i}' for i in range(4)], rinde='laerche', mix=.66, var=2, fernvar=2, wood=dict(min=.007, ende=.7), wind=(.014, .055, .025), formen=[
+        dict(wuchs='frei', H=(18, 20), R=(.17, .19), clear=.1, lump=.2, hang=.1, prof=[(0, .8), (.1, 1), (.35, .85), (.65, .52), (.85, .26), (.95, .12), (1, .05)], centre=.35,
+            trunk=dict(KEGEL, r=(.014, .0155), lean=.02, wob=.014, segs=14), lv=[dict(n=170, t=(0, .97), ang=(96, 56), var=11, len=.95, curve=(-14, 40), jit=6, segs=6, taper=.2, rr=.125, sway=.35, top=True)], **quirl('laerche', 600, (1.3, 1.3, .95, .7), nackt=.12, schritt=.7, roll=16)),
+        dict(wuchs='stand', H=(23, 25), R=(.11, .125), clear=.4, lump=.22, hang=.1, prof=[(0, .6), (.12, .95), (.3, 1), (.6, .7), (.85, .34), (.95, .15), (1, .05)], centre=.35, tot=dict(n=10, ab=.3),
+            trunk=dict(KEGEL, r=(.0095, .0105), lean=.02, wob=.012, segs=16), lv=[dict(n=105, t=(0, .97), ang=(96, 54), var=11, len=.95, curve=(-12, 36), jit=6, segs=5, taper=.2, rr=.18, sway=.35, top=True)], **quirl('laerche', 380, (1.3, 1.3, .95, .7), nackt=.12, schritt=.7, roll=16))]),
+    # Waldkiefer: oben orangeroter Stamm, unregelmäßige Krone aus einzelnen Schirmen
+    'kiefer': dict(name='Waldkiefer', reiser=reis('kiefer'), rinde='kiefer', oben=1., mix=.7, var=2, fernvar=2, wood=dict(min=.011), formen=[
+        dict(wuchs='frei', H=(15.5, 17.5), R=(.27, .3), clear=.33, lump=.34, hang=.03, prof=[(0, .5), (.09, .8), (.18, .72), (.26, .26), (.37, .96), (.49, 1), (.58, .34), (.68, .86), (.79, .84), (.86, .4), (.94, .56), (1, .3)], wolken=[(10, 33, .5), (34, 15, .12)],
+            trunk=dict(r=(.0165, .0185), top=.88, taper=.3, lean=.05, wob=.06, flare=1.35, segs=14), lv=[haupt(11, (0, .97), (86, 44), (8, 34), jit=13, len=.84), gabel(.6, (46, 34), (4, 22), jit=13)], **krone('kiefer', 300, (12, .3, .6), 420, (.85, 1.1), .24, .7, (.45, .6), tief=.45, innen=.12, senk=.3)),
+        dict(wuchs='stand', H=(22, 24), R=(.135, .15), clear=.62, lump=.26, hang=.05, prof=[(0, .4), (.12, .8), (.25, .74), (.34, .4), (.46, 1), (.62, .95), (.72, .5), (.83, .8), (.93, .6), (1, .3)], wolken=[(8, 36, .5), (28, 18, .12)], tot=dict(n=9, ab=.45),
+            trunk=dict(r=(.0095, .011), top=.93, taper=.25, lean=.04, wob=.045, flare=1.35, segs=18), lv=[haupt(9, (0, .97), (74, 36), (12, 34), jit=12, len=.85, segs=7), gabel(.6, (42, 32), (6, 24), jit=12)], **krone('kiefer', 180, (8, .3, .6), 260, (.85, 1.1), .24, .6, (.45, .6), tief=.45, innen=.16, senk=.2))]),
+    # Schwarzkiefer (Japan): schiefer Stamm, flache Schirme in Stockwerken
+    'schwarzkiefer': dict(name='Schwarzkiefer', reiser=reis('schwarz'), rinde='schwarz', mix=.7, var=2, fernvar=1, H=(7.5, 9), R=(.42, .46), clear=.26, lump=.3, hang=.03, prof=[(0, .75), (.1, 1), (.2, .96), (.28, .3), (.4, .84), (.5, .86), (.58, .26), (.7, .66), (.78, .62), (.85, .22), (.94, .44), (1, .3)], wolken=[(12, 32, .5), (30, 15, .1)],
+        trunk=dict(r=(.022, .026), top=.92, taper=.35, lean=.16, wob=.13, flare=1.35, segs=12), lv=[haupt(10, (0, .97), (88, 62), (0, 14), jit=12, len=.85), gabel(.8, (48, 36), (0, 14), jit=12)], wood=dict(min=.0095), **krone('schwarz', 240, (8, .25, .5), 300, (.9, 1.15), .2, .8, (.5, .65), tief=.4, innen=.12, tip=.25, senk=.2)),
+    # Pinie: hoher Stamm, flacher runder Schirm
+    'pinie': dict(name='Pinie', reiser=reis('pinie'), rinde='pinie', oben=.45, mix=.75, var=2, fernvar=1, H=(13, 15), R=(.46, .5), clear=.6, lump=.08, hang=.02, centre=.35, prof=[(0, .16), (.14, .5), (.28, .85), (.42, 1), (.62, .97), (.8, .82), (.92, .58), (1, .3)], wolken=[(40, 18, .2), (120, 9, .07)],
+        trunk=dict(r=(.022, .025), top=.72, taper=.65, lean=.05, wob=.06, flare=1.3, segs=12), lv=[haupt(12, (-.2, 1), (58, 24), (6, 22), jit=9, len=.88), gabel(.65, (40, 32), (4, 16))], wood=dict(min=.0125), **krone('pinie', 430, (110, .3, .7), 600, (.9, 1.15), .22, .4, (.5, .7), tief=.3, innen=.1)),
+    # Zypresse: dunkle, dichte, schmale Säule mit Spitze
+    'zypresse': dict(name='Zypresse', reiser=reis('zypresse'), rinde='zypresse', mix=.8, var=2, fernvar=1, H=(14, 16.5), R=(.05, .058), clear=.03, lump=.08, hang=.02, prof=[(0, .55), (.06, .85), (.2, 1), (.45, .95), (.7, .72), (.86, .42), (.95, .18), (1, .04)], wolken=[(120, 11, .09), (240, 7, .05)],
+        trunk=dict(r=(.013, .0145), top=.97, taper=.08, lean=.006, wob=.01, stiff=.3, flare=1.3, segs=12), lv=[haupt(30, (0, .95), (26, 12), (4, 10), len=1., bis=.85, jit=4, segs=5)], wood=dict(min=.012), wind=(.016, .03, .012), **(lambda k: dict(k, twig=dict(k['twig'], kron=.62)))(krone('zypresse', 330, (60, .1, .6), 420, (.86, 1.02), .12, .05, (.5, .65), tief=.35, innen=.12, tip=.22, senk=.2))),
+    # Olivenbaum: kurzer, dicker, gedrehter Stamm, silbrige lichte Krone
+    'olive': dict(name='Olivenbaum', reiser=reis('olive'), rinde='olive', mix=.75, var=2, fernvar=1, H=(5.8, 7), R=(.44, .48), clear=.18, lump=.24, hang=.08, prof=[(0, .6), (.12, .88), (.35, 1), (.65, .92), (.85, .66), (1, .32)], wolken=[(12, 36, .42), (46, 16, .1)],
+        trunk=dict(r=(.045, .055), top=.4, taper=.6, lean=.12, wob=.16, flare=1.8, segs=9), lv=[haupt(8, (-.1, 1), (58, 26), (8, 34), jit=15, len=.8, segs=8), gabel(.9, (42, 34), jit=14)], wood=dict(min=.0095), wind=(.012, .07, .04), **krone('olive', 240, (50, .35, .7), 480, tip=.25, senk=.2, spitz=.0062, tief=.32)),
+    # Zierkirsche in Blüte: kurzer Stamm, Äste wie eine Vase, rosa Wolken
+    'kirsche': dict(name='Kirschblüte', reiser=reis('kirsche'), rinde='kirsche', mix=.72, var=2, fernvar=1, H=(7, 8.5), R=(.46, .5), clear=.2, lump=.2, hang=.1, prof=[(0, .5), (.15, .82), (.4, 1), (.65, .95), (.85, .7), (1, .35)], wolken=[(14, 34, .36), (55, 15, .1)],
+        trunk=dict(r=(.027, .032), top=.38, taper=.65, lean=.07, wob=.08, flare=1.45, segs=8), lv=[haupt(9, (-.1, 1), (56, 24), (12, 36), jit=11, len=.8, segs=8), gabel(.8, (40, 32), jit=11)], wood=dict(min=.0095), wind=(.012, .06, .02), **krone('kirsche', 270, (55, .35, .7), 460, tip=.28, senk=.25, spitz=.0062, tief=.32)),
+    # Fächerahorn: niedrig, breit, das Laub in flachen Lagen. Nur grün: rotes Herbstlaub passt nicht zur Sommerwiese der Welt
+    'ahorn': dict(name='Fächerahorn', reiser=reis('ahorn'), rinde='ahorn', mix=.75, var=2, fernvar=2, H=(4.6, 5.6), R=(.52, .57), clear=.17, lump=.24, hang=.05, prof=[(0, .75), (.15, 1), (.4, .97), (.7, .8), (.9, .5), (1, .3)], wolken=[(13, 34, .4), (42, 16, .1)],
+        trunk=dict(r=(.022, .027), top=.4, taper=.6, lean=.12, wob=.12, flare=1.35, segs=8), lv=[haupt(9, (-.1, 1), (70, 34), (0, 14), jit=11, len=.8, segs=7), gabel(1.1, (46, 36), (-4, 8), jit=11)], wood=dict(min=.0085), wind=(.012, .07, .04), formen=[krone(k, 210, (36, .35, .7), 380, scatter=.2, hoch=.7, tip=.22, senk=.15, spitz=.0055, tief=.35) for k in ('ahorn', 'ahorn')]),
+    # Ginkgo: aufrechter Stamm, steile, wenig verzweigte Äste, hellgrüne Fächerblätter
+    'ginkgo': dict(name='Ginkgo', reiser=reis('ginkgo'), rinde='ginkgo', mix=.78, var=2, fernvar=1, H=(15.5, 17.5), R=(.22, .25), clear=.2, lump=.22, hang=.05, prof=[(0, .62), (.1, .85), (.3, 1), (.55, .9), (.78, .62), (.92, .34), (1, .12)], wolken=[(20, 28, .36), (60, 14, .1)],
+        trunk=dict(r=(.016, .0185), top=.92, taper=.12, lean=.015, wob=.02, flare=1.4, segs=14), lv=[haupt(20, (0, .97), (58, 30), (0, 14), len=.85, jit=8), gabel(.4, (40, 30))], wood=dict(min=.0115), **krone('ginkgo', 380, (60, .3, .68), 620, tief=.32, innen=.2)),
+    # Eukalyptus: glatter heller Stamm, lichte Krone aus weit getrennten Schöpfen, hängende schmale Blätter
+    'eukalyptus': dict(name='Eukalyptus', reiser=reis('eukalyptus', h=(0, 1, 2)), rinde='eukalyptus', mix=.72, var=2, fernvar=1, H=(21, 24), R=(.24, .27), clear=.36, lump=.34, hang=.1, prof=[(0, .5), (.2, .82), (.5, 1), (.75, .9), (.92, .6), (1, .3)], wolken=[(12, 34, .6), (36, 16, .12)],
+        trunk=dict(r=(.0165, .0185), top=.85, taper=.3, lean=.05, wob=.06, flare=1.35, segs=16), lv=[haupt(10, (0, .97), (50, 26), (6, 26), jit=11, len=.82), gabel(.45, (38, 30), jit=11)], wood=dict(min=.012), wind=(.018, .09, .05), **krone('eukalyptus', 350, (30, .3, .65), 420, offen=.5, scatter=.32, hoch=.2, haengend=.45, tief=.4, innen=.16)),
+    # Schirmakazie: kurzer Stamm, Äste fächern auf, flacher Schirm
+    'akazie': dict(name='Schirmakazie', reiser=reis('akazie'), rinde='akazie', mix=.72, var=2, fernvar=1, H=(7.5, 9), R=(.62, .68), clear=.6, lump=.16, hang=.12, centre=.2, prof=[(0, .55), (.2, .82), (.45, 1), (.7, .95), (.9, .72), (1, .5)], wolken=[(24, 22, .32), (60, 12, .08)],
+        trunk=dict(r=(.027, .032), top=.5, taper=.6, lean=.1, wob=.1, flare=1.35, segs=8), lv=[haupt(10, (-1.1, .6), (56, 34), (-6, -34), jit=11, len=.9, segs=9), gabel(.7, (42, 34), (-6, -20), jit=11)], wood=dict(min=.0095), **krone('akazie', 330, (30, .3, .7), 460, scatter=.18, hoch=1.1, ksize=(.4, .5), tip=.2, senk=.1, spitz=.0062, tief=.5, innen=.1)),
+    # Tropischer Laubbaum: Brettwurzeln, hoher Stamm, weite dunkelgrüne Kuppel
+    # Lorbeerfeige, wie sie in Kairo, Marrakesch, Mumbai und Lima an der Straße steht: kurzer glatter Stamm, der sich früh teilt, dichte dunkle Kuppel
+    'ficus': dict(name='Lorbeerfeige', reiser=reis('ficus'), rinde='ficus', mix=.88, var=2, fernvar=1, H=(9, 12), R=(.47, .53), clear=.2, lump=.13, hang=.06, prof=[(0, .66), (.1, .88), (.3, 1), (.58, .97), (.8, .77), (.93, .5), (1, .24)], wolken=[(12, 36, .3), (50, 16, .08)],
+        trunk=dict(r=(.03, .036), top=.45, taper=.45, lean=.05, wob=.08, flare=1.7, segs=12), lv=[haupt(11, (-.1, 1), (54, 24), (10, 32), len=.85, segs=8), gabel(.6, (40, 32))], wood=dict(min=.011), **krone('ficus', 430, (110, .35, .72), 640, tief=.35)),
+    # Zwei Gestalten: frei eine weite, unregelmäßige Schirmkrone aus mehreren Laubwolken, im Wald ein hoher Überständer mit lockerer Krone; keine Kugel auf einem Stiel
+    'tropenbaum': dict(name='Tropenbaum', reiser=reis('tropen'), rinde='tropen', mix=.8, var=3, fernvar=3, wood=dict(min=.0145), formen=[
+        dict(wuchs='frei', H=(17.5, 20.5), R=(.4, .45), clear=.23, lump=.34, schief=.2, hang=.1, prof=[(0, .5), (.12, .82), (.34, 1), (.6, .97), (.8, .76), (.93, .48), (1, .3)], wolken=[(10, 40, .55), (44, 17, .14)],
+            trunk=dict(r=(.027, .031), top=.5, taper=.45, lean=.07, wob=.09, flare=2.3, segs=14), lv=[haupt(10, (-.05, 1), (64, 26), (8, 34), len=.85, jit=12), gabel(.45, (42, 34))], **krone('tropen', 440, (90, .35, .7), 640, tief=.36)),
+        dict(wuchs='stand', H=(24, 28), R=(.22, .25), clear=.48, lump=.4, schief=.2, hang=.1, prof=[(0, .4), (.2, .78), (.45, 1), (.7, .92), (.88, .64), (1, .36)], wolken=[(8, 42, .6), (34, 18, .14)],
+            trunk=dict(r=(.0175, .02), top=.8, taper=.4, lean=.05, wob=.06, flare=2.6, segs=16), lv=[haupt(10, (-.05, 1), (54, 26), (4, 30), len=.84, jit=12), gabel(.5, (40, 32))], **krone('tropen', 300, (50, .35, .7), 480, tief=.42)),
+        # Straßenform nach dem Meermandelbaum: breite, flache Krone aus waagrechten Lagen mit Luft dazwischen
+        dict(wuchs='stadt', H=(12.2, 13), R=(.56, .6), clear=.27, lump=.14, schief=.06, hang=.02, prof=[(0, .92), (.16, 1), (.34, .96), (.5, .8), (.68, .68), (.84, .42), (1, .26)], wolken=[(14, 30, .18)],
+            trunk=dict(r=(.019, .022), top=.95, taper=.3, lean=.03, wob=.03, flare=1.8, segs=14), lv=[dict(whorl=(6, 3.1), t=(0, .97), ang=(90, 80), var=4, len=.94, curve=(-2, 6), jit=5, segs=8, sway=.2), gabel(.55, (42, 38), (0, 4), jit=5)], **krone('tropen', 285, (0, .3, .7), 360, scatter=.24, hoch=.9, tief=.6, innen=.12, senk=.1, tip=.45, etagen=(3.3, .72, .42)))]),
+    # Jacaranda: kurzer Stamm, der sich früh in wenige geschwungene Äste teilt, lichte breite Vase, federleichtes Laub in Wolken
+    'jacaranda': dict(name='Jacaranda', reiser=reis('jacaranda'), rinde='jacaranda', mix=.74, var=2, fernvar=2, wood=dict(min=.0115), wind=(.014, .07, .04), formen=[
+        dict(wuchs='frei', H=(12, 13.5), R=(.48, .53), clear=.2, lump=.26, schief=.14, hang=.06, prof=[(0, .5), (.14, .78), (.36, 1), (.62, .97), (.82, .76), (.94, .48), (1, .28)], wolken=[(13, 36, .48), (46, 16, .12)],
+            trunk=dict(r=(.021, .024), top=.45, taper=.5, lean=.08, wob=.09, flare=1.4, segs=11), lv=[haupt(8, (-.35, 1), (50, 24), (4, 32), jit=13, len=.86), gabel(.5, (42, 34), jit=12)], **krone('jacaranda', 300, (0, .35, .7), 460, scatter=.34, tief=.42, innen=.14, tip=.3)),
+        dict(wuchs='stadt', H=(11, 12), R=(.45, .49), clear=.29, lump=.22, hang=.05, prof=[(0, .5), (.14, .8), (.36, 1), (.62, .96), (.82, .74), (.94, .46), (1, .28)], wolken=[(13, 34, .42), (44, 16, .12)],
+            trunk=dict(r=(.02, .022), top=.5, taper=.45, lean=.04, wob=.06, flare=1.3, segs=11), lv=[haupt(8, (-.2, 1), (50, 24), (4, 30), jit=11, len=.86), gabel(.5, (42, 34), jit=11)], **krone('jacaranda', 262, (0, .35, .7), 410, scatter=.34, tief=.42, innen=.14, tip=.3))]),
+    # Tipa: höher und noch breiter, die Schirme benachbarter Bäume schließen sich über der Straße
+    'tipa': dict(name='Tipa', reiser=reis('tipa'), rinde='tipa', mix=.78, var=2, fernvar=1, H=(15.5, 17.5), R=(.47, .51), clear=.3, lump=.22, schief=.1, hang=.08, prof=[(0, .5), (.14, .8), (.38, 1), (.64, .96), (.84, .72), (.95, .46), (1, .3)], wolken=[(12, 38, .42), (50, 17, .11)],
+        trunk=dict(r=(.021, .024), top=.45, taper=.5, lean=.07, wob=.09, flare=1.45, segs=12), lv=[haupt(9, (-.25, 1), (54, 26), (4, 34), jit=12, len=.86), gabel(.45, (42, 34), jit=11)], wood=dict(min=.0125), **krone('tipa', 420, (80, .35, .7), 600, tief=.36)),
+    # Brasilianische Araukarie: gerader Schaft. Alt: eine einzige flache Schale, die Äste steigen bogenförmig auf, Laubschöpfe nur am Rand. Jünger: lose Ballen in mehreren Stockwerken den Stamm hinab. Im Wald die Schale auf hohem Schaft
+    'araukarie': dict(name='Araukarie', reiser=reis('araukarie'), rinde='araukarie', mix=.76, var=3, fernvar=3, wood=dict(min=.012), wind=(.01, .035, .015), formen=[
+        dict(wuchs='frei', H=(16, 17.5), R=(.34, .37), clear=.6, lump=.1, hang=.02, prof=[(0, .3), (.2, .6), (.42, .88), (.64, 1), (.82, .93), (.94, .7), (1, .5)], wolken=[(26, 24, .34)],
+            trunk=dict(r=(.0175, .0195), top=.98, taper=.25, lean=.012, wob=.012, flare=1.35, segs=14), lv=[dict(whorl=(8, -.333), takt=.03, t=(.01, .95), ang=(74, 44), var=5, len=.94, curve=(10, 38), jit=5, segs=8, sway=.2)], **krone('araukarie', 250, (0, .3, .7), 340, scatter=.26, hoch=.9, tief=.36, innen=0, senk=0, tip=.35, spitz=.0085, schale=.5, etagen=(3., .36, .04, -.3))),
+        dict(wuchs='frei', H=(17.5, 19.5), R=(.19, .21), clear=.2, lump=.2, hang=.02, prof=[(0, .5), (.2, .66), (.45, .72), (.68, .86), (.85, 1), (.95, .86), (1, .6)], wolken=[(20, 24, .62)],
+            trunk=dict(r=(.0165, .0185), top=.98, taper=.25, lean=.012, wob=.012, flare=1.35, segs=14), lv=[dict(whorl=(9, -.292), takt=.03, t=(.015, .97), ang=(86, 62), var=5, len=.94, curve=(14, 40), jit=5, segs=8, sway=.2)], **krone('araukarie', 250, (0, .3, .7), 330, scatter=.24, hoch=.9, tief=.6, innen=0, senk=0, tip=.35, spitz=.0085, schale=.42, etagen=(3.42, .36, .04, -.22))),
+        dict(wuchs='stand', H=(22, 25), R=(.2, .22), clear=.7, lump=.14, hang=.02, prof=[(0, .32), (.2, .62), (.42, .88), (.64, 1), (.82, .92), (.94, .7), (1, .5)], wolken=[(20, 27, .36)],
+            trunk=dict(r=(.0135, .0155), top=.98, taper=.25, lean=.015, wob=.015, flare=1.35, segs=16), lv=[dict(whorl=(7, -.333), takt=.03, t=(.01, .95), ang=(74, 44), var=5, len=.94, curve=(10, 38), jit=5, segs=8, sway=.2)], **krone('araukarie', 200, (0, .3, .7), 280, scatter=.26, hoch=.9, tief=.4, innen=0, senk=0, tip=.35, spitz=.0085, schale=.46, etagen=(3., .36, .04, -.3)))]),
+    # Polylepis (Queñua): Baum der Hochanden, krumm und mehrstämmig, rote abblätternde Rinde, kleine dunkle Blätter
+    'polylepis': dict(name='Queñua', reiser=reis('polylepis'), rinde='polylepis', mix=.72, var=2, fernvar=1, H=(4.4, 5.6), R=(.5, .56), clear=.12, lump=.3, hang=.05, prof=[(0, .62), (.15, .9), (.4, 1), (.7, .86), (.9, .55), (1, .3)], wolken=[(10, 36, .55), (34, 17, .12)],
+        trunk=dict(r=(.034, .042), top=.4, taper=.6, lean=.25, wob=.26, flare=1.4, segs=9), lv=[haupt(9, (-.45, 1), (62, 28), (0, 40), jit=22, len=.85, segs=9), gabel(1.3, (46, 38), jit=20)], wood=dict(min=.008), wind=(.01, .05, .02), **krone('polylepis', 230, (30, .35, .7), 420, scatter=.22, hoch=.6, tip=.2, senk=.12, spitz=.0055, tief=.35)),
+    # Bambus: Horst aus vielen Halmen, die oben überhängen, Laub in hängenden Büscheln
+    'bambus': dict(name='Bambus', reiser=['bambush0', 'bambush1', 'bambush2'], rinde='bambus', bau='gruppe', gruppe=dict(n=(14, 17), kreis=1.15, neig=6), wurzel=0, mix=.7, var=2, fernvar=1, H=(9.5, 12), R=(.075, .095), clear=.36, lump=.1, prof=[(0, .45), (.25, .9), (.5, 1), (.8, .75), (1, .3)],
+        trunk=dict(r=.0042, top=1., taper=.2, lean=.12, wob=.03, stiff=-.02, flare=1., segs=12), lv=[dict(n=25, t=(0, .98), ang=(56, 34), var=9, len=.8, curve=(-10, -30), jit=6, segs=3, taper=.4, rr=.25, sway=.5)],
+        twig=dict(ids=['bambush0', 'bambush1', 'bambush2'], per=1.75, t0=.2, size=(.62, .95), spread=35, scatter=50, flat=.4, hoch=0, droop=1.2, tipdroop=1.), wood=dict(min=.0035), wind=(.03, .08, .04)),
+    'kokospalme': dict(name='Kokospalme', karten=['kokos'], rinde='kokos', bau='palme', H=(13, 18), stamm=.15, bogen=.14, wedel=34, karte='kokos', lang=(.95, 1.1), fall=88, kugel=42, haenge=(.25, 1.5), nuesse=11, quer=18, fernvar=1, wind=(.02, .1, .05)),
+    'dattelpalme': dict(name='Dattelpalme', karten=['dattel'], rinde='dattel', bau='palme', H=(10, 15), stamm=.24, bogen=.02, wedel=62, karte='dattel', lang=(.9, 1.05), fall=46, kugel=56, haenge=(-.35, -.2), lagen=((-3.2, .8),), fernvar=1, wind=(.012, .07, .04)),
+    'banane': dict(name='Bananenstaude', karten=['banane'], rinde='banane', bau='palme', var=2, weit=3, fern=False, H=(2.7, 3.7), stamm=.13, bogen=.03, wedel=11, karte='banane', lang=(.85, 1.05), fall=75, kugel=20, haenge=(-.12, -.12), wind=(.02, .1, .03)),
+    'baumfarn': dict(name='Baumfarn', karten=['baumfarn'], rinde='baumfarn', bau='palme', var=2, weit=3, fern=False, H=(3.4, 5.8), stamm=.1, wulst=.45, bogen=.07, wedel=28, karte='baumfarn', lang=(.95, 1.2), fall=70, kugel=22, haenge=(.05, .35), wind=(.02, .1, .04)),
+    'kaktus': dict(name='Säulenkaktus', rinde='kaktus', bau='kaktus', H=(4.6, 7.4), dick=.235, arme=(1, 4), fern=False, weit=3, wind=(0, 0, 0)),
+    'agave': dict(name='Agave', rinde='agave', bau='agave', var=2, weit=3, fern=False, n=(32, 40), lang=(1., 1.3), breit=.17, wind=(0, 0, 0)),
+    'feigenkaktus': dict(name='Feigenkaktus', rinde='feige', bau='feige', var=2, weit=3, fern=False, fuss=(6, 8), gross=(.27, .36), tiefe=3, kreis=.45, wind=(0, 0, 0)),
+    # Sträucher: wie Bäume gewachsen, aber ohne Fernbild
+    'busch': dict(name='Busch', reiser=reis('busch'), rinde='busch', mix=.75, var=3, weit=3, fern=False, H=(1.7, 2.4), R=(.56, .66), clear=.03, lump=.26, hang=.02, prof=[(0, .7), (.15, .95), (.4, 1), (.7, .84), (.9, .5), (1, .25)], wolken=[(12, 34, .4), (34, 18, .12)],
+        trunk=dict(r=.014, top=.25, taper=.7, lean=.1, wob=.1, flare=1.1, segs=3), lv=[haupt(11, (-.2, 1), (60, 16), (6, 26), jit=11, len=.8, segs=6)], wood=dict(min=.007), wind=(.02, .06, .03), **krone('busch', 112, (14, .3, .65), 220, offen=.6, tip=.18, senk=.1, spitz=.0042, tief=.38, ab=.15)),
+    'hecke': dict(name='Hecke', reiser=reis('buchs'), rinde='busch', mix=.8, var=2, weit=3, fern=False, H=(.9, 1.1), R=(.56, .62), clear=.02, lump=.05, hang=.02, prof=[(0, .95), (.5, 1), (.85, .95), (1, .75)], wolken=[(40, 18, .1)],
+        trunk=dict(r=.014, top=.4, taper=.7, lean=.04, wob=.05, flare=1., segs=3), lv=[haupt(10, (-.1, 1), (62, 20), (4, 18), len=.8, segs=5)], wood=dict(min=.007), wind=(.008, .025, .015), **krone('buchs', 100, (14, .3, .7), 150, tip=.13, senk=.06, spitz=.0036, tief=.3, ab=.15)),
+    'wuestenbusch': dict(name='Wüstenbusch', reiser=reis('duerr'), rinde='akazie', mix=.6, var=2, weit=3, fern=False, H=(.9, 1.25), R=(.75, .9), clear=.0, lump=.3, hang=.02, prof=[(0, .8), (.25, 1), (.6, .85), (.9, .5), (1, .3)], wolken=[(10, 34, .5)],
+        trunk=dict(r=.02, top=.2, taper=.7, lean=.2, wob=.15, flare=1., segs=3), lv=[haupt(12, (-.2, 1), (70, 24), (4, 26), jit=14, len=.85, segs=6)], wood=dict(min=.004), wind=(.012, .05, .015), **krone('duerr', 85, (6, .3, .6), 160, scatter=.4, hoch=.5, tip=.14, senk=.06, spitz=.0036, tief=.5, ab=.15)),
+    'fynbos': dict(name='Fynbos', reiser=reis('fynbos'), rinde='busch', mix=.7, var=3, weit=3, fern=False, H=(.95, 1.6), R=(.6, .74), clear=.0, lump=.26, hang=.02, prof=[(0, .78), (.2, .96), (.5, 1), (.8, .74), (1, .32)], wolken=[(13, 32, .42), (34, 16, .12)],
+        trunk=dict(r=.016, top=.2, taper=.7, lean=.12, wob=.12, flare=1., segs=3), lv=[haupt(14, (-.2, 1), (56, 16), (-8, 14), jit=11, len=.88, segs=6)], wood=dict(min=.004), wind=(.014, .05, .02), **krone('fynbos', 112, (12, .3, .65), 150, offen=.6, scatter=.32, hoch=.5, tip=.13, senk=.05, spitz=.0036, tief=.42, ab=.15)),
+    'latsche': dict(name='Latsche', reiser=reis('latsche'), rinde='schwarz', mix=.7, var=2, weit=3, fern=False, H=(1.9, 2.5), R=(.78, .92), clear=.0, lump=.28, hang=.02, prof=[(0, .96), (.25, 1), (.55, .86), (.85, .5), (1, .25)], wolken=[(12, 32, .45), (30, 16, .12)],
+        trunk=dict(r=.03, top=.15, taper=.7, lean=.3, wob=.2, flare=1.1, segs=3), lv=[haupt(11, (-.2, 1), (80, 24), (18, 60), jit=13, len=.85, segs=7)], wood=dict(min=.007), wind=(.012, .04, .015), ton=(1.03, 1, .84), **krone('latsche', 165, (12, .3, .6), 240, (.72, .95), .2, .85, (.4, .5), tip=.16, senk=.34, spitz=.0055, tief=.4, ab=.15)),
+    'gruenerle': dict(name='Grünerle', reiser=reis('erle'), rinde='busch', mix=.75, var=2, weit=3, fern=False, H=(2.3, 3.1), R=(.52, .62), clear=.04, lump=.28, hang=.02, prof=[(0, .6), (.2, .9), (.5, 1), (.8, .8), (1, .35)], wolken=[(12, 34, .45), (34, 17, .12)],
+        trunk=dict(r=.014, top=.2, taper=.7, lean=.1, wob=.1, flare=1.1, segs=3), lv=[haupt(13, (-.2, 1), (62, 14), (0, 22), jit=11, len=.85, segs=6)], wood=dict(min=.007), wind=(.02, .06, .03), **krone('erle', 136, (16, .3, .65), 260, offen=.6, tip=.18, senk=.1, spitz=.0045, tief=.4, ab=.15)),
+    'alpenrose': dict(name='Alpenrose', reiser=reis('rose'), rinde='busch', mix=.75, var=2, weit=3, fern=False, H=(.45, .62), R=(1., 1.15), clear=.0, lump=.2, hang=.02, prof=[(0, .85), (.3, 1), (.65, .86), (.9, .5), (1, .3)], wolken=[(16, 28, .35)],
+        trunk=dict(r=.02, top=.2, taper=.7, lean=.1, wob=.1, flare=1., segs=3), lv=[haupt(11, (-.2, 1), (74, 20), (6, 40), jit=12, len=.85, segs=5)], wood=dict(min=.004), wind=(.01, .03, .01), **krone('rose', 95, (12, .3, .65), 190, tip=.1, senk=.05, spitz=.0034, tief=.4, ab=.15)),
+    # Kleines am Boden: Karten als Rosette
+    'trockengras': dict(name='Trockenes Gras', karten=['trockengras'], rinde='akazie', bau='bueschel', var=2, fern=False, n=(4, 6), neig=(2, 18), blick='seite', bogen=16, size=(.8, 1.25), kreis=.1, reihen=2, flattern=1., wind=(.22, 0, .02)),
+    'farn': dict(name='Farn', karten=['farn'], rinde='busch', bau='bueschel', var=2, fern=False, n=(11, 14), neig=(18, 46), blick='oben', bogen=62, size=(.8, 1.1), kreis=.07, reihen=4, flattern=.5, mix=.55, wind=(.1, 0, .02)),
+    'pestwurz': dict(name='Pestwurz', karten=['pestwurz', 'pestwurz', 'pestwurz2'], rinde='busch', bau='bueschel', var=2, fern=False, n=(10, 14), neig=(6, 34), blick='oben', bogen=82, size=(.75, 1.15), kreis=.3, reihen=5, flattern=.4, mix=.55, wind=(.05, 0, .02)),
+    'schilf': dict(name='Schilf', karten=['schilf'], rinde='busch', bau='bueschel', var=2, weit=2.5, fern=False, n=(9, 12), neig=(0, 4), blick='seite', bogen=5, size=(.88, 1.12), kreis=.8, reihen=2, flattern=.6, wind=(.1, 0, .03)),
+    'blume': dict(name='Blumen', karten=['blume_w', 'blume_g', 'blume_v', 'blume_r'], rinde='busch', bau='bueschel', var=4, fern=False, varkarten=[['blume_w'], ['blume_g'], ['blume_v'], ['blume_r']], n=(3, 5), neig=(2, 14), blick='seite', bogen=6, size=(.8, 1.2), kreis=.12, reihen=1, flattern=.5, wind=(.16, 0, .01)),
+    'restio': dict(name='Kapried', karten=['restio'], rinde='busch', bau='bueschel', var=2, weit=3, fern=False, n=(5, 7), neig=(1, 13), blick='seite', bogen=9, size=(.85, 1.2), kreis=.1, reihen=2, flattern=.6, fuss=.42, wind=(.12, 0, .02)),
+    'ichu': dict(name='Ichu', karten=['ichu'], rinde='akazie', bau='bueschel', var=2, weit=3, fern=False, n=(7, 8), neig=(3, 27), blick='seite', bogen=26, size=(.85, 1.2), kreis=.1, reihen=2, flattern=.8, fuss=.4, wind=(.18, 0, .02)),
+    'grasbusch': dict(name='Hohes Gras', karten=['gras'], rinde='busch', bau='bueschel', var=2, fern=False, n=(4, 6), neig=(2, 16), blick='seite', bogen=14, size=(.8, 1.25), kreis=.1, reihen=2, flattern=1., wind=(.22, 0, .02)),
 }
 
-# ---------------------------------------------------------------- Pakete je Landschaft (werden einzeln geladen). laub, fern: Größe der Bilder
+# ---------------------------------------------------------------- Pakete: je Baumart eines, so lädt ein Ort nur, was dort wächst; Kleines und Sträucher in Gruppen. laub, ast, fern: Größe der Bilder (die Höhe wächst bei Bedarf)
+ARTEN['kirschgruen'] = dict(ARTEN['kirsche'], name='Kirschbaum', reiser=reis('kirschl'), mix=.8, wind=(.012, .07, .04), **krone('kirschl', 270, (70, .35, .7), 460, tip=.28, senk=.25, spitz=.0062, tief=.32))  # derselbe Wuchs im Sommerlaub
+# Dieselbe Jacaranda zur Blütezeit: blattlos und violett
+def _blau(f): n = f['zahl']; return dict(f, **krone('jacblau', n, (20, .35, .7), round(n * 1.4), scatter=.34, tief=.42, innen=.14, tip=.3))
+ARTEN['jacblau'] = dict(ARTEN['jacaranda'], name='Jacaranda in Blüte', reiser=reis('jacblau'), mix=.8, formen=[_blau(f) for f in ARTEN['jacaranda']['formen']])
+# Laub des Fernbilds mal diese Farbe: gemessen neben dem mittleren Netz (Werkstatt, 60 m), damit der Wechsel nicht auffällt
+FERNTON = {'kiefer': (0.63, 0.654, 0.55), 'fichte': (0.914, 0.912, 0.759), 'tanne': (1.013, 0.996, 0.965), 'laerche': (0.756, 0.741, 0.665), 'buche': (1, 1.039, 0.873), 'eiche': (0.985, 0.96, 0.778), 'linde': (1.045, 1.016, 0.9), 'platane': (0.884, 0.862, 0.636), 'birke': (0.927, 0.875, 0.758), 'pappel': (0.988, 0.923, 0.837), 'pinie': (0.621, 0.626, 0.53), 'zypresse': (1.064, 1.061, 0.956), 'olive': (0.876, 0.929, 0.98), 'dattelpalme': (1.205, 1.215, 1.228), 'kokospalme': (0.928, 0.948, 0.714), 'kirschgruen': (0.967, 0.938, 0.804), 'ahorn': (0.948, 0.939, 0.774), 'schwarzkiefer': (0.877, 0.848, 0.769), 'bambus': (0.975, 0.99, 0.761), 'eukalyptus': (0.69, 0.712, 0.709), 'tropenbaum': (1.069, 1.016, 0.841), 'ficus': (1.068, 1.028, 0.953), 'akazie': (0.756, 0.762, 0.723), 'ginkgo': (0.953, 0.92, 0.784), 'polylepis': (0.978, 0.999, 0.997), 'jacaranda': (0.853, 0.835, 0.738), 'jacblau': (0.598, 0.661, 0.725), 'tipa': (0.8, 0.78, 0.704), 'araukarie': (0.55, 0.56, 0.5)}
+def paket(name, arten, laub=(1024, 256), ast=(1024, 256), fern=(1536, 256), **w): return dict(dict(name=name, arten=arten, laub=laub, ast=ast, astk=.84, fern=fern), **w)
 PAKETE = {
-    'mitte': dict(name='Laubwald', arten=['eiche', 'buche', 'linde', 'platane', 'pappel', 'birke'], laub=(2048, 1024), ppmk=.93, fern=(2048, 1024), fernk=.78),
-    'nadel': dict(name='Nadelwald und Gebirge', arten=['fichte', 'tanne', 'kiefer', 'latsche'], laub=(2048, 1024), fern=(2048, 512)),
-    'mittelmeer': dict(name='Mittelmeer', arten=['pinie', 'zypresse', 'olive'], laub=(1024, 1024), fern=(2048, 512)),
-    'japan': dict(name='Japan', arten=['kirsche', 'ahorn', 'schwarzkiefer', 'bambus'], laub=(2048, 1024), fern=(2048, 512)),
-    'tropen': dict(name='Tropen', arten=['kokospalme', 'tropenbaum', 'banane'], laub=(2048, 1024), fern=(2048, 512)),
-    'trocken': dict(name='Savanne und Wüste', arten=['akazie', 'eukalyptus', 'dattelpalme', 'kaktus'], laub=(2048, 1024), fern=(2048, 512)),
-    'boden': dict(name='Büsche und Kleines', arten=['busch', 'hecke', 'farn', 'schilf', 'blume', 'grasbusch', 'wuestenbusch', 'trockengras'], laub=(2048, 1024), ppmk=.86),
-    'probe': dict(name='Probe', arten=['eiche', 'fichte', 'zypresse', 'pinie']),
+    **{k: paket(ARTEN[k]['name'], [k]) for k in ARTEN if k not in ('banane', 'kaktus', 'busch', 'hecke', 'wuestenbusch', 'agave', 'feigenkaktus', 'latsche', 'gruenerle', 'alpenrose', 'trockengras', 'ichu', 'farn', 'pestwurz', 'schilf', 'blume', 'grasbusch', 'fynbos', 'restio')},
+    'busch': paket('Busch und Hecke', ['busch', 'hecke']), 'alpin': paket('Sträucher im Gebirge', ['latsche', 'gruenerle', 'alpenrose']), 'wueste': paket('Wüste und Steppe', ['wuestenbusch', 'kaktus', 'trockengras', 'ichu', 'agave', 'feigenkaktus']), 'banane': paket('Bananenstaude', ['banane']),
+    'fynbos': paket('Fynbos am Kap', ['fynbos', 'restio']), 'wiese': paket('Wiese', ['grasbusch', 'blume']), 'feucht': paket('Farn und Schilf', ['farn', 'schilf', 'pestwurz']),
 }

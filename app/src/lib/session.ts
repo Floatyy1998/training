@@ -12,8 +12,8 @@ import type { Series } from './tcx';
 export type Sport = 'bike' | 'run';
 export type RouteInfo = { key: string; name: string; track: Track; vis: 'private' | 'friends' | 'public'; poly: string };
 export type Ghost = { name: string; color: string; t: number[]; d: number[]; dur: number };
-export type Settings = { ftp: number; weight: number; bikeWeight: number; /** Maximale Herzfrequenz, null solange nichts eingetragen ist */ hrMax: number | null; stride: number; feel: number; live: boolean; shareHr: boolean; vis: 'friends' | 'private'; sound: boolean; pace: number; ease: number; /** Höchste Neigung des Laufbands in %, falls es sie nicht selbst meldet */ maxInc: number };
-export const DEFAULTS: Settings = { ftp: 200, weight: 75, bikeWeight: 9, hrMax: null, stride: 80, feel: 100, live: true, shareHr: false, vis: 'friends', sound: true, pace: 3, ease: 4, maxInc: 12 };
+export type Settings = { ftp: number; weight: number; bikeWeight: number; /** Maximale Herzfrequenz, null solange nichts eingetragen ist */ hrMax: number | null; stride: number; feel: number; live: boolean; shareHr: boolean; vis: 'friends' | 'private'; sound: boolean; pace: number; ease: number; /** Höchste Neigung des Laufbands in %, falls es sie nicht selbst meldet */ maxInc: number; /** Mit Tier unterwegs, siehe tierwahl.ts */ petOn: boolean; pet: string };
+export const DEFAULTS: Settings = { ftp: 200, weight: 75, bikeWeight: 9, hrMax: null, stride: 80, feel: 100, live: true, shareHr: false, vis: 'friends', sound: true, pace: 3, ease: 4, maxInc: 12, petOn: false, pet: '' };
 export type Result = {
   sport: Sport; name: string; start: number; parts?: Part[]; dur: number; dist: number; up: number; kcal: number;
   avgW: number; np: number; maxW: number; avgCad: number; avgV: number; tss: number; best: Record<string, number>;
@@ -34,7 +34,7 @@ const emptyRaw = (): Raw => ({ t: [], d: [], v: [], w: [], c: [], g: [], h: [], 
 class Session extends Store {
   status: Status = 'idle'; sport: Sport = load('sport', 'bike'); route: RouteInfo | null = null; workout: Workout | null = null; ghost: Ghost | null = null;
   settings: Settings = { ...DEFAULTS, ...load<Partial<Settings>>('settings', {}) };
-  elapsed = 0; dist = 0; up = 0; kcal = 0; v = 0; grade = 0; ele = 0; start = 0; autoPaused = false; finished = false; demo = false;
+  elapsed = 0; dist = 0; up = 0; kcal = 0; v = 0; grade = 0; ele = 0; start = 0; autoPaused = false; finished = false; demo = false; /** Bis zu diesem Zeitpunkt wartet die Vorführung, weil die 3D-Welt noch lädt. Achtmal so schnell liefe sie der Gegend sonst davon */ wartetBis = 0;
   /** Virtuell schalten, gemerkt pro Gerät */ gears = load('gears', false); gear = load('gear', START_GEAR); /** Steigung, die der Trainer nachbilden soll, vor seiner Grenze */ load = 0;
   private own = load('eigengang', OWN); private owns: number[] = []; private roll = 0;
   mode: 'grade' | 'erg' = 'grade'; manual = 0; erg = load('erg', 150);
@@ -265,7 +265,7 @@ class Session extends Store {
   private tick() {
     const now = Date.now(); if (this.status !== 'running') { if (this.status === 'paused') trainer.pump(); return; }
     let dt = Math.min(5, (now - this.last) / 1000); this.last = now;
-    if (this.demo) { this.simulate(); dt *= DEMO_SPEED; }
+    if (this.demo) { if (now < this.wartetBis) { this.emit(); return; } this.simulate(); dt *= DEMO_SPEED; }
     if (this.device.state !== 'on') { this.emit(); return; } // Zeit läuft nur mit Verbindung
     trainer.pump(); if (this.sport === 'bike' && this.gears) this.measure(dt);
     const w = this.power ?? 0, before = this.v, s = this.settings;

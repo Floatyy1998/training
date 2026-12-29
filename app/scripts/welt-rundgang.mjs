@@ -14,6 +14,7 @@ import { chromium } from 'playwright-core';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { mock } from './mock.mjs';
+import { bildplatz } from './schlange.mjs';
 
 // Stellen stammen aus `node scripts/welt-rundgang.mjs stellen` (dichteste Bebauung, Wasserquerungen, Höhenprofil), von Hand ergänzt.
 export const REGIONEN = {
@@ -136,7 +137,7 @@ export const KURZ = [
 
 const WELT = ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'];
 /** `ungebremst`: ohne Bildschirmtakt, dann ist die Bildzeit die wahre Rechenzeit je Bild (sonst endet sie beim Takt des Bildschirms). Lastet die Grafikkarte voll aus. */
-export const starte = (ungebremst = process.argv.includes('--ungebremst')) => chromium.launch({ channel: 'chrome', args: ungebremst ? [...WELT, '--disable-frame-rate-limit', '--disable-gpu-vsync'] : WELT });
+export const starte = async (ungebremst = process.argv.includes('--ungebremst')) => { await bildplatz(600000); return chromium.launch({ channel: 'chrome', args: ungebremst ? [...WELT, '--disable-frame-rate-limit', '--disable-gpu-vsync'] : WELT }); };
 export const flag = (name, vor = null) => { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : vor; };
 const OHNE_WERT = ['--ungebremst', '--ganz'];
 export const frei = () => process.argv.slice(2).filter((a, i, l) => !a.startsWith('--') && !((l[i - 1] ?? '').startsWith('--') && !OHNE_WERT.includes(l[i - 1])));

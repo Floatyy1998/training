@@ -34,7 +34,7 @@ export function builder(scale = 0): Builder {
  * roof Dachziegel (Farbe des Dachs, etwa rgb('#8a5a4a')), trim glatte Farbe ohne Foto für Holz, Lack und Zierrat, metal blankes oder lackiertes Metall, glass Fensterglas (.6 bis 1.1 grau) */
 export type Kit = { plaster: Builder; trim: Builder; glass: Builder; concrete: Builder; brick: Builder; stone: Builder; roof: Builder; metal: Builder };
 /** Meter je Wiederholung des Fotos, je Material */
-export const SCALE = { plaster: 2.6, trim: 0, glass: 0, concrete: 4, brick: 2.6, stone: 5, roof: 2.4, metal: 0 } as const;
+export const SCALE = { plaster: 2.6, trim: 0, glass: 0, concrete: 4, brick: 2.6, stone: 3, roof: 2.4, metal: 0 } as const;
 export const kit = (): Kit => ({ plaster: builder(SCALE.plaster), trim: builder(), glass: builder(), concrete: builder(SCALE.concrete), brick: builder(SCALE.brick), stone: builder(SCALE.stone), roof: builder(SCALE.roof), metal: builder() });
 
 /** Ort und Richtung eines Bauwerks: Ursprung in der Welt, dazu die Richtung der eigenen x-Achse (Länge 1). Die eigene z-Achse steht quer dazu: (-uz, ux) */

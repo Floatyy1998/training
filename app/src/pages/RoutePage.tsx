@@ -7,6 +7,7 @@ import { goodStreet, hasStreet } from '../lib/street';
 import { at, climbs } from '../lib/geo';
 import { km, num, time } from '../lib/format';
 import { Profile } from '../components/Profile';
+import { Weltmarke } from '../components/Weltmarke';
 import { Avatar, Confirm, Fig, Note, Seg, useLoad } from '../components/ui';
 const MapView = lazy(() => import('../components/MapView'));
 export function RoutePage() {
@@ -14,7 +15,7 @@ export function RoutePage() {
   const r = useLoad(() => account.route(key), [key, a.uid]), times = useLoad(async () => { const x = await account.route(key); return x && a.uid ? account.times(key, x.sport) : []; }, [key, a.uid, a.friends.length]);
   if (!r.v) return <main className="page">{r.busy ? <p className="dim">Lädt</p> : <><h1>Diese Strecke ist nicht verfügbar.</h1><p>Sie wurde gelöscht oder ist privat. <Link to="/strecken">Alle Strecken</Link></p></>}</main>;
   const x = r.v, t = toInfo(x).track, p = d === null ? null : at(t, d), mine = x.uid !== null && x.uid === a.uid, cl = climbs(t), run = (f: () => Promise<unknown>) => f().then(() => r.reload(), e => setErr(failText(e)));
-  return <main className="page"><div className="titlerow"><div><h1>{x.name}</h1><p className="dim">{x.uid === null ? x.place : 'von ' + a.who(x.uid).name}</p></div><Link className="btn main big" to={'/fahren?strecke=' + key}>{x.sport === 'bike' ? 'Strecke fahren' : 'Strecke laufen'}</Link></div>
+  return <main className="page"><div className="titlerow"><div><h1>{x.name}</h1><p className="dim">{x.uid === null ? x.place : 'von ' + a.who(x.uid).name}</p><Weltmarke k={key} /></div><Link className="btn main big" to={'/fahren?strecke=' + key}>{x.sport === 'bike' ? 'Strecke fahren' : 'Strecke laufen'}</Link></div>
     <dl className="figs wide"><Fig k="Länge" v={km(x.len)} u="km" /><Fig k="Bergauf" v={num(x.up)} u="m" /><Fig k="Höchster Punkt" v={num(x.top)} u="m" /><Fig k="Steilste Stelle" v={num(t.g.reduce((m, g) => Math.max(m, g), 0), 1)} u="%" /></dl>
     <Suspense fallback={<div className="map tall" />}><MapView track={t} className="tall" onFly={setD} icon={x.sport} pins={p ? [{ id: 'me', ...p, color: '#d5dce8', name: '', me: true }] : []} /></Suspense>
     <Profile track={t} pos={d} className="tall" onScrub={setD} /><p className="dim readout">{p && d !== null ? `Kilometer ${km(d)}: ${num(p.g, 1)} % Steigung auf ${num(p.ele)} m` : 'Fahr mit dem Zeiger über das Profil, um Steigung und Höhe zu sehen.'}</p>

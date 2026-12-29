@@ -51,14 +51,16 @@ const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(posit
 const DEPTH = /* glsl */`
   uniform sampler2D tDepth; uniform vec4 proj; uniform vec2 nf;
   float metres(float d, vec2 r) { return r.x * r.y / (r.y - (r.y - r.x) * d); }
-  vec3 place(vec2 uv) { float z = metres(texture2D(tDepth, uv).r, nf); return vec3((uv * 2. - 1. + proj.zw) / proj.xy * z, -z); }`;
+  vec3 place(vec2 uv) { float z = metres(textureLod(tDepth, uv, 0.).r, nf); return vec3((uv * 2. - 1. + proj.zw) / proj.xy * z, -z); }`;
 // Wie viel Himmel sieht jede Stelle? Sucht in mehreren Richtungen den Horizont der Umgebung ab (nach Jimenez: "Practical Realtime Strategies for Accurate Indirect Occlusion")
 const AO = (slices: number, steps: number) => /* glsl */`
   ${DEPTH} uniform vec2 res; uniform float radius; uniform float reach; varying vec2 vUv;
   const float PI = 3.14159265, HPI = 1.57079633;
   float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
   void main() {
-    float d0 = texture2D(tDepth, vUv).r; vec3 p = place(vUv); float z = -p.z, rpx = radius * proj.y * res.y * .5 / z;
+    // Tiefe als Median aus fünf Bildpunkten: ein einzelner verirrter Punkt (haarfeine Naht) wäre sonst nach dem Glätten ein dunkler Fleck. Auf ebenen Flächen und an Kanten ändert das nichts
+    vec2 e = 1. / res; float m0 = texture2D(tDepth, vUv).r, m1 = texture2D(tDepth, vUv - vec2(e.x, 0.)).r, m2 = texture2D(tDepth, vUv + vec2(e.x, 0.)).r, m3 = texture2D(tDepth, vUv - vec2(0., e.y)).r, m4 = texture2D(tDepth, vUv + vec2(0., e.y)).r, lo = max(min(m1, m2), min(m3, m4)), hi = min(max(m1, m2), max(m3, m4));
+    float d0 = max(min(m0, lo), min(max(m0, lo), hi)), z = metres(d0, nf); vec3 p = vec3((vUv * 2. - 1. + proj.zw) / proj.xy * z, -z); float rpx = radius * proj.y * res.y * .5 / z;
     if (d0 >= .999999 || z > reach || rpx < 1.3) { gl_FragColor = vec4(1., min(z, 6e4), 0., 1.); return; }
     rpx = min(rpx, 90.); vec2 px = 1. / res;
     vec3 l = place(vUv - vec2(px.x, 0.)), r = place(vUv + vec2(px.x, 0.)), dn = place(vUv - vec2(0., px.y)), up = place(vUv + vec2(0., px.y));
@@ -83,7 +85,7 @@ const AO = (slices: number, steps: number) => /* glsl */`
 const BLUR = /* glsl */`
   uniform sampler2D tAo; uniform vec2 dir; varying vec2 vUv;
   void main() { vec2 c = texture2D(tAo, vUv).rg; float sum = c.r * .2, w = .2;
-    for (int i = 1; i <= 3; i++) { float g = i == 1 ? .19 : i == 2 ? .13 : .08; for (int s = -1; s <= 1; s += 2) { vec2 t = texture2D(tAo, vUv + dir * float(i * s)).rg; float k = g * max(0., 1. - abs(t.g - c.g) / (c.g * .09 + .04)); sum += t.r * k; w += k; } }
+    for (int i = 1; i <= 3; i++) { float g = i == 1 ? .19 : i == 2 ? .13 : .08; for (int s = -1; s <= 1; s += 2) { vec2 t = textureLod(tAo, vUv + dir * float(i * s), 0.).rg; float k = g * max(0., 1. - abs(t.g - c.g) / (c.g * .09 + .04)); sum += t.r * k; w += k; } }
     gl_FragColor = vec4(sum / w, c.g, 0., 1.); }`;
 // Leuchten: helle Stellen herausziehen und in immer kleineren Bildern weich verteilen
 const DOWN = (first: boolean) => /* glsl */`
@@ -116,8 +118,8 @@ const FINAL = (tone: string) => /* glsl */`
     float seen = 1., fogged = 0.; float df = twoStages > 0. ? texture2D(tFar, vUv).r : 1., z = dn < .999999 ? metres(dn, nf) : df < .999999 ? metres(df, nfFar) : -1.;
     if (ao > 0. && dn < .999999) { // Eckenschatten aus dem halb so großen Bild holen, dabei nur Nachbarn in ähnlicher Tiefe nehmen
       vec2 q = vUv * aoRes - .5, f = fract(q), b = (floor(q) + .5) / aoRes, st = 1. / aoRes; float sum = 0., w = 0.;
-      for (int i = 0; i < 4; i++) { vec2 o = vec2(float(i - i / 2 * 2), float(i / 2)); vec2 t = texture2D(tAo, b + o * st).rg; float k = (o.x > .5 ? f.x : 1. - f.x) * (o.y > .5 ? f.y : 1. - f.y) * max(.02, 1. - abs(t.g - z) / (z * .1 + .05)); sum += t.r * k; w += k; }
-      float v = pow(sum / w, 2.), y = dot(c, LUM); v = mix(1., v, ao * (1. - .45 * smoothstep(.55, 1.5, y))); seen = v;
+      for (int i = 0; i < 4; i++) { vec2 o = vec2(float(i - i / 2 * 2), float(i / 2)); vec2 t = textureLod(tAo, b + o * st, 0.).rg; float k = (o.x > .5 ? f.x : 1. - f.x) * (o.y > .5 ? f.y : 1. - f.y) * max(.02, 1. - abs(t.g - z) / (z * .1 + .05)); sum += t.r * k; w += k; }
+      float v = pow(sum / w, 2.), y = dot(c, LUM); /* Auch in der tiefsten Ecke kommt noch Licht von den Wänden zurück: nie unter .3, sonst werden Türschwellen und Laibungen schwarz */ v = sqrt(v * v + .09 * (1. - v)); /* Was schon im Schatten liegt und dazu gebacken abgedunkelt ist, wird nicht noch einmal voll abgedunkelt */ v = mix(1., v, ao * (1. - .45 * smoothstep(.55, 1.5, y)) * (.4 + .6 * smoothstep(.008, .06, y))); seen = v;
       vec3 alb = clamp(c * .9, 0., .9), ma = 2.0404 * alb - .3324, mb = -4.7951 * alb + .6417, mc = 2.7552 * alb + .6903; c *= max(vec3(v), ((v * ma + mb) * v + mc) * v); // helle Flächen werfen Licht zurück: ihre Ecken werden weniger dunkel
     }
     if (haze.x > 0. && z > 0.) { // Dunst: je weiter weg und je tiefer, desto mehr Luft liegt dazwischen

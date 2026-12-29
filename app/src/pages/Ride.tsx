@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState, type CSSProperties } from
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { belt, clicker, hasBluetooth, strap, trainer } from '../lib/ble';
 import { RATIOS } from '../lib/gears';
-import { account, classics, failText, GROUPS, toInfo, type RouteDoc } from '../lib/data';
+import { account, classics, failText, GROUPS, petNow, toInfo, type RouteDoc } from '../lib/data';
 import { at, interp, length } from '../lib/geo';
 import { easing } from '../lib/pace';
 import { km, num, pace, time } from '../lib/format';
@@ -22,6 +22,7 @@ import type { Pin } from '../components/MapView';
 import Scene from '../components/Scene';
 import type { Rider } from '../components/World';
 import { Where } from '../components/Where';
+import { PetPick } from '../components/PetPick';
 import { PulseFigs, ZoneNow } from '../components/HrZones';
 
 export function Ride() {
@@ -113,6 +114,7 @@ function Setup() {
         {s.workout && !z2 && <><Plan steps={unfold(s.workout.b)} ftp={s.settings.ftp} /><p className="dim">Der Trainer hält die Watt des Plans. {s.route && 'Die Steigung bestimmt dann nur dein Tempo, nicht den Widerstand.'}</p></>}
         <Link to="/trainings">Trainings ansehen und bearbeiten</Link></section>
     </div>
+    <PetPick />
     <div className="startbar"><button className="btn main huge" disabled={dev.state !== 'on' || !!wanted || lack.length > 0} onClick={() => s.begin()}>{bike ? 'Losfahren' : 'Loslaufen'}</button>
       <button className="btn huge" onClick={() => s.begin(true)} disabled={dev.state === 'on' || !!wanted || !!z2 && !s.settings.hrMax}>Vorführung starten</button>
       <p className="dim">{wanted ? 'Die Strecke lädt noch.' : dev.state === 'on' ? lack.length ? `Für True Zone 2 fehlt noch ${lack.join(' und ')}.` : 'Alles bereit.' : `Zum Start fehlt noch ${bike ? 'der Radtrainer' : 'das Laufband'}. Die Vorführung zeigt alles ohne Gerät, ${DEMO_SPEED}-mal so schnell.`}</p></div>
@@ -148,11 +150,11 @@ function Cockpit() {
   const [msg, setMsg] = useState('');
   const bike = s.sport === 'bike', dev = bike ? trainer : belt, w = s.power, c = s.cadence, target = s.target, t = s.route?.track;
   const color = target !== null ? zoneColor(target, s.settings.ftp) : gradeColor(s.grade), gap = s.ghostGap, climb = t ? s.climb : null;
-  const mates = a.liveNow.filter(l => s.route && l.routeKey === s.route.key && l.sport === s.sport).map(l => { const g = a.where(l, s.total); return { d: g.d, v: l.still ? 0 : g.v, p: a.who(l.uid) }; });
+  const mates = a.liveNow.filter(l => s.route && l.routeKey === s.route.key && l.sport === s.sport).map(l => { const g = a.where(l, s.total); return { d: g.d, v: l.still ? 0 : g.v, p: a.who(l.uid), pet: l.pet }; });
   const runners: Runner[] = [...(s.ghost ? [{ d: s.ghostDist, color: s.ghost.color, name: s.ghost.name }] : []), ...mates.map(m => ({ d: m.d, color: m.p.color, name: m.p.name }))];
   const pins: Pin[] = t ? [...(s.ghost ? [{ id: 'ghost', ...at(t, s.ghostDist), color: s.ghost.color, name: s.ghost.name, ghost: true }] : []), ...mates.map(m => ({ id: m.p.uid, ...at(t, m.d), color: m.p.color, name: m.p.name })), { id: 'me', ...at(t, s.dist), color: '#d5dce8', name: 'Du', me: true, icon: s.sport }] : [];
-  const moving = s.status === 'running' && !s.autoPaused && dev.state === 'on' ? s.v * (s.demo ? DEMO_SPEED : 1) : 0;
-  const riders: Rider[] = [...(s.ghost ? [{ id: 'ghost', d: s.ghostDist, color: s.ghost.color, name: s.ghost.name, sport: s.sport, ghost: true, look: s.ghost.name === 'Deine Bestzeit' ? a.profile?.look : a.friends.find(f => f.name === s.ghost!.name && f.color === s.ghost!.color)?.look }] : []), ...mates.map(m => ({ id: m.p.uid, d: m.d, v: m.v, color: m.p.color, name: m.p.name, sport: s.sport, look: m.p.look })), { id: 'me', d: s.dist, v: moving, color: a.profile?.color ?? '#d5dce8', name: 'Du', sport: s.sport, me: true, look: a.profile?.look, cad: bike && moving ? c : null }];
+  const moving = s.status === 'running' && !(s.demo && Date.now() < s.wartetBis) && !s.autoPaused && dev.state === 'on' ? s.v * (s.demo ? DEMO_SPEED : 1) : 0;
+  const riders: Rider[] = [...(s.ghost ? [{ id: 'ghost', d: s.ghostDist, color: s.ghost.color, name: s.ghost.name, sport: s.sport, ghost: true, look: s.ghost.name === 'Deine Bestzeit' ? a.profile?.look : a.friends.find(f => f.name === s.ghost!.name && f.color === s.ghost!.color)?.look }] : []), ...mates.map(m => ({ id: m.p.uid, d: m.d, v: m.v, color: m.p.color, name: m.p.name, sport: s.sport, pet: m.pet, look: m.p.look })), { id: 'me', ...(petNow() ? { pet: petNow() } : {}), d: s.dist, v: moving, color: a.profile?.color ?? '#d5dce8', name: 'Du', sport: s.sport, me: true, look: a.profile?.look, cad: bike && moving ? c : null }];
   const wide = useWide(), [dark, setDark] = useState(false); useEffect(() => { scrollTo(0, 0); }, []);
   const st = s.steps[s.step], nx = s.steps[s.step + 1];
   const most = bike ? trainer.maxG : s.maxSlope, over = !!t && (bike || most > 0) && !s.demo && dev.state === 'on' && (bike ? s.load : s.grade) > most + .5 && !(bike && target !== null), wantInc = !bike && t ? Math.round(Math.max(0, Math.min(most, s.grade)) * 2) / 2 : null, setInc = belt.incline;

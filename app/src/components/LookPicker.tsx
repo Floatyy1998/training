@@ -1,8 +1,11 @@
 // „Deine Figur": so sieht man in der 3D-Welt aus. Links dreht sich die Figur, rechts wählt man Mensch, Hautton, Schnitt, Muster und Farben. Jede Änderung wird gleich gespeichert
+import { weltdatei } from '../lib/weltquelle';
 import { useEffect, useRef, useState } from 'react';
 import { DirectionalLight, Group, HemisphereLight, NeutralToneMapping, PerspectiveCamera, PMREMGenerator, Scene, SRGBColorSpace, WebGLRenderer } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { figure, type Figure } from '../lib/avatar';
+import { entpackenAn } from '../lib/entpacken';
+entpackenAn();
 import { account, failText } from '../lib/data';
 import { decode, encode, KIT_COLORS, PATTERNS, PEOPLE, TONES, type Look } from '../lib/look';
 import { session } from '../lib/session';
@@ -10,7 +13,7 @@ import { useStore } from '../lib/store';
 import { Seg } from './ui';
 
 type Sport = 'bike' | 'run';
-const DIR = import.meta.env.BASE_URL + 'models/people/', NAMES = ['Weiß', 'Silber', 'Grau', 'Schwarz', 'Nachtblau', 'Blau', 'Hellblau', 'Violett', 'Pink', 'Rot', 'Orange', 'Gelb', 'Sand', 'Altrosa', 'Stahlblau', 'Braun'];
+const DIR = weltdatei('models/people/'), NAMES = ['Weiß', 'Silber', 'Grau', 'Schwarz', 'Nachtblau', 'Blau', 'Hellblau', 'Violett', 'Pink', 'Rot', 'Orange', 'Gelb', 'Sand', 'Altrosa', 'Stahlblau', 'Braun'];
 
 /** Die drehende Figur. Sie lässt sich mit dem Finger oder der Maus drehen. Eine neue Figur ersetzt die alte erst, wenn sie fertig geladen ist */
 function Preview({ look, sport, color }: { look: Look; sport: Sport; color: string }) {
@@ -65,7 +68,7 @@ export default function LookPicker() {
     <div className="lookstage"><Preview look={look} sport={sport} color={color} /><Seg label="Sportart der Vorschau" value={sport} set={setSport} items={[['bike', 'Auf dem Rad'], ['run', 'Beim Laufen']]} />
       <p className="dim" role="status">{state === 'saving' ? 'Speichert' : state === 'saved' ? 'Gespeichert. Freunde sehen dich jetzt so.' : state ? `Das Speichern hat nicht geklappt. ${state}` : 'Zieh an der Figur, um sie zu drehen.'}</p></div>
     <div className="lookopts">
-      <div className="lookrow"><h3>Wer bist du?</h3><div className="lookpeople" role="group" aria-label="Figur wählen">{PEOPLE.map((p, i) => <button type="button" key={p.id} aria-pressed={p.id === look.person} aria-label={`${p.g === 'f' ? 'Frau' : 'Mann'} ${i % 8 + 1}`} onClick={() => set({ person: p.id })}><img src={`${DIR}${p.id}.webp`} alt="" loading="lazy" width={80} height={100} /></button>)}</div></div>
+      <div className="lookrow"><h3>Wer bist du?</h3><div className="lookpeople" role="group" aria-label="Figur wählen">{PEOPLE.map((p, i) => <button type="button" key={p.id} aria-pressed={p.id === look.person} aria-label={`${p.g === 'f' ? 'Frau' : 'Mann'} ${i % 8 + 1}`} onClick={() => set({ person: p.id })}><img crossOrigin="anonymous" src={`${DIR}${p.id}.webp`} alt="" loading="lazy" width={80} height={100} /></button>)}</div></div>
       {pair('Hautton', String(look.tone), TONES.map((t, i) => [String(i), t]), v => set({ tone: +v }))}
       {bike ? <>{pair('Ärmel', look.long ? '1' : '0', [['0', 'Kurz'], ['1', 'Lang']], v => set({ long: v === '1' }))}{pair('Brille', look.glasses ? '1' : '0', [['1', 'Mit Brille'], ['0', 'Ohne']], v => set({ glasses: v === '1' }))}</>
         : <>{pair('Oberteil', look.singlet ? '1' : '0', [['0', 'Shirt'], ['1', 'Trägerhemd']], v => set({ singlet: v === '1' }))}{pair('Hose', look.tights ? '1' : '0', [['0', 'Kurz'], ['1', 'Lang']], v => set({ tights: v === '1' }))}{pair('Kappe', look.cap ? '1' : '0', [['0', 'Ohne'], ['1', 'Mit Kappe']], v => set({ cap: v === '1' }))}</>}

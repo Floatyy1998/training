@@ -1,0 +1,15 @@
+// Überdachte Ladenstraßen und Gehwege an unseren Strecken (Overture Straßen, Marke is_covered). Die Straßenkarte ist mit bis zu 0,7 MB je Kachel zu schwer für unterwegs, deshalb liegt das Ergebnis fertig in ueberdacht.json
+import daten from './ueberdacht.json' with { type: 'json' };
+export type Ueberdacht = { /** dach: von Fassade zu Fassade über der Straße. gehweg: nur über dem Gehweg, die Linie ist dessen Mitte */ art: 'dach' | 'gehweg'; /** Meter quer zur Linie */ breite: number; /** Breite ist angenommen, die echten Fassaden entscheiden */ geschaetzt: boolean; /** Die Gebäudekarte kennt dieses Dach als Umriss mit class roof */ umriss: boolean; /** x, z in Metern ab der Nordwestecke der Kachel, an ihrem Rand abgeschnitten */ linie: [number, number][]; /** Länge in Metern */ laenge: number };
+type Roh = { art: string; breite: number; geschaetzt?: number; umriss?: number; linie: number[][] };
+/** Dächer in einer Kachel der Stufe 14, seite ist ihre Kantenlänge in Metern. Ohne Eintrag: leere Liste */
+export function ueberdachtIn(x: number, y: number, seite: number): Ueberdacht[] {
+  const N = 16384, roh = (daten as Record<string, Roh[]>)[`${x}/${y}`] ?? [];
+  return roh.map(r => { const linie = r.linie.map(([lat, lon]) => [((lon + 180) / 360 * N - x) * seite, ((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * N - y) * seite] as [number, number]); return { art: r.art === 'gehweg' ? 'gehweg' : 'dach', breite: r.breite, geschaetzt: !!r.geschaetzt, umriss: !!r.umriss, linie, laenge: linie.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - linie[i][0], q[1] - linie[i][1]), 0) }; });
+}
+/** Ist dieser Umriss (Meter in der Kachel) selbst nur das Dach über der Ladenstraße oder dem Gehweg? Dann baut worldarkade.ts es, und aus dem Umriss darf weder ein zweites Dach noch ein Haus werden. Ein Kaufhaus, durch das die Straße läuft, ist viel größer als sein Stück Weg und bleibt */
+export function nurDach(liste: Ueberdacht[], r: [number, number][]): boolean {
+  let F = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { F += r[j][0] * r[i][1] - r[i][0] * r[j][1]; x0 = Math.min(x0, r[i][0]); x1 = Math.max(x1, r[i][0]); y0 = Math.min(y0, r[i][1]); y1 = Math.max(y1, r[i][1]); } F = Math.abs(F / 2);
+  const drin = (x: number, y: number) => { if (x < x0 || x > x1 || y < y0 || y > y1) return false; let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > y !== r[j][1] > y && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
+  return liste.some(u => { if (!u.umriss) return false; let innen = 0; for (let i = 1; i < u.linie.length; i++) { const [a, b] = [u.linie[i - 1], u.linie[i]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(l / 2)); for (let q = 0; q < n; q++) if (drin(a[0] + (b[0] - a[0]) * (q + .5) / n, a[1] + (b[1] - a[1]) * (q + .5) / n)) innen += l / n; } return innen > 2 && F < innen * u.breite * 2.5 + 20; });
+}

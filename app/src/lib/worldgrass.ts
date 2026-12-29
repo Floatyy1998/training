@@ -14,11 +14,23 @@ export const GRASS = {
   wiese: { high: .34, vary: .5, wide: .013, dense: 1, tuft: 5, clump: .07, soft: .85, tip: [1.2, 1.27, .88], dryShare: .12, dry: [.3, .25, .1], flowers: .02, palette: [1, 2, 3, 2, 8, 4, 1], ears: .012, ear: 9, herbs: .1 },
   alm: { high: .19, vary: .55, wide: .012, dense: 1.4, tuft: 5, clump: .06, soft: .75, tip: [1.18, 1.26, .86], dryShare: .07, dry: [.3, .25, .1], flowers: .03, palette: [2, 16, 1, 5, 7, 13, 3], ears: .006, ear: 9, herbs: .16 },
   rasen: { high: .065, vary: .25, wide: .009, dense: 1.6, tuft: 3, clump: .06, soft: .45, tip: [1.14, 1.2, .9], dryShare: .02, dry: [.3, .26, .12], flowers: .004, palette: [1, 8], ears: 0, ear: 9, herbs: .05 },
-  steppe: { high: .55, vary: .5, wide: .009, dense: .55, tuft: 9, clump: .09, soft: .9, tip: [1.4, 1.34, 1], dryShare: .75, dry: [.42, .33, .14], flowers: 0, palette: [], ears: .07, ear: 12, herbs: 0 },
+  steppe: { high: .55, vary: .5, wide: .009, dense: .55, tuft: 9, clump: .09, soft: .9, tip: [1.4, 1.34, 1], dryShare: .75, dry: [.4, .32, .14], flowers: 0, palette: [], ears: .02, ear: 12, herbs: 0 },
   tundra: { high: .1, vary: .5, wide: .007, dense: 1, tuft: 7, clump: .07, soft: .6, tip: [1.18, 1.14, .84], dryShare: .35, dry: [.3, .25, .13], flowers: .014, palette: [15, 1, 16], ears: 0, ear: 9, herbs: .06 },
   schilf: { high: 1.9, vary: .25, wide: .024, dense: .65, tuft: 3, clump: .12, soft: .38, tip: [1.3, 1.32, .9], dryShare: .4, dry: [.46, .38, .2], flowers: 0, palette: [], ears: .3, ear: 10, herbs: 0 },
   reis: { high: .48, vary: .12, wide: .012, dense: 1.3, tuft: 6, clump: .05, soft: .7, tip: [1.24, 1.42, .8], dryShare: 0, dry: [.3, .26, .12], flowers: 0, palette: [], ears: .1, ear: 11, herbs: 0 },
+  /* Ichu: feste Horste aus vielen steifen, feinen Halmen, blass strohfarben, unten dunkler */ ichu: { high: .36, vary: .4, wide: .006, dense: .3, tuft: 24, clump: .055, soft: .55, tip: [1.45, 1.37, 1.08], dryShare: .85, dry: [.48, .385, .19], flowers: 0, palette: [], ears: 0, ear: 12, herbs: 0 },
+  /* Rand des Bergregenwalds: breite Gräser und Blattrosetten, kaum Blüten */ nebelwald: { high: .4, vary: .55, wide: .017, dense: .85, tuft: 5, clump: .08, soft: .9, tip: [1.14, 1.22, .84], dryShare: .05, dry: [.24, .21, .1], flowers: .002, palette: [5, 13, 5], ears: .008, ear: 9, herbs: .3 },
+  /* Wiese außerhalb Europas: ohne Mohn, Kornblumen und Margeriten, nur hier und da Löwenzahn */ gras: { high: .3, vary: .5, wide: .013, dense: 1, tuft: 5, clump: .07, soft: .85, tip: [1.18, 1.25, .88], dryShare: .12, dry: [.3, .25, .1], flowers: .005, palette: [8, 14, 5], ears: .012, ear: 9, herbs: .16 },
+  /* Waldboden: lichtes, niedriges Kraut im Schatten, fast keine Blüten */ waldboden: { high: .15, vary: .6, wide: .009, dense: .4, tuft: 4, clump: .07, soft: .8, tip: [1.08, 1.18, .82], dryShare: .1, dry: [.2, .16, .08], flowers: .0006, palette: [13], ears: 0, ear: 9, herbs: .32 },
+  /* Zwergbambus (Sasa) im Schatten der Zedern in Japan: breite, steife Blätter in Trupps */ sasa: { high: .32, vary: .45, wide: .023, dense: .34, tuft: 3, clump: .1, soft: .35, tip: [1.06, 1.15, .78], dryShare: .06, dry: [.34, .3, .15], flowers: 0, palette: [], ears: 0, ear: 9, herbs: .16 },
+  /* Polstermoor im Hochland: kurz, dicht, grün */ polster: { high: .05, vary: .3, wide: .009, dense: 1.6, tuft: 4, clump: .05, soft: .3, tip: [1.1, 1.16, .84], dryShare: .1, dry: [.3, .26, .13], flowers: 0, palette: [], ears: 0, ear: 9, herbs: .04 },
 } satisfies Record<string, GrassKind>;
+
+/** Die Sorten einer Gegend in der Reihenfolge, die das Bodenbild nennt (Wiese, Alm, Rasen, Steppe, Tundra, Schilf, Reis, Wüste, Waldboden). style: Nummer aus worldstyle.ts. Im Hochland der Anden ist die Steppe Ichu und das Feuchtgebiet ein Polstermoor, in den feuchten Tropen wächst statt der Blumenwiese das Gras am Waldrand */
+export function sorten(style: number, lat: number, high: number): GrassKind[] {
+  const anden = style === 20 && high > 2900, tropen = !anden && Math.abs(lat) < 24 && high < 2900 && style !== 10, europa = [0, 1, 2, 3, 4, 5, 6, 15, 16].includes(style);
+  return [tropen ? GRASS.nebelwald : anden ? GRASS.ichu : europa ? GRASS.wiese : GRASS.gras, tropen ? GRASS.nebelwald : anden ? GRASS.polster : GRASS.alm, GRASS.rasen, anden ? GRASS.ichu : GRASS.steppe, anden ? GRASS.ichu : GRASS.tundra, GRASS.schilf, GRASS.reis, GRASS.steppe, tropen ? GRASS.nebelwald : style === 7 || style === 14 ? GRASS.sasa : GRASS.waldboden];
+}
 
 /** Auskunft über den Boden an einem Ort. Schreibt in out: [0] Höhe y, [1] Grasmenge 0 bis 1, [2..4] Farbe des Bodens (lineares RGB, so wie der Boden sie zeigt),
  *  [5] Sorte (Nummer in kinds), [6] und [7] Normale des Geländes in x und z. spread: Kantenlänge der Fläche in Metern, für die die Auskunft gilt
@@ -34,8 +46,8 @@ type Ring = { /** Radius in Metern */ r: number; /** Kantenlänge einer Kachel *
 export const GRASS_TIERS: Record<Tier, Ring[]> = {
   0: [],
   1: [{ r: 11, cell: 5.5, per: 30, seg: 2, tuft: 2 }],
-  2: [{ r: 11, cell: 5.5, per: 100, seg: 3, tuft: 1 }, { r: 40, cell: 13.34, per: 9, seg: 1, tuft: 1.5 }],
-  3: [{ r: 7, cell: 3.5, per: 330, seg: 5, tuft: 1 }, { r: 21, cell: 7, per: 60, seg: 3, tuft: 1 }, { r: 64, cell: 16, per: 7, seg: 2, tuft: 1.5 }],
+  2: [{ r: 11, cell: 4.4, per: 80, seg: 2, tuft: 1 }, { r: 34, cell: 11.34, per: 8, seg: 1, tuft: 1.5 }],
+  3: [{ r: 7, cell: 2.8, per: 330, seg: 4, tuft: 1 }, { r: 20, cell: 5, per: 60, seg: 2, tuft: 1 }, { r: 50, cell: 12.5, per: 7, seg: 1, tuft: 1.5 }],
 };
 // Je Stufe: wie dunkel der Boden unter den Halmen wird und in welchem Umkreis, und wie viele Bodenabfragen je Bild erlaubt sind
 const UNDER = [0, .25, .7, .9], UNDER_R = [0, 9, 16, 26], BUDGET = [0, 800, 1500, 2000];
@@ -45,8 +57,8 @@ attribute vec4 aRoot; attribute vec4 aCol; attribute vec4 aTip; attribute vec4 a
 uniform float uTime; uniform vec4 uWind; uniform vec3 uFocus; uniform vec4 uFade; uniform vec3 uLod;
 varying vec3 vGrass; varying vec2 vGrassT; varying vec4 vHead;
 // Breite der Blütenbilder in Metern und wie viel länger als breit (Rispen)
-const float G_SIZE[16] = float[16](0.034, 0.022, 0.03, 0.058, 0.024, 0.036, 0.026, 0.038, 0.014, 0.1, 0.05, 0.05, 0.032, 0.042, 0.034, 0.03);
-const float G_LONG[16] = float[16](1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 5.5, 3.2, 3.0, 4.0, 1.0, 1.0, 1.0, 1.0);
+const float G_SIZE[16] = float[16](0.034, 0.022, 0.03, 0.058, 0.024, 0.036, 0.026, 0.038, 0.014, 0.1, 0.05, 0.013, 0.032, 0.042, 0.034, 0.03);
+const float G_LONG[16] = float[16](1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 5.5, 3.2, 3.0, 6.0, 1.0, 1.0, 1.0, 1.0);
 // Böen: breite Wellen, die mit dem Wind über das Land laufen
 float grassGust(vec2 p) { vec2 q = p - uWind.xy * uTime * uWind.w; float g = 0.5 + 0.5 * (sin(dot(q, vec2(0.11, 0.05))) * 0.5 + sin(dot(q, vec2(-0.047, 0.13)) + 1.7) * 0.3 + sin(dot(q, vec2(0.31, -0.23)) + 0.4) * 0.2); return smoothstep(0.25, 0.95, g); }
 `;
@@ -63,12 +75,12 @@ vec3 gPos = aRoot.xyz; gPos.xz += gDir * ((cos(gA0) - cos(gA)) / gK * gH) + gWd 
 vec3 gCam = cameraPosition - gPos; float gDist = length(gCam), gPix = gDist * uLod.y; vec2 gView = normalize(vec2(-gCam.z, gCam.x) + 0.00001);
 // Halme drehen sich ein Stück zur Kamera, sonst verschwinden die, die man von der Kante sieht. In der Ferne nie schmaler als ein Bildpunkt
 gSide = normalize(mix(gSide, gView * (dot(gSide, gView) < 0.0 ? -1.0 : 1.0), gLeaf ? 0.2 : 0.45));
-float gW = max(aCol.a * 0.16 * uLod.x, gPix) * gS * (gLeaf ? pow(sin(3.1416 * (0.05 + 0.95 * gT)), 0.7) : (0.62 + 0.38 * smoothstep(0.0, 0.3, gT)) * (1.0 - gT * gT * gT) * (gCard ? 0.45 : 1.0));
+/* Der Stängel trägt die Rispe bis oben und wird nie schmaler als knapp ein Bildpunkt, sonst schweben die Ähren */ float gW = max(aCol.a * 0.16 * uLod.x * (gCard ? 0.45 : 1.0), gPix * (gCard ? 0.8 : 1.0)) * gS * (gLeaf ? pow(sin(3.1416 * (0.05 + 0.95 * gT)), 0.7) : (0.62 + 0.38 * smoothstep(0.0, 0.3, gT)) * (gCard ? 1.0 - 0.35 * gT : 1.0 - gT * gT * gT));
 vHead = vec4(0.0);
 if (gHead > 0.5) { gW = 0.0;
   if (gCard) { // Blüte oder Rispe: ein kleines Bild auf dem Stängel. Blüten schauen schräg nach oben zur Kamera, Rispen stehen in der Verlängerung des Halms
-    int tile = int(gArt) - 1; bool ear = G_LONG[tile] > 1.5; float v = (gHead - 1.5) * 2.0, w = max(G_SIZE[tile] * (0.8 + 0.4 * aVar.z) * (0.5 + 0.5 * uLod.x), gPix * 2.2) * gS * (1.0 - uLod.z * smoothstep(uFade.w * 0.45, uFade.w * 0.9, gD)), len = w * G_LONG[tile];
-    vec3 up3 = ear ? normalize(vec3(gDir.x * 0.25 + gWd.x * 0.7, 1.0, gDir.y * 0.25 + gWd.y * 0.7)) : cross(vec3(gView.x, 0.0, gView.y), normalize(gCam / gDist + vec3(0.0, 0.75, 0.0)));
+    int tile = int(gArt) - 1; bool ear = G_LONG[tile] > 1.5; float v = (gHead - 1.5) * 2.0, gG0 = G_SIZE[tile] * (0.8 + 0.4 * aVar.z) * (ear ? 1.0 : 0.5 + 0.5 * uLod.x), gEnd = gS * (1.0 - uLod.z * smoothstep(uFade.w * 0.45, uFade.w * 0.9, gD)), w = max(gG0, gPix * (ear ? 1.0 : 2.2)) * gEnd, len = (ear ? gG0 * (0.65 + 0.7 * fract(aVar.z * 13.7)) * gEnd : w) * G_LONG[tile]; /* Rispen werden in der Ferne nicht länger, und jede steht anders */ vec2 gKipp = vec2(cos(aVar.z * 44.0), sin(aVar.z * 44.0)) * (0.1 + 0.6 * fract(aVar.z * 7.3));
+    vec3 up3 = ear ? normalize(vec3(gDir.x * 0.25 + gWd.x * 0.7 + gKipp.x, 1.0, gDir.y * 0.25 + gWd.y * 0.7 + gKipp.y)) : cross(vec3(gView.x, 0.0, gView.y), normalize(gCam / gDist + vec3(0.0, 0.75, 0.0)));
     gPos += up3 * ((ear ? v + 1.0 : v) * 0.5 * len); gSide = gView; gW = w;
     float ph = aVar.z * 6.2832; vec2 uv = vec2(position.x, v); if (!ear) uv = vec2(uv.x * cos(ph) - uv.y * sin(ph), uv.x * sin(ph) + uv.y * cos(ph));
     vHead = vec4(uv, 1.0, float(tile) + 0.49 * clamp(w / gPix / 6.0 - 0.35, 0.0, 1.0)); } }
@@ -128,7 +140,7 @@ function flowerSheet(): { tex: DataTexture; avg: Vector3[] } {
     () => { dot(0, 0, 44, '#84844e', 62); for (let i = 0; i < 260; i++) { const y = -58 + rnd() * 116, wx = 42 * Math.sqrt(Math.max(0, 1 - y * y / 3844)); dot((rnd() * 2 - 1) * wx, y, 9, pick(['#96945c', '#74763f', '#a39f68', '#666a3a', '#8a8652']), 2.2); } },
     () => { for (let i = 0; i < 90; i++) { const t = rnd(), x = -8 + 18 * t * t, y = 60 - 116 * t, s = rnd() < .72 ? 1 : -1, len = (6 + 22 * rnd()) * (1 - .55 * t); line(x, y, x + s * len, y - len * (.25 - .5 * rnd()) + 5, 2.4, pick(['#7a5e4e', '#9a7e62', '#b89c78', '#6c5244'])); } line(-8, 62, 10, -56, 2.6, '#8a7458'); },
     () => { g.beginPath(); g.moveTo(-18, 62); g.bezierCurveTo(-16, 10, -6, -44, 18, -50); g.bezierCurveTo(34, -52, 44, -34, 46, -14); g.lineWidth = 2.2; g.strokeStyle = '#a8a24a'; g.stroke(); for (let i = 0; i < 46; i++) { const t = .25 + .75 * rnd(), a = 1 - t, x = a * a * a * -18 + 3 * a * a * t * -16 + 3 * a * t * t * -6 + t * t * t * 18 + (t > .8 ? (t - .8) * 140 : 0), y = a * a * a * 62 + 3 * a * a * t * 10 + 3 * a * t * t * -44 + t * t * t * -50 + (t > .8 ? (t - .8) * 170 : 0); dot(x + (rnd() - .5) * 9, y + 4 + rnd() * 7, 5.2, pick(['#c8b848', '#b0a23c', '#d8c860', '#bcae44']), 2.3); } },
-    () => { line(0, 62, 0, -26, 2, '#c4b47c'); for (let i = 0; i < 18; i++) { const y = 26 - i * 3.6; for (const s of [-1, 1]) { line(s * 3, y, s * (9 + rnd() * 15), y - 24 - rnd() * 22, 1.3, '#cfc08a'); dot(s * 3.4, y, 4.4, pick(['#bca96e', '#a8965e', '#c8b67c']), 1.7); } } },
+    () => { line(0, 62, 0, -26, 2, '#94814f'); for (let i = 0; i < 18; i++) { const y = 26 - i * 3.6; for (const s of [-1, 1]) { line(s * 3, y, s * (9 + rnd() * 15), y - 24 - rnd() * 22, 1.3, '#a18d5a'); dot(s * 3.4, y, 4.4, pick(['#8f7c4a', '#7f6d42', '#9d8a57']), 1.7); } } },
     () => { ring(9, 6, 56, 15, '#c6c6b2', '#f1f1e7', .25, .35); ring(6, 4, 34, 12, '#d2d2c2', '#f5f5ed', .3, .3, .3); for (let i = 0; i < 6; i++) dot(Math.cos(i / 6 * TAU) * 7, Math.sin(i / 6 * TAU) * 7, 4.6, '#d6c64e'); dot(0, 0, 4.6, '#b6a636'); },
     () => { dot(0, 0, 20, '#dcdcd4'); for (let i = 0; i < 46; i++) { const a = i / 46 * TAU + rnd() * .1, r = 44 + rnd() * 9; line(Math.cos(a) * 6, Math.sin(a) * 6, Math.cos(a) * r, Math.sin(a) * r, 2.3, '#efefe9'); dot(Math.cos(a) * r, Math.sin(a) * r, 3.6, '#fbfbf7'); } dot(0, 0, 5, '#8a7a5a'); },
     () => { dot(0, 42, 6, '#6c6c3c'); for (let i = 0; i < 12; i++) { const a = rnd() * TAU, d = Math.sqrt(rnd()) * 24; dot(Math.cos(a) * d, Math.sin(a) * d - 4, 14 + rnd() * 8, i % 4 ? '#f7f7f3' : '#e4e4de'); } for (let i = 0; i < 40; i++) { const a = rnd() * TAU; line(Math.cos(a) * 26, Math.sin(a) * 26 - 4, Math.cos(a) * (40 + rnd() * 12), Math.sin(a) * (40 + rnd() * 12) - 4, 2.2, '#f3f3ef'); } },
@@ -147,7 +159,7 @@ function flowerSheet(): { tex: DataTexture; avg: Vector3[] } {
 /** Ein Halm als schmales Band aus seg Abschnitten, darüber zwei Reihen für das Blütenbild. x: Seite (-1, 1), y: Höhe 0 bis 1, darüber 1.5 und 2 */
 function bladeShape(seg: number): BufferGeometry {
   const rows = seg + 3, pos = new Float32Array(rows * 2 * 3), idx: number[] = [];
-  for (let i = 0; i < rows; i++) { const y = i <= seg ? i / seg : i === seg + 1 ? 1.5 : 2; pos.set([-1, y, 0, 1, y, 0], i * 6); if (i) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+  for (let i = 0; i < rows; i++) { const y = i <= seg ? i / seg : i === seg + 1 ? 1.5 : 2; pos.set([-1, y, 0, 1, y, 0], i * 6); /* Die Spitze ist ohne Breite: dort reicht ein Dreieck. Zwischen Spitze und Blütenbild ist nichts zu sehen, dort liegt keins */ if (i && i !== seg + 1) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2); if (i !== seg) idx.push(a + 1, a + 3, a + 2); } }
   // Die Normale rechnet der Shader selbst; ohne das Attribut würde three aber auf kantige Schattierung umschalten
   const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(pos.length).map((_, i) => i % 3 === 1 ? 1 : 0), 3)); g.setIndex(idx); return g;
 }
@@ -194,7 +206,7 @@ export function grassField(o: GrassOptions): GrassField {
       const many = herb ? 4 + Math.floor(rnd() * 4) : Math.max(1, Math.round((keep < 1 ? size : expect) * (.6 + .8 * r1))), reach = herb ? .012 : K.clump * wideR, shadeK = .8 + .4 * rnd(), warm = .88 + .28 * rnd(), out0 = rnd() * 6.283, dryL = Math.min(1.6, .5 + .5 * (gr * .3 + gg * .59 + gb * .11) / .16);
       let drift = 0, lead = 0, earK = 0;
       if (!herb && K.flowers > 0 && K.palette.length) { drift = flowerDrift(tx, tz); lead = K.palette[Math.floor(patch(tx / 19 + 40, tz / 19 - 9) * .999 * K.palette.length)]; }
-      if (!herb && K.ears > 0) earK = .25 + 2.6 * sm(.42, .8, patch(tx / 8 - 7, tz / 8 + 13));
+      if (!herb && K.ears > 0) earK = (.25 + 2.6 * sm(.42, .8, patch(tx / 8 - 7, tz / 8 + 13))) * /* Wo nur einzelne Büschel stehen, etwa zwischen Häusern, ragten die Rispen allein aus der Erde */ sm(.45, .85, full);
       for (let b = 0; b < many && n < R.cap; b++, n++) {
         const a = herb ? out0 + b / many * 6.283 + (rnd() - .5) * .7 : out0 + b * 2.4 + rnd() * .9, cf = q(rnd()), rr = reach * cf, bx = tx + Math.cos(a) * rr, bz = tz + Math.sin(a) * rr, by = ty - (nx * (bx - tx) + nz * (bz - tz)) / ny - .015, o4 = n * 4, v1 = rnd(), v2 = rnd(), v3 = rnd(), v4 = rnd(), sh = shadeK * (.9 + .2 * rnd());
         const cr = gr * sh * warm, cg = gg * sh, cb = gb * sh / warm; let code = 0, h: number, wide: number, lean: number, soft = K.soft, tr = cr, tg = cg, tb = cb;
@@ -225,6 +237,7 @@ export function grassField(o: GrassOptions): GrassField {
       for (let iz = b0; iz <= b1; iz++) for (let ix = a0; ix <= a1; ix++) {
         // Abstand des Blickpunkts zur Kachel (0, wenn er darin liegt)
         const dx = Math.max(ix * R.cell - f.x, 0, f.x - (ix + 1) * R.cell), dz = Math.max(iz * R.cell - f.z, 0, f.z - (iz + 1) * R.cell), d = Math.hypot(dx, dz); if (d > reach) continue;
+        /* Ganz im inneren Ring ist diese Kachel ausgeblendet: gar nicht erst wachsen lassen */ if (ri && Math.hypot(Math.max(Math.abs(ix * R.cell - f.x), Math.abs((ix + 1) * R.cell - f.x)), Math.max(Math.abs(iz * R.cell - f.z), Math.abs((iz + 1) * R.cell - f.z))) < rings[ri - 1].r * .5) continue;
         const key = ri + ':' + ix + ':' + iz; let c = cells.get(key); if (!c) cells.set(key, c = { ring: ri, ix, iz, state: 'wait', at: 0, mesh: null, n: 0 }); if (c.state === 'wait' && now >= c.at) todo.push([d + ri * 4, key, c]);
       }
     });
@@ -237,6 +250,6 @@ export function grassField(o: GrassOptions): GrassField {
   const scrap = () => { refresh(); for (const R of rings) { R.free.forEach(b => b.geo.dispose()); R.shape.dispose(); R.mat.dispose(); } };
   return { group, update, refresh, wind, shade, tier: () => tier,
     set: p => { const t = p.tier ?? tier, d = p.density ?? dens; if (t === tier && d === dens) return; scrap(); tier = t; dens = d; rings = build(t); },
-    blades: () => { let n = 0; for (const c of cells.values()) n += c.n; return n; }, triangles: () => { let n = 0; for (const c of cells.values()) n += c.n * 2 * (rings[c.ring].seg + 2); return n; }, cells: () => group.children.length,
+    blades: () => { let n = 0; for (const c of cells.values()) n += c.n; return n; }, triangles: () => { let n = 0; for (const c of cells.values()) n += c.n * (2 * rings[c.ring].seg + 1); return n; }, cells: () => group.children.length,
     dispose: () => { scrap(); sheet.tex.dispose(); } };
 }

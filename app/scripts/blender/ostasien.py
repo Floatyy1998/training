@@ -1,1550 +1,718 @@
-# Bausätze Ostasien (China, Taiwan, Hongkong, Korea). Eine Region, mehrere Bausätze, weil Wand und Dach je Bausatz fest sind:
-#   ostasien          Wohnblöcke und Straßenzeilen mit kleinen Fliesen, verglaste und vergitterte Balkone, Klimageräte, Wäsche, Läden mit Rolltor und großen Schildern
-#   ostasien_korea    dasselbe für Seoul und Busan: Backstein-"Villen", Schilder in Hangul, grüne Flachdächer mit gelben Wassertanks
-#   ostasien_hutong   Altstadt Nordchina: graue Ziegelwand, graues Rundziegeldach, zinnoberrote Tore mit Nägeln und Löwenköpfen, Gitterfenster, rote Säulen
-#   ostasien_jiangnan weiße Wand und schwarzes Dach (Westsee, Altstadt Shanghai): Pferdekopfgiebel, dunkles Holzgitter
-#   ostasien_hanok    Korea alt: Steinsockel, weißer Putz im dunklen Holzrahmen, Papiergittertüren, Giwa-Dach mit Sparren
-# Alle Schriftzeichen sind aus Strichen selbst gezeichnet und nennen nur Warengattungen (Tee, Obst, Eisenwaren …), keine Marken.
-# Aufruf: blender -b --factory-startup -P ostasien.py -- <Texturensammlung> <Ausgabeordner> [Vorschaubild.png]
-# Umgebung: OSTASIEN_NUR=hutong,hanok (nur diese backen), OSTASIEN_ROH=1 (nichts backen, nur die rohen Teile rendern), OSTASIEN_ROH=2 (nur bauen und zählen), RAMPE_SCHNELL=1
-import math, os, sys
+# Heutige Stadtstraßen Ostasiens, drei eigenständige Bausätze:
+#   ostasien         chinesisches Festland: Wohnblöcke ohne Aufzug mit Fliesen, verglasten Balkonen, Gitterkästen; unten Läden mit breiten Leuchtschildern (vereinfachte Zeichen)
+#   ostasien_taiwan  Taipeh: Laubengänge (Qilou), Klinkerriemchen und Waschputz, Fenstergitter mit Regendach, gestapelte Hochschilder, Dachhütten (Langzeichen)
+#   ostasien_hongkong  Hongkong: schmale hohe Häuser mit Mosaikfliesen, winzigen Fenstern, Klimageräten, Neonschildern weit über der Straße, Bambusgerüst
+#   ostasien_korea   Seoul: gedämpft rotbraune Backsteinvillen, Granitsockel, graugrüne Dachhaut, Wassertanks, Gasleitungen (Hangul)
+# Aufruf: OSTASIEN=china|taiwan|korea|hongkong blender -b --factory-startup -P ostasien.py -- <Texturensammlung> <Ausgabeordner> [Vorschau.png]
+# Umgebung wie bei ostasien_alt.py: OSTASIEN_ROH, RAMPE_SCHNELL, OSTASIEN_BOGEN
+import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bpy, bmesh
-import numpy as np
-from rampe import Bausatz, argumente, bogen, lade, schreibe, halb, von_srgb, nach_srgb
+import ostasien_hilfen as oh
+from ostasien_hilfen import *
+from rampe import argumente
+from ostasien_auslagen import lin as L_
 
 a = argumente()
-NUR = [s for s in os.environ.get('OSTASIEN_NUR', '').split(',') if s]
-ROH = bool(os.environ.get('OSTASIEN_ROH'))
-R = math.radians
+WAS = os.environ.get('OSTASIEN', 'china')
+PNG = a[2] if len(a) > 2 else None
+HE, OG, BW = 3.6, 2.95, 3.2
+X, PB = BW / 2, .15
+CN, TW, KR, HK = (WAS == k for k in ('china', 'taiwan', 'korea', 'hongkong'))
+NUMMERN = (5, 12, 18, 23, 36, 47) + ((52, 61, 74) if TW else ())          # an den Arkaden Taiwans steht Tür neben Tür: dort reichen sechs Zahlen nicht für 25 m ohne Wiederholung
 
 
-# ====================================================================== Hilfen für alle Bausätze
-def kachel(K, schluessel, datei, tex, breite, hell=None, grau=0., farbe=None, orm=False, n=1024, doppelt=False):
-    """Kachelbare Fläche unter eigenem Namen (ostasien_<datei>_*.webp): so überschreibt kein anderer Bausatz sie, auch wenn er dasselbe Foto anders aufhellt.
-    grau: Anteil, um den das Foto entfärbt wird; doppelt: ein Foto im Format 2:1 zweimal übereinander zu einem Quadrat setzen"""
-    def hole(karte, daten):
-        p = K._tex(tex, karte)
-        if not p:
-            return None
-        if doppelt:
-            x = lade(p, None, daten)
-            x = np.concatenate([x, np.roll(x, x.shape[1] // 2, 1)], 0)
-            while x.shape[0] > n:
-                x = halb(x)
-            return x
-        return lade(p, n, daten)
-    lin = von_srgb(hole('color', False)[:, :, :3])
-    if grau:
-        g = lin @ np.array([.2126, .7152, .0722], np.float32)
-        lin = lin * (1 - grau) + g[:, :, None] * grau
-    if hell:
-        lin = lin / np.maximum(lin.reshape(-1, 3).mean(0), .02) * hell
-    if farbe:
-        lin = lin * np.array(farbe, np.float32)
-    c = nach_srgb(lin)
-    name = 'ostasien_' + datei
-    schreibe(os.path.join(K.aus, name + '_c.webp'), c, 88)
-    schreibe(os.path.join(K.aus, name + '_c_k.webp'), halb(c), 86)
-    e = {'c': name + '_c.webp', 'c_k': name + '_c_k.webp', 'breite': breite}
-    nm = hole('normal', True)
-    if nm is not None:
-        schreibe(os.path.join(K.aus, name + '_n.webp'), nm[:, :, :3], 92)
-        e['n'] = name + '_n.webp'
-    if orm:
-        o = np.ones((n, n, 3), np.float32)
-        ao, ro = hole('ao', True), hole('rough', True)
-        if ao is not None:
-            o[:, :, 0] = ao[:, :, 0]
-        if ro is not None:
-            o[:, :, 1] = ro[:, :, 0]
-        o[:, :, 2] = 0
-        schreibe(os.path.join(K.aus, name + '_orm.webp'), o, 90)
-        e['orm'] = name + '_orm.webp'
-    K.kacheln[schluessel] = e
+def je(china, taiwan, korea, hongkong):
+    return {'china': china, 'taiwan': taiwan, 'korea': korea, 'hongkong': hongkong}[WAS]
 
 
-def wq(b, x0, y0, x1, y1, z, mat, beide=False):
-    """Viereck parallel zur Wand, Blick von vorn"""
-    b.viereck((x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z), mat)
-    if beide:
-        b.viereck((x1, y0, z), (x0, y0, z), (x0, y1, z), (x1, y1, z), mat)
+# Kürzel, Wort, ehrliche zweite Zeile, Blick in den Laden, Grund, Schriftfarbe, Schrift, Tür
+LAEDEN = {
+    'china': [
+        ('markt', '便民超市', '烟酒 饮料 日用百货', 'kiosk', '#b3281e', '#ffe9a0', 'sc', 'l'), ('nudel', '牛肉拉面', '拉面 炒饭 小菜', 'lokal', '#1f6a45', '#ffffff', 'sc', 'm'),
+        ('obst', '新鲜水果', '水果 干果', 'obst', '#f1c232', '#a01f18', 'sc', 'r'), ('drogerie', '大众药房', '中药 西药', 'drogerie', '#f2f2ee', '#1f7a4a', 'sc', 'm'),
+        ('friseur', '美发沙龙', '剪 烫 染', 'friseur', '#23262b', '#e9e4da', 'sc_m', 'l'), ('back', '面包蛋糕', '现烤面包 生日蛋糕', 'gebaeck', '#8a4a22', '#ffeccb', 'sc_s', 'r'),
+        ('eisen', '五金建材', '水暖 电工 锁具', 'eisen', '#1f4f8f', '#ffffff', 'sc', 'm'), ('tee', '茶叶行', '绿茶 红茶 普洱', 'tee', '#23382c', '#e3c987', 'sc_s', 'l'),
+        ('wasch', '洗衣店', '干洗 水洗 熨烫', 'waesche', '#2f7fb5', '#ffffff', 'sc', 'r'), ('brille', '眼镜店', '配镜 验光', 'brille', '#f2f2ee', '#1f3f7a', 'sc_m', 'm'),
+        ('kleid', '服装店', '男装 女装', 'stoff', '#5a2238', '#f2d9c8', 'sc_m', 'l'), ('blumen', '鲜花店', '花束 绿植', 'blumen', '#e8dfe2', '#8a2a50', 'sc_s', 'r'),
+        ('buch', '文具书店', '文具 图书', 'buch', '#d9e2e6', '#1f4a6a', 'sc_s', 'm'), ('kaffee', '咖啡馆', 'COFFEE', 'cafe', '#2b2521', '#e8dcc4', 'sc_m', 'l'),
+        ('frueh', '早餐店', '包子 豆浆 油条', 'lokal', '#d9531e', '#fff4d8', 'sc', 'r'), ('imbiss', '重庆小吃', '米线 麻辣烫', 'lokal', '#8f1f1a', '#ffdf7a', 'sc', 'l'),
+        ('wein', '名烟名酒', '白酒 红酒 礼品', 'schnaps', '#7a1713', '#f0cf7a', 'sc_s', 'm'), ('kraeuter', '中医馆', '针灸 推拿', 'apotheke', '#4a3322', '#ecd9a8', 'sc_s', 'r')],
+    'taiwan': [
+        ('markt', '便利商店', '飲料 零食 代收', 'kiosk', '#1f7a4a', '#ffffff', 'tc', 'l'), ('nudel', '牛肉麵', '紅燒 清燉 水餃', 'lokal', '#c0281c', '#ffe58a', 'tc', 'm'),
+        ('obst', '水果行', '新鮮水果 禮盒', 'obst', '#f1c232', '#a01f18', 'tc', 'r'), ('drogerie', '健保藥局', '處方箋 保健', 'drogerie', '#f2f2ee', '#1f7a4a', 'tc', 'm'),
+        ('friseur', '美髮設計', '洗 剪 燙 染', 'friseur', '#23262b', '#f0e8dc', 'tc_m', 'l'), ('back', '手工麵包', '吐司 蛋糕', 'gebaeck', '#8a4a22', '#ffeccb', 'tc_s', 'r'),
+        ('eisen', '五金行', '水電 材料 打鑰匙', 'eisen', '#1f4f8f', '#ffe58a', 'tc', 'm'), ('tee', '老茶行', '高山茶 烏龍 包種', 'tee', '#23382c', '#e3c987', 'tc_s', 'l'),
+        ('wasch', '自助洗衣', '24小時 烘衣', 'waesche', '#2f7fb5', '#ffffff', 'tc', 'r'), ('brille', '眼鏡行', '驗光 配鏡', 'brille', '#f2f2ee', '#1f3f7a', 'tc_m', 'm'),
+        ('kleid', '服飾店', '男裝 女裝', 'stoff', '#5a2238', '#f2d9c8', 'tc_m', 'l'), ('blumen', '花坊', '花束 盆栽', 'blumen', '#e8dfe2', '#8a2a50', 'tc_s', 'r'),
+        ('buch', '文具書局', '文具 參考書', 'buch', '#d9e2e6', '#1f4a6a', 'tc', 'm'), ('kaffee', '咖啡店', 'COFFEE', 'cafe', '#2b2521', '#e8dcc4', 'tc_m', 'l'),
+        ('frueh', '早餐店', '蛋餅 豆漿 飯糰', 'lokal', '#e8a02c', '#7a1d18', 'tc', 'r'), ('reis', '滷肉飯', '小吃 便當', 'lokal', '#a82018', '#ffffff', 'tc_s', 'l'),
+        ('kraeuter', '中藥行', '蔘茸 藥材', 'apotheke', '#4a1c14', '#ecc978', 'tc_s', 'm'), ('getr', '珍珠奶茶', '現泡茶飲', 'cafe', '#7a3f8a', '#fff0d0', 'tc', 'r'),
+        ('trocken', '南北貨', '香菇 干貝 乾果', 'kiosk', '#b3281e', '#ffe9a0', 'tc_s', 'l')],
+    'hongkong': [
+        ('markt', '便利店', '汽水 零食 報紙', 'kiosk', '#1f7a4a', '#ffffff', 'tc', 'l'), ('nudel', '雲吞麵家', '粥品 粉麵', 'lokal', '#c0281c', '#ffe58a', 'tc_s', 'm'),
+        ('obst', '生果檔', '新鮮生果 果籃', 'obst', '#2f7a3f', '#fff6c8', 'tc', 'r'), ('drogerie', '藥房', '西藥 中成藥', 'drogerie', '#f2f2ee', '#c0281c', 'tc', 'm'),
+        ('friseur', '髮型屋', '洗 剪 吹 染', 'friseur', '#23262b', '#f0e8dc', 'tc_m', 'l'), ('back', '麵包餅店', '蛋撻 菠蘿包', 'gebaeck', '#f1c232', '#7a1d18', 'tc', 'r'),
+        ('eisen', '五金舖', '水喉 電器 油漆', 'eisen', '#1f4f8f', '#ffe58a', 'tc', 'm'), ('tee', '茶莊', '普洱 鐵觀音', 'tee', '#23382c', '#e3c987', 'tc_s', 'l'),
+        ('wasch', '洗衣店', '乾洗 磅洗', 'waesche', '#2f7fb5', '#ffffff', 'tc', 'r'), ('brille', '眼鏡店', '驗眼 配鏡', 'brille', '#f2f2ee', '#1f3f7a', 'tc_m', 'm'),
+        ('kleid', '時裝店', '男裝 女裝', 'stoff', '#5a2238', '#f2d9c8', 'tc_m', 'l'), ('blumen', '花店', '花束 花籃', 'blumen', '#e8dfe2', '#8a2a50', 'tc_s', 'r'),
+        ('buch', '圖書文具', '文具 影印', 'buch', '#d9e2e6', '#1f4a6a', 'tc', 'm'), ('cafe', '茶餐廳', '奶茶 常餐 快餐', 'lokal', '#d9481e', '#fff4d8', 'tc', 'l'),
+        ('eis', '冰室', '凍飲 西餅 咖啡', 'cafe', '#2f6a5a', '#f6ead0', 'tc_s', 'r'), ('grill', '燒臘飯店', '叉燒 燒鵝 油雞', 'lokal', '#a82018', '#ffdf7a', 'tc_s', 'm'),
+        ('kraeuter', '參茸藥行', '參茸 燕窩', 'apotheke', '#4a1c14', '#ecc978', 'tc_s', 'm'), ('trocken', '海味行', '鮑魚 花膠 冬菇', 'kiosk', '#b3281e', '#ffe9a0', 'tc_s', 'l'),
+        ('kuehl', '涼茶舖', '廿四味 龜苓膏', 'teehaus', '#1c5a3a', '#ffe58a', 'tc_s', 'r')],
+    'korea': [
+        ('markt', '편의점', '음료 간식 생필품', 'kiosk', '#1f5f9f', '#ffffff', 'kr', 'l'), ('snack', '분식', '떡볶이 김밥 순대', 'lokal', '#d9481e', '#fff4d8', 'kr_b', 'm'),
+        ('obst', '과일 채소', '신선한 과일', 'obst', '#2f7a3f', '#fff6c8', 'kr', 'r'), ('drogerie', '약국', '처방 조제', 'drogerie', '#f2f2ee', '#1f7a4a', 'kr', 'm'),
+        ('friseur', '미용실', '커트 펌 염색', 'friseur', '#26242c', '#f0dfe4', 'kr_d', 'l'), ('back', '동네빵집', '매일 굽는 빵', 'gebaeck', '#e9dcc2', '#5a3018', 'kr_s', 'r'),
+        ('eisen', '철물점', '열쇠 전기 수도', 'eisen', '#f0c93a', '#1c1c1c', 'kr_b', 'm'), ('wasch', '세탁소', '드라이 수선', 'waesche', '#2f7fb5', '#ffffff', 'kr', 'r'),
+        ('brille', '안경', '시력검사', 'brille', '#f2f2ee', '#1f3f7a', 'kr', 'm'), ('kleid', '옷가게', '여성의류', 'stoff', '#e6dfe0', '#3a2a34', 'kr_d', 'l'),
+        ('blumen', '꽃집', '꽃다발 화분', 'blumen', '#2c4034', '#f2e6e0', 'kr_d', 'r'), ('buch', '문구 서점', '책 문구 복사', 'buch', '#1f4a6a', '#ffffff', 'kr', 'm'),
+        ('kaffee', '카페', 'COFFEE', 'cafe', '#2b2725', '#e8dcc4', 'kr_d', 'l'), ('huhn', '치킨 호프', '치킨 맥주', 'lokal', '#b3241c', '#ffe58a', 'kr_b', 'r'),
+        ('suppe', '국밥', '순대국 설렁탕', 'lokal', '#5a2a1c', '#ffeccb', 'kr_s', 'l'), ('reis', '떡방앗간', '떡 참기름 고춧가루', 'gebaeck', '#f2ecdc', '#7a1d18', 'kr_b', 'm'),
+        ('super', '동네슈퍼', '쌀 라면 과자', 'kiosk', '#c8362a', '#ffffff', 'kr_b', 'r'), ('kraeuter', '한의원', '침 뜸 한약', 'apotheke', '#4a3322', '#ecd9a8', 'kr_s', 'm')]}[WAS]
+NK = je('sc_m', 'tc_m', 'kr_m', 'tc_m')
+SW_, SH_ = 3.0, je(.70, .82, .62, .78)
+KURZ = {      # Ausleger quer zur Straße: Kürzel des Ladens -> Aufschrift
+    'china': {'nudel': '面', 'drogerie': '药', 'friseur': '美发', 'tee': '茶', 'markt': '烟酒', 'brille': '眼镜', 'kaffee': '咖啡', 'back': '面包'},
+    'taiwan': {'nudel': '牛肉麵', 'drogerie': '藥局', 'friseur': '美髮', 'tee': '茶行', 'brille': '眼鏡', 'kraeuter': '中藥行', 'reis': '滷肉飯', 'buch': '書局', 'eisen': '五金行', 'getr': '奶茶', 'back': '麵包', 'trocken': '南北貨'},
+    'hongkong': {'nudel': '粥麵', 'drogerie': '藥房', 'friseur': '髮型屋', 'tee': '茶莊', 'brille': '眼鏡', 'kraeuter': '參茸', 'grill': '燒臘', 'buch': '圖書', 'eisen': '五金', 'cafe': '茶餐廳', 'eis': '冰室', 'trocken': '海味', 'back': '餅店', 'kuehl': '涼茶'},
+    'korea': {'snack': '분식', 'drogerie': '약', 'friseur': '미용실', 'back': '빵', 'eisen': '철물', 'wasch': '세탁', 'brille': '안경', 'kaffee': '카페', 'huhn': '치킨', 'suppe': '국밥', 'kraeuter': '한의원', 'markt': '편의점'}}[WAS]
+OBEN = {      # Betriebe in den Obergeschossen, unabhängig vom Laden darunter
+    'china': [('棋牌室', '#1f4f8f', '#ffffff'), ('宾馆', '#b3281e', '#ffe9a0'), ('培训中心', '#f2f2ee', '#1f4f8f')],
+    'taiwan': [('補習班', '#f1c232', '#1f3f7a'), ('牙醫', '#f2f2ee', '#1f7a4a'), ('當鋪', '#c0281c', '#ffe58a'), ('旅社', '#1f4f8f', '#ffffff'), ('律師', '#23262b', '#e9e4da'), ('推拿', '#8a4a22', '#ffeccb')],
+    'hongkong': [('補習社', '#f1c232', '#1f3f7a'), ('牙醫', '#f2f2ee', '#1f7a4a'), ('旅館', '#1f4f8f', '#ffffff'), ('裁縫', '#23262b', '#e9e4da'), ('跌打', '#c0281c', '#ffe58a'), ('琴行', '#5a2238', '#f2d9c8')],
+    'korea': [('당구장', '#1f7a4a', '#ffffff'), ('노래방', '#5a2a7a', '#ffe58a'), ('학원', '#f0c93a', '#1c1c1c'), ('치과', '#f2f2ee', '#1f5f9f'), ('태권도', '#1f3f7a', '#ffffff'), ('PC방', '#23262b', '#7ad0ff')]}[WAS]
+VB, VH = je((.62, 1.5), (.80, 2.1), (.66, .95), (.95, 2.3))
+NEON = [('大酒樓', '#5a0f12', '#ffd84a'), ('海鮮酒家', '#0f2f4a', '#ff5a3c'), ('大押', '#0f3a26', '#ff4a34'), ('珠寶金行', '#5a0f12', '#ffcf4a'), ('麵包西餅', '#10283f', '#7ae0ff'), ('跌打醫館', '#16331f', '#8aff9a'), ('時裝百貨', '#2a1238', '#ff7ad0'), ('粥粉麵飯', '#4a1410', '#fff0b0')] if HK else []
 
 
-def sq(b, x, y0, y1, z0, z1, mat, nach=1, beide=False):
-    """Viereck quer zur Wand (x fest), nach = Richtung der Außenseite (+1 nach rechts)"""
-    p = [(x, y0, z1), (x, y0, z0), (x, y1, z0), (x, y1, z1)]
-    if nach > 0 or beide:
-        b.viereck(*p, mat)
-    if nach < 0 or beide:
-        b.viereck(*p[::-1], mat)
-
-
-def dq(b, x0, x1, y, z0, z1, mat, nach=1, beide=False):
-    """Liegendes Viereck (y fest), nach = +1 Oberseite, -1 Unterseite"""
-    p = [(x0, y, z1), (x1, y, z1), (x1, y, z0), (x0, y, z0)]
-    if nach > 0 or beide:
-        b.viereck(*p, mat)
-    if nach < 0 or beide:
-        b.viereck(*p[::-1], mat)
-
-
-def kasten(x0, y0, x1, y1):
-    return [(x0, y0, x1, y0), (x1, y0, x1, y1), (x1, y1, x0, y1), (x0, y1, x0, y0)]
-
-
-# Schriftzeichen als Striche im Feld 0..1 (y nach oben): eigene Zeichnung, keine Schriftdatei. Nur Zeichen, die in Kurz- und Langform gleich sind.
-ZEICHEN = {
-    '口': kasten(.14, .12, .86, .84),
-    '日': kasten(.24, .06, .76, .94) + [(.24, .5, .76, .5)],
-    '田': kasten(.1, .1, .9, .9) + [(.1, .5, .9, .5), (.5, .1, .5, .9)],
-    '中': kasten(.12, .34, .88, .74) + [(.5, 0, .5, 1)],
-    '山': [(.5, .1, .5, .96), (.12, .1, .12, .62), (.88, .1, .88, .62), (.12, .1, .88, .1)],
-    '水': [(.5, .04, .5, .96), (.08, .64, .4, .64), (.4, .64, .1, .14), (.9, .76, .58, .52), (.58, .52, .92, .1)],
-    '果': kasten(.2, .56, .8, .96) + [(.2, .76, .8, .76), (.5, .96, .5, .0), (.06, .42, .94, .42), (.5, .42, .1, .04), (.5, .42, .9, .04)],
-    '五': [(.14, .9, .86, .9), (.46, .9, .32, .08), (.2, .52, .76, .52), (.76, .52, .76, .08), (.06, .08, .94, .08)],
-    '金': [(.5, .98, .06, .62), (.5, .98, .94, .62), (.3, .6, .7, .6), (.2, .42, .8, .42), (.5, .6, .5, .06), (.08, .06, .92, .06), (.3, .32, .36, .16), (.7, .32, .64, .16)],
-    '用': [(.2, .92, .2, .3), (.2, .3, .1, .04), (.2, .92, .82, .92), (.82, .92, .82, .04), (.2, .64, .82, .64), (.2, .38, .82, .38), (.5, .92, .5, .04)],
-    '品': kasten(.3, .56, .7, .96) + kasten(.06, .04, .46, .44) + kasten(.54, .04, .94, .44),
-    '文': [(.5, .98, .5, .84), (.08, .8, .92, .8), (.72, .8, .1, .04), (.28, .8, .9, .04)],
-    '具': kasten(.24, .42, .76, .96) + [(.24, .78, .76, .78), (.24, .6, .76, .6), (.04, .3, .96, .3), (.36, .22, .18, .02), (.64, .22, .82, .02)],
-    '牛': [(.3, .94, .2, .7), (.2, .7, .82, .7), (.04, .42, .96, .42), (.5, .98, .5, .02)],
-    '肉': [(.14, .78, .14, .03), (.14, .78, .86, .78), (.86, .78, .86, .03), (.5, .98, .5, .78), (.5, .74, .3, .5), (.5, .74, .7, .5), (.5, .44, .3, .18), (.5, .44, .7, .18)],
-    '米': [(.5, .98, .5, .02), (.06, .5, .94, .5), (.2, .9, .34, .68), (.8, .9, .66, .68), (.5, .5, .1, .06), (.5, .5, .9, .06)],
-    '木': [(.06, .66, .94, .66), (.5, .98, .5, .02), (.5, .66, .08, .12), (.5, .66, .92, .12)],
-    '工': [(.14, .88, .86, .88), (.5, .88, .5, .08), (.04, .08, .96, .08)],
-    '大': [(.06, .62, .94, .62), (.5, .98, .5, .62), (.5, .62, .1, .03), (.5, .62, .9, .03)],
-    '小': [(.5, .96, .5, .04), (.26, .62, .1, .24), (.74, .62, .9, .24)],
-    '古': [(.06, .76, .94, .76), (.5, .98, .5, .48)] + kasten(.2, .04, .8, .48),
-    '生': [(.28, .96, .14, .68), (.18, .72, .86, .72), (.2, .42, .8, .42), (.04, .05, .96, .05), (.5, .98, .5, .05)],
-    '茶': [(.04, .86, .96, .86), (.3, .98, .3, .74), (.7, .98, .7, .74), (.5, .74, .05, .44), (.5, .74, .95, .44), (.26, .42, .74, .42), (.5, .42, .5, .02), (.3, .26, .14, .06), (.7, .26, .86, .06)],
-    '百': [(.04, .94, .96, .94), (.5, .94, .4, .72)] + kasten(.2, .04, .8, .72) + [(.2, .38, .8, .38)],
-    '花': [(.04, .86, .96, .86), (.3, .98, .3, .74), (.7, .98, .7, .74), (.34, .68, .12, .36), (.24, .52, .24, .02), (.86, .62, .5, .38), (.56, .7, .56, .08), (.56, .08, .92, .08), (.92, .08, .92, .24)],
-    '福': [(.2, .98, .2, .86), (.06, .8, .36, .8), (.36, .8, .1, .46), (.22, .6, .22, .02), (.3, .5, .4, .4), (.5, .94, .94, .94)] + kasten(.56, .66, .88, .84) + kasten(.48, .04, .96, .52) + [(.48, .28, .96, .28), (.72, .52, .72, .04)],
-}
-
-# Hangul: Buchstaben als Striche, zu Silben gesetzt (Anlaut, Selbstlaut, Auslaut)
-def _ring(cx=.5, cy=.5, rx=.4, ry=.4, n=6):
-    p = [(cx + rx * math.cos(2 * math.pi * (i + .5) / n), cy + ry * math.sin(2 * math.pi * (i + .5) / n)) for i in range(n)]
-    return [(*p[i], *p[(i + 1) % n]) for i in range(n)]
-
-
-JAMO = {
-    'g': [(.1, .9, .9, .9), (.9, .9, .9, .1)], 'n': [(.1, .9, .1, .1), (.1, .1, .9, .1)], 'd': [(.9, .9, .1, .9), (.1, .9, .1, .1), (.1, .1, .9, .1)],
-    'r': [(.1, .9, .9, .9), (.9, .9, .9, .5), (.9, .5, .1, .5), (.1, .5, .1, .1), (.1, .1, .9, .1)], 'm': kasten(.1, .1, .9, .9),
-    'b': [(.1, .95, .1, .1), (.9, .95, .9, .1), (.1, .55, .9, .55), (.1, .1, .9, .1)], 's': [(.5, .95, .08, .08), (.5, .7, .92, .08)],
-    'ng': _ring(), 'j': [(.1, .9, .9, .9), (.5, .9, .08, .08), (.5, .6, .92, .08)], 'ch': [(.35, 1.0, .65, 1.0), (.1, .8, .9, .8), (.5, .8, .08, .05), (.5, .5, .92, .05)],
-    'k': [(.1, .9, .9, .9), (.9, .9, .9, .1), (.1, .5, .9, .5)], 't': [(.9, .9, .1, .9), (.1, .9, .1, .1), (.1, .1, .9, .1), (.1, .5, .85, .5)],
-    'p': [(.05, .9, .95, .9), (.05, .1, .95, .1), (.3, .9, .3, .1), (.7, .9, .7, .1)], 'h': [(.35, 1.0, .65, 1.0), (.08, .78, .92, .78)] + _ring(.5, .32, .34, .3),
-}
-SENK = {'i': [(.5, 1, .5, 0)], 'a': [(.35, 1, .35, 0), (.35, .5, .95, .5)], 'eo': [(.7, 1, .7, 0), (.05, .5, .7, .5)], 'ae': [(.3, 1, .3, 0), (.3, .5, .75, .5), (.8, 1, .8, 0)],
-        'e': [(.5, .95, .5, .05), (.0, .5, .5, .5), (.9, 1, .9, 0)], 'ya': [(.35, 1, .35, 0), (.35, .66, .95, .66), (.35, .36, .95, .36)], 'yeo': [(.7, 1, .7, 0), (.05, .66, .7, .66), (.05, .36, .7, .36)]}
-WAAG = {'o': [(0, .2, 1, .2), (.5, .2, .5, .95)], 'u': [(0, .8, 1, .8), (.5, .8, .5, .05)], 'eu': [(0, .5, 1, .5)], 'yo': [(0, .2, 1, .2), (.33, .2, .33, .95), (.67, .2, .67, .95)]}
-
-
-def silbe(an, selbst, aus=None):
-    """Striche einer Hangul-Silbe im Feld 0..1"""
-    def in_feld(st, x0, y0, x1, y1):
-        return [(x0 + p * (x1 - x0), y0 + q * (y1 - y0), x0 + r * (x1 - x0), y0 + s * (y1 - y0)) for p, q, r, s in st]
-    u = .44 if aus else .0
-    if selbst in SENK:
-        st = in_feld(JAMO[an], .04, u + .08 * (1 - u), .56, .96) + in_feld(SENK[selbst], .62, u + .02, .98, 1.)
-    else:
-        st = in_feld(JAMO[an], .16, u + (1 - u) * .46, .84, .98) + in_feld(WAAG[selbst], .04, u + .02, .96, u + (1 - u) * .42)
-    if aus:
-        st += in_feld(JAMO[aus], .16, .0, .84, .36)
-    return st
-
-
-for _n, _s in {'식': ('s', 'i', 'g'), '당': ('d', 'a', 'ng'), '약': ('ng', 'ya', 'g'), '국': ('g', 'u', 'g'), '마': ('m', 'a'), '트': ('t', 'eu'), '커': ('k', 'eo'), '피': ('p', 'i'), '분': ('b', 'u', 'n'),
-               '미': ('m', 'i'), '용': ('ng', 'yo', 'ng'), '실': ('s', 'i', 'r'), '노': ('n', 'o'), '래': ('r', 'ae'), '방': ('b', 'a', 'ng'), '세': ('s', 'e'), '탁': ('t', 'a', 'g'), '부': ('b', 'u'), '동': ('d', 'o', 'ng'),
-               '산': ('s', 'a', 'n'), '고': ('g', 'o'), '기': ('g', 'i'), '서': ('s', 'eo'), '점': ('j', 'eo', 'm'), '안': ('ng', 'a', 'n'), '경': ('g', 'yeo', 'ng'), '차': ('ch', 'a'), '집': ('j', 'i', 'b')}.items():
-    ZEICHEN[_n] = silbe(*_s)
-
-
-def schriftbild(pfad, w, h, zeilen, rahmen=0., ppm=220):
-    """Malt Zeichen als Maske in ein Bild von w x h Metern. zeilen: [(Zeichen, Mitte x, Mitte y, Zeichenhöhe, senkrecht, Kanal)], Kanal 0 = Hauptschrift (Rot), 1 = zweite Farbe (Grün).
-    rahmen: Breite einer Randlinie in Metern (Kanal 1)"""
-    W, H = max(8, int(w * ppm)), max(8, int(h * ppm))
-    bild = np.zeros((H, W, 3), np.float32)
-
-    def strich(kanal, x0, y0, x1, y1, d):
-        a0, a1 = max(0, int((min(x0, x1) - d) * ppm)), min(W, int((max(x0, x1) + d) * ppm) + 2)
-        b0, b1 = max(0, int((min(y0, y1) - d) * ppm)), min(H, int((max(y0, y1) + d) * ppm) + 2)
-        if a1 <= a0 or b1 <= b0:
-            return
-        yy, xx = np.mgrid[b0:b1, a0:a1]
-        X, Y = (xx + .5) / ppm, (yy + .5) / ppm
-        dx, dy = x1 - x0, y1 - y0
-        t = np.clip(((X - x0) * dx + (Y - y0) * dy) / (dx * dx + dy * dy or 1e-9), 0, 1)
-        m = np.clip((d / 2 - np.hypot(X - x0 - t * dx, Y - y0 - t * dy)) * ppm + .5, 0, 1)
-        bild[b0:b1, a0:a1, kanal] = np.maximum(bild[b0:b1, a0:a1, kanal], m)
-    for text, cx, cy, gh, senk, kanal in zeilen:
-        n, s = len(text), 1.12
-        for i, z in enumerate(text):
-            ox = cx - gh / 2 if senk else cx - (n * s - (s - 1)) * gh / 2 + i * s * gh
-            oy = cy + (n / 2 - i - 1) * gh * s + gh * (s - 1) / 2 if senk else cy - gh / 2
-            for x0, y0, x1, y1 in ZEICHEN[z]:
-                strich(kanal, ox + x0 * gh, oy + y0 * gh, ox + x1 * gh, oy + y1 * gh, gh * .105)
-    if rahmen:
-        r = rahmen * 2.2
-        for x0, y0, x1, y1 in kasten(r, r, w - r, h - r):
-            strich(1, x0, y0, x1, y1, rahmen)
-    os.makedirs(os.path.dirname(pfad), exist_ok=True)
-    schreibe(pfad, bild)
-    return pfad
-
-
-def schildstoff(K, name, feld, grund, farbe, zeilen, farbe2=None, rahmen=0., seite=False, tint=None, rau=.5, schmutz=.5, streifen=.35, dichte=.75):
-    """Stoff für ein Schild: Grundfarbe, darauf die Schrift aus einem eigens gemalten Maskenbild. feld = (x0, y0, x1, y1) des Schilds im Teil;
-    seite: das Schild steht quer zur Wand (dann zählt z statt x), die Schrift ist von beiden Seiten richtig herum zu lesen"""
-    x0, y0, x1, y1 = feld
-    pfad = schriftbild(os.path.join(os.path.dirname(os.path.abspath(K.aus)), 'schrift', K.name + '_' + name + '.png'), x1 - x0, y1 - y0, zeilen, rahmen)
-    k = K._neu(name, tint, dichte)
-    if seite:
-        g = k.n('ShaderNodeNewGeometry')
-        sx = k.n('ShaderNodeSeparateXYZ')
-        k.setze(sx.inputs[0], g.outputs['Normal'])
-        ub = k.math('DIVIDE', k.math('SUBTRACT', k.z, x0), x1 - x0)
-        u = k.plus(ub, k.mal(k.math('GREATER_THAN', sx.outputs[0], 0.), k.math('SUBTRACT', 1., k.mal(ub, 2.))))
-    else:
-        u = k.math('DIVIDE', k.math('SUBTRACT', k.x, x0), x1 - x0)
-    v = k.math('DIVIDE', k.math('SUBTRACT', k.y, y0), y1 - y0)
-    t = k.n('ShaderNodeTexImage', extension='CLIP')
-    t.image = bpy.data.images.load(pfad, check_existing=False)
-    t.image.colorspace_settings.name = 'Non-Color'
-    k.setze(t.inputs[0], k.vek(u, v, 0.))
-    m = k.n('ShaderNodeSeparateColor')
-    k.setze(m.inputs[0], t.outputs[0])
-    c = k.mix(m.outputs[0], k.mix(m.outputs[1], grund, farbe2 or farbe), farbe)
-    c, r, nrm = K._altern(k, c, rau, schmutz, .08, streifen, 0, (.10, .085, .07), .003, 0, None)
-    k.fertig(c, r, nrm)
-    return name
-
-
-def tuch(b, o, e, stuecke, d=.0):
-    """Wäsche an einer Stange: o = Punkt auf der Stange, e = Richtung der Stange (waagerecht). stuecke: [(Abstand, Art, Material)], Art: hemd, hose, laken"""
-    def r(u0, v0, u1, v1, m):
-        p = [tuple(o[k] + e[k] * u + (v if k == 1 else 0) for k in range(3)) for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
-        b.viereck(*p, m)
-        b.viereck(*p[::-1], m)
-    for u, art, m in stuecke:
-        if art == 'hemd':
-            r(u - .33, -.22, u + .33, -.02, m)
-            r(u - .21, -.66, u + .21, -.22, m)
-        elif art == 'hose':
-            r(u - .2, -.2, u + .2, -.02, m)
-            r(u - .2, -.82, u - .03, -.2, m)
-            r(u + .03, -.82, u + .2, -.2, m)
+def male(B):
+    for k, w, nb, _, gr, fa, sch, _ in LAEDEN:
+        lage = 'unten' if TW or HK or (KR and len(w) > 3) else 'rechts'
+        B.schild('s_' + k, SW_, SH_, w, gr, fa, sch, gross={'rechts': .74, 'unten': .58}[lage], neben=nb, nschrift=NK, lage=lage)
+    farbe = {l[0]: l for l in LAEDEN}
+    for k, w in KURZ.items():
+        _, _, nb, _, gr, fa, sch, _ = farbe[k]
+        if KR:
+            B.feld('v_' + k, VB, VH, gr)
+            n = len(w)
+            B.text(w, VB / 2, VH * .56, min(.40, VB * .86 / n), fa, sch) if n < 3 else [B.text(w[i * 2:i * 2 + 2], VB / 2, VH * (.70 - .36 * i), .27, fa, sch) for i in range(2)]
+            B.text(nb, VB / 2, .10, .085, fa, NK, breite=VB * .86)
         else:
-            r(u - .34, -.9, u + .34, -.01, m)
+            B.schild('v_' + k, VB, VH, w, gr, fa, sch, gross=.8, rand=fa if len(w) < 3 else None)
+    for i, (w, gr, fa) in enumerate(OBEN):
+        if KR:
+            B.schild('o_%d' % i, VB, VH * 1.5, w, gr, fa, 'kr', gross=.8)
+        else:
+            B.schild('o_%d' % i, VB, VH, w, gr, fa, 'tc' if TW or HK else 'sc', gross=.8)
+    for i, (w, gr, fa) in enumerate(NEON):          # Neonröhren vor dunklem Blech: doppelte Umrandung, Zeichen mit hellem Kern
+        B.feld('neon%d' % i, 2.6, 1.05, gr)
+        for d, s_ in ((.05, .022), (.105, .014)):
+            for q in ((d, d, 2.6 - 2 * d, s_), (d, 1.05 - d - s_, 2.6 - 2 * d, s_), (d, d, s_, 1.05 - 2 * d), (2.6 - d - s_, d, s_, 1.05 - 2 * d)):
+                B.recht(*q, fa)
+        B.text(w, 1.3, .525, min(.66, 2.2 / len(w)), fa, 'tc', .014)
+        B.text(w, 1.3, .525, min(.66, 2.2 / len(w)), '#fffbe8', 'tc_m')
+    if TW or HK:
+        for j, t in enumerate(('春風入喜門', '福氣滿華堂')):
+            B.feld('paar%d' % j, .15, 1.15, '#a8241b')
+            B.text(t, .075, .575, .14, '#17110d', 'kai_t', .01, senkrecht=True, zeile=1.50)
+        B.feld('fu', .34, .34, '#a8241b')
+        B.text('春', .17, .17, .22, '#17110d', 'kai_t', .012)
+    if CN:
+        for j, t in enumerate(('出入平安', '万事如意')):
+            B.feld('paar%d' % j, .15, 1.05, '#a8241b')
+            B.text(t, .075, .525, .145, '#e2bb62', 'kai', .01, senkrecht=True, zeile=1.62)
+        B.feld('fu', .34, .34, '#a8241b')
+        B.text('福', .17, .17, .22, '#e2bb62', 'kai', .012)
+    for i in range(3):          # Hauseingänge
+        B.feld('eingang%d' % i, .80, .22, je('#1f4f8f', '#3a3a38', '#4a4640', '#6a5a2a'))
+        B.text(je(('一单元', '二单元', '三单元'), ('松柏大樓', '永安大廈', '福德公寓'), ('햇살빌라', '은하빌라', '소나무빌라'), ('福榮大廈', '永興樓', '金輝大廈'))[i], .40, .11, .13, '#f0ece0', NK)
+    for n in NUMMERN:
+        B.feld('nr_%d' % n, .26, .17, je('#1f4a8a', '#1f5a42', '#1d4f8a', '#8a2018'))
+        B.text(str(n) + je('号', '號', '', '號'), .13, .085, .095, '#f6f4ec', NK)
 
 
-def kaefig(b, x0, x1, y0, y1, t, mat, nx=7, d=.014, mitte=True, seiten=1):
-    """Vorgebautes Fenstergitter: Stäbe vorn, oben und unten ein Rahmen, der an die Wand zurückläuft"""
-    for i in range(nx + 1):
-        x = x0 + (x1 - x0) * i / nx
-        b.stab((x, y0, t), (x, y1, t), d, mat)
-    for y in [y0, y1] + ([(y0 + y1) / 2] if mitte else []):
-        b.stab((x0, y, t + d), (x1, y, t + d), d * 1.3, mat)
-        for x in (x0, x1):
-            b.stab((x, y, 0), (x, y, t), d * 1.3, mat)
-    for i in range(seiten):
-        z = t * (i + 1) / (seiten + 1)
-        for x in (x0, x1):
-            b.stab((x, y0, z), (x, y1, z), d, mat)
+SCHRIFTEN = je(('sc', 'sc_m', 'sc_s', 'kai'), ('tc', 'tc_m', 'tc_s', 'kai_t'), ('kr', 'kr_m', 'kr_s', 'kr_d', 'kr_b'), ('tc', 'tc_m', 'tc_s', 'kai_t'))
+NAME = je('ostasien', 'ostasien_taiwan', 'ostasien_korea', 'ostasien_hongkong')
+K = oh.beginne(NAME, a[0], a[1], male, sorted({l[3] for l in LAEDEN}), SCHRIFTEN, seite=17. if HK else 16.)
+druck = oh.druck
+
+# ---------- Materialien ----------
+K.eisen('eisen')
+K.farbton('dunkel', (.045, .042, .038), rau=.9, schmutz=0, var=.3, dichte=.25)
+K.farbton('daemmer', (.10, .095, .085), rau=.9, schmutz=.3, var=.2, dichte=.3)
+K.farbton('metall', (.40, .40, .39), rau=.45, schmutz=.5, var=.1)
+K.farbton('alu', (.44, .45, .45) if not TW else (.16, .13, .11), rau=.38, schmutz=.5, var=.06, dichte=.6)          # Taiwan: braun eloxierte Fenster
+K.farbton('pvc', (.60, .60, .57), rau=.45, schmutz=.55, var=.05, dichte=.6)
+K.farbton('edelstahl', (.50, .51, .51), rau=.3, schmutz=.5, var=.06, dichte=.5)
+K.farbton('klima', (.60, .59, .55), rau=.5, schmutz=.65, var=.06)
+K.farbton('luefter', (.07, .075, .08), rau=.5, schmutz=.2, var=.1)
+K.farbton('messing', (.42, .27, .07), rau=.32, schmutz=.35, var=.15)
+K.farbton('ton', (.17, .085, .05), rau=.6, schmutz=.5, var=.2)
+K.farbton('topfblau', (.05, .09, .17), rau=.2, schmutz=.4, var=.2)
+K.farbton('kabel', (.02, .02, .022), rau=.7, schmutz=.2, var=.1, dichte=.3)
+blattwerk('blatt', (.045, .105, .028))
+blattwerk('blatt_h', (.085, .15, .04))
+K.farbton('blatt_d', (.012, .025, .010), rau=.8, schmutz=0, var=.2, dichte=.3)
+K.glas('glas', vorhang=.45)
+K.glas('glas_b', vorhang=.30, farbe=(.030, .062, .066) if CN else (.028, .050, .040))
+K.foto('beton', 'Plaster001', 2.4, hell=.36, farbe=(1.02, 1., .95), schmutz=.7, var=.10, streifen=.55, moos=.06, dichte=.45)
+K.foto('huettenwand', 'Plaster001', 2.4, tint='wand', hell=.72, schmutz=.6, var=.1, streifen=.5, dichte=.22)
+K.foto('laib', 'Plaster001', 2.0, tint='wand', hell=.78, schmutz=.6, var=.08, streifen=.4, dichte=.45)
+K.foto('granit', 'Granite002B', .45, schmutz=.6, var=.10, streifen=.25, relief=.6, kante=.01, farbe=(.92, .90, .86), dichte=.5)
+if KR:
+    ziegelstein('wandstein', (.62, .62, .62), .20, .067, .010, (.53, .52, .49), .13, tint='wand', dichte=.9)
+elif TW:
+    ziegelstein('wandstein', (.62, .62, .62), .235, .080, .010, (.53, .53, .51), .10, tint='wand', dichte=1., versatz=0., glatt=.45)
+else:
+    ziegelstein('wandstein', (.64, .64, .64), .20, .10, .010, (.54, .54, .52), .05, tint='wand', dichte=.9, versatz=0., glatt=.35)
+K.lack('stahltuer', 'PaintedMetal012', 1.2, tint='akzent', hell=.62)
+K.foto('blende', 'Plaster001', 3.0, tint='akzent', hell=.72, relief=.1, schmutz=.55, var=.06, streifen=.35, dichte=.35)
+K.foto('well_g', 'box_profile_metal_sheet', 1.4, hell=.40, farbe=(.62, 1.05, .82), schmutz=.7, dichte=.28)
+K.foto('well_r', 'box_profile_metal_sheet', 1.4, hell=.34, farbe=(1.5, .62, .48), schmutz=.7, dichte=.28)
+K.foto('rollo', 'painted_metal_shutter', 1.6, hell=.50, schmutz=.7, dichte=.6)
+stoffe = {'weiss': (.62, .61, .58), 'blau': (.06, .12, .27), 'rot': (.36, .05, .05), 'grau': (.20, .21, .22), 'gelb': (.52, .36, .10), 'rosa': (.52, .24, .26), 'hblau': (.25, .38, .50), 'schwarz': (.03, .03, .035)}
+for n_, f_ in stoffe.items():
+    stoffbahn('st_' + n_, f_, dichte=.45)
+PF = 'granit' if KR else 'wandstein'
 
 
-def klima(b, x, y, z0=0., w=.78, h=.54, t=.27, gestell=True):
-    """Außengerät einer Klimaanlage auf zwei Winkeln: heller Kasten, vorn das dunkle runde Lüftergitter"""
-    zb = z0 + (.07 if gestell else 0)
-    b.quader(x - w / 2, y, zb, x + w / 2, y + h, zb + t, 'klima', ohne='h')
-    cx, cy, r, zf = x - w * .14, y + h / 2, h * .40, zb + t + .006
-    b.flaeche([(cx + r * math.cos(i * math.pi / 6), cy + r * math.sin(i * math.pi / 6), zf) for i in range(12)], 'dunkel')
-    b.flaeche([(cx + .05 * math.cos(i * math.pi / 3), cy + .05 * math.sin(i * math.pi / 3), zf + .004) for i in range(6)], 'klima')
-    for i in range(3):
-        wq(b, x + w * .31, y + h * (.24 + i * .2), x + w * .45, y + h * (.3 + i * .2), zf, 'dunkel')
-    if gestell:
+# ---------- Läden ----------
+def laden(key, wort, stube, tuer, nr, grund=None, gewicht=1):
+    """Ladenfeld; grund: statt der Stube, dann ohne Aufschrift mit blanker Blende (Büro, Praxis, leerer Laden)"""
+    b = K.teil('eg_' + key, 'eg', art='laden', loch=[(-X, 0), (X, 0), (X, HE), (-X, HE)], voll=1, breite=BW, gewicht=gewicht, boden=1, wort=wort, bank=0)
+    xi, ys = X - PB, (2.52 if TW else 2.74)
+    for s in (-1, 1):
+        x0, x1 = (xi, X) if s > 0 else (-X, -xi)
+        vorn(b, x0, 0, x1, ys, 0, PF, 'pf%d' % s)
+        seite(b, xi * s, 0, 2.62, -.16, 0, PF, -s, 'pfi%d' % s)
+    qk(b, -xi, 0, -.16, xi, .10, .0, 'granit', 'hlru', 'schwelle')
+    zg, yk = -.12, 2.62 if not TW else 2.44
+    vorn(b, -xi, .10, xi, yk, zg, grund or stubenglas(stube, 0., .10, mass=1.165), 'stube_%s_%s%d' % (stube, tuer, nr % 3 > 0))
+    tb = 1.0 if tuer != 'm' else 1.5
+    t0 = {'l': -xi + .05, 'm': -tb / 2, 'r': xi - .05 - tb}[tuer]          # Türpfosten = Randpfosten, sonst liegen zwei fast aufeinander
+    t1, m = t0 + tb, 'alu' if nr % 3 else 'edelstahl'
+    fl = lambda x0, y0, x1, y1, z1=.03, ohne='hou': qk(b, x0, y0, zg, x1, y1, zg + z1, m, ohne, 'pfosten')
+    xs = sorted({round(x, 4) for x in (-xi, t0 - .05, t1, xi - .05)})
+    for x in xs:
+        fl(x, .10, x + .05, yk, .05)
+    for f0, f1 in ((-xi + .05, t0 - .05), (t1 + .05, xi - .05)):
+        if f1 - f0 > .1:
+            fl(f0, .10, f1, .20, .04, 'hulr')
+            n = max(1, round((f1 - f0) / 1.1))
+            for i in range(1, n):
+                fl(f0 + (f1 - f0) * i / n - .02, .20, f0 + (f1 - f0) * i / n + .02, yk, .035)
+    fl(t0, 2.12, t1, 2.18, .045, 'hlr')
+    for i in range(1 if tb < 1.2 else 2):          # Türflügel mit Rahmen und senkrechtem Griff
+        n = 1 if tb < 1.2 else 2
+        u, v = t0 + i * tb / n + .005, t0 + (i + 1) * tb / n - .005
+        rahmen(b, u, .10, v, 2.12, zg, zg + .03, .05, m, key='tfl')
+        xg = v - .11 if (i == 0 and n == 2) or tuer == 'l' else u + .11
+        b.stab((xg, .85, zg + .07), (xg, 1.45, zg + .07), .025, 'edelstahl')
+    if TW:          # Rollladenkasten, darüber kleines Ladenschild in der Laube; das große hängt außen über dem Laden (ueber)
+        qk(b, -xi, yk, -.16, xi, ys, .02, 'rollo', 'hlr', 'kasten')
+        if grund:
+            b.quader(-1.02, ys + .02, .0, 1.02, ys + .56, .06, 'blende', ohne='h')
+        else:
+            schildkasten(b, 's_' + key, -1.02, ys + .02, 1.02, ys + .56, .0, .10, dichte=.7)
+        vorn(b, -X, ys, X, HE, .0, 'laib', 'sturz')
+    else:
+        qk(b, -xi, yk, -.16, xi, ys, .03, 'rollo', 'hlr', 'kasten')
+        vorn(b, -X, ys, X, HE, .0, 'beton' if CN else PF, 'sturz')
+        h0 = ys + .02
+        if grund:
+            b.quader(-SW_ / 2, h0, .0, SW_ / 2, h0 + SH_, .08, 'blende', ohne='h')
+        else:
+            schildkasten(b, 's_' + key, -SW_ / 2, h0, SW_ / 2, h0 + SH_, .0, .15 if CN else .11)
+    return b
+
+
+for nr, (key, wort, _, stube, _, _, _, tuer) in enumerate(LAEDEN):
+    laden(key, wort, stube, tuer, nr)
+ALLE = ['eg_' + l[0] for l in LAEDEN]
+# Fronten ohne Aufschrift: jeder Name hängt auf 60 m nur einmal, der Rest der Ladenzeile sind Büros mit Jalousien, Einfahrten und geschlossene Läden
+_f = (-(X - PB), .10, X - PB, 2.62 if not TW else 2.44)
+gitterstoff('jalousie', _f, [(_f[0], y, _f[2], y) for y in np.arange(.78, _f[3], .062)], .044, flaechen=[(x, .76, x + .012, _f[3]) for x in np.arange(-1.2, 1.3, .60)], grund='glas', farbe=(.50, .50, .47), tint=None, dichte=.55, relief=.006)
+laden('buero', 0, 'leer', 'r', 1, 'jalousie', .5)
+b = K.teil('eg_garage', 'eg', art='laden', loch=[(-X, 0), (X, 0), (X, HE), (-X, HE)], voll=1, breite=BW, gewicht=.4, boden=1, wort=0, bank=0)          # Lager oder Einfahrt, Rolltor halb oben
+for s in (-1, 1):
+    x0, x1 = (X - PB, X) if s > 0 else (-X, -X + PB)
+    vorn(b, x0, 0, x1, 2.74, 0, PF, 'pf%d' % s)
+    seite(b, (X - PB) * s, 0, 2.62, -.42, 0, PF, -s, 'pfg%d' % s)
+liegt(b, -X + PB, X - PB, .02, -.42, .0, 'beton', 1, 'gboden')
+vorn(b, -X + PB, .02, X - PB, 1.95, -.42, stubenglas('eisen', 0., .02, glas=0., hell=.62, mass=1.165), 'garage')
+vorn(b, -X + PB, 1.86, X - PB, 2.60, -.10, 'rollo', 'garagentor')
+qk(b, -X + PB, 1.82, -.13, X - PB, 1.87, -.07, 'edelstahl', 'hlr', 'torkante')
+qk(b, -X + PB, 2.60, -.16, X - PB, 2.74, .03, 'rollo', 'hlr', 'kasten')
+vorn(b, -X, 2.74, X, HE, .0, 'laib' if TW else 'beton' if CN else PF, 'sturz')
+b = K.teil('eg_rollladen', 'eg', art='laden', loch=[(-X, 0), (X, 0), (X, HE), (-X, HE)], voll=1, breite=BW, gewicht=.7, boden=1, wort=0, bank=0)          # geschlossener Laden
+for s in (-1, 1):
+    x0, x1 = (X - PB, X) if s > 0 else (-X, -X + PB)
+    vorn(b, x0, 0, x1, 2.74, 0, PF, 'pf%d' % s)
+    seite(b, (X - PB) * s, 0, 2.62, -.16, 0, PF, -s, 'pfi%d' % s)
+vorn(b, -X + PB, 0, X - PB, 2.60, -.10, 'rollo', 'rollladen')
+qk(b, -X + PB, 2.60, -.16, X - PB, 2.74, .03, 'rollo', 'hlr', 'kasten')
+vorn(b, -X, 2.74, X, HE, .0, 'laib' if TW else 'beton' if CN else PF, 'sturz')
+
+
+# ---------- Haustüren ----------
+def loch(w, h, y0=0.):
+    return bogen('gerade', -w / 2, w / 2, y0, h)
+
+
+for i in range(3):
+    W, H = ((1.35, 2.25), (1.45, 2.25), (1.40, 2.25))[i] if not (TW or HK) else ((1.70, 2.25), (1.05, 2.20), (1.60, 2.25))[i]
+    LO = loch(W, H)
+    b = K.teil('eg_haustuer' + ('', '_b', '_c')[i], 'eg', art='tuer', loch=LO, sitz=.15, gewicht=2, boden=1, breit=1, bank=0)
+    b.quader(-W / 2 - .25, -.15, -.30, W / 2 + .25, 0, .36, 'granit' if KR else 'beton', ohne='hu')
+    b.laibung(LO, .24, PF if KR else 'laib', unten=False)
+    vorn(b, -W / 2, 0, W / 2, H, -.24, 'daemmer')
+    if KR:          # Villa: Granitgewände, Glastür in dunklem Rahmen, Betondach, Name des Hauses
         for s in (-1, 1):
-            b.quader(x + s * w * .36 - .015, y - .035, z0, x + s * w * .36 + .015, y, zb + t, 'eisen', ohne='h')
-
-
-def pflanze(b, x, y, z, s=1.):
-    """Topfpflanze: Tontopf, darüber ein Busch"""
-    b.dreh([(.07 * s, .0), (.095 * s, .15 * s), (.0, .15 * s)], x, z, 5, 'ton', y0=y)
-    b.dreh([(.0, .1 * s), (.15 * s, .2 * s), (.2 * s, .36 * s), (.1 * s, .56 * s), (.0, .6 * s)], x, z, 5, 'blatt', y0=y)
-
-
-def stoff(K, name, farbe, streifen=None):
-    """Wäschestück: Farbe mit weichen senkrechten Falten, auf Wunsch mit Querstreifen in einer zweiten Farbe"""
-    k = K._neu(name, None, .5)
-    f = k.rauschen(6, 2, sx=1, sy=.1, versatz=len(K.mats) * 1.7)
-    c = k.mix(0., farbe, farbe)
-    if streifen:
-        c = k.mix(k.spanne(k.math('FRACT', k.math('DIVIDE', k.y, .09)), .5, .56), c, streifen)
-    hell = k.spanne(f, .25, .75, .62, 1.06)
-    k.fertig(k.farbmal(c, k.vek(hell, hell, hell)), .88, k.relief(f, .8, .03))
-    return name
-
-
-def roh(K, pfad, je=7):
-    """Rendert die rohen Teile mit ihren Stoffen, ohne zu backen: schneller Blick auf Form und Farbe"""
-    sc = K.sc
-    for m in K.mats.values():
-        bs = m['mat'].node_tree.nodes.get('Principled BSDF')
-        if bs:
-            bs.inputs['Emission Strength'].default_value = 0
-    w = sc.world
-    w.use_nodes = True
-    sky = w.node_tree.nodes.new('ShaderNodeTexSky')
-    sky.sky_type = 'NISHITA'
-    sky.sun_elevation, sky.sun_rotation, sky.sun_intensity = R(40), R(205), .35
-    w.node_tree.links.new(sky.outputs[0], w.node_tree.nodes['Background'].inputs[0])
-    w.node_tree.nodes['Background'].inputs[1].default_value = .22
-    sc.render.resolution_x, sc.render.resolution_y = 1600, 900
-    sc.cycles.samples = 40
-    sc.cycles.use_denoising = True
-    sc.view_settings.view_transform = 'Standard'
-    sc.view_settings.exposure = -1.1
-    sc.render.image_settings.file_format = 'PNG'
-    cam = bpy.data.objects.new('kamera', bpy.data.cameras.new('kamera'))
-    sc.collection.objects.link(cam)
-    sc.camera = cam
-    teile = list(K.teile)
-    seite = 0
-    while teile:
-        gruppe, x, hoch = [], 0., 0.
-        while teile and (len(gruppe) < je and x < 24 or not gruppe):
-            b = teile.pop(0)
-            lo, hi = b.grenzen()
-            ob = K._objekt(b, 0)
-            wd = K._wand(b, 0, lo, hi)
-            dx = x - lo[0] + .2
-            ob.location.x = dx
-            if wd:
-                wd.location.x = dx
-            gruppe += [ob] + ([wd] if wd else [])
-            x += hi[0] - lo[0] + (2.6 if wd else .8)
-            hoch = max(hoch, hi[1] + 1.2)
-            print('  %-18s %5.2f x %5.2f x %5.2f  %s' % (b.name, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], b.rolle))
-        cam.data.lens = 35
-        dist = max(x * .62, hoch * 1.3, 5.)
-        cam.location = (x * .5 - x * .18, -dist, max(1.6, hoch * .3))
-        ziel = np.array((x * .5, 0, hoch * .4))
-        d = ziel - np.array(cam.location)
-        cam.rotation_euler = (math.atan2(math.hypot(d[0], d[1]), -d[2]), 0, math.atan2(d[1], d[0]) - math.pi / 2)
-        seite += 1
-        sc.render.filepath = pfad.replace('.png', '-%s-roh%d.png' % (K.name, seite))
-        bpy.ops.render.render(write_still=True)
-        print('Roh:', sc.render.filepath)
-        for o in gruppe:
-            bpy.data.objects.remove(o)
-
-
-def mische(ziel, neu):
-    for k, v in neu.items():
-        if isinstance(v, dict) and isinstance(ziel.get(k), dict):
-            mische(ziel[k], v)
-        else:
-            ziel[k] = v
-
-
-def schluss(K, spielarten=None, selbst=None):
-    """Backen und schreiben oder nur roh ansehen. spielarten: {Name: (Regeln zum Hineinmischen, {Teilname: Felder oder None = weglassen})}:
-    weitere Bausätze aus denselben Teilen und Bildern, nur mit eigenen Regeln (eigene JSON-Datei, das GLB wird kopiert).
-    selbst: dasselbe für den Bausatz selbst (Teile weglassen, die nur eine Spielart braucht)"""
-    import json, shutil
-    bild = a[2] if len(a) > 2 else None
-    if os.environ.get('OSTASIEN_ROH') == '2':   # nur bauen und zählen: findet Fehler im Skript in Sekunden
-        print('Probe %s: %d Teile, %d Flächen, %d Stoffe' % (K.name, len(K.teile), sum(len(b.f) for b in K.teile), len(K.mats)))
-        return
-    if ROH:
-        roh(K, bild or os.path.join(a[1], 'roh.png'))
-        return
-    K.fertig(bild.replace('.png', '-%s.png' % K.name) if bild else None)
-    pfad = os.path.join(K.aus, K.name + '.json')
-    grund = json.load(open(pfad, encoding='utf-8'))
-    for name, (regeln, teile) in list((spielarten or {}).items()) + ([(K.name, selbst)] if selbst else []):
-        js = json.loads(json.dumps(grund))
-        js['name'] = name
-        mische(js['regeln'], regeln)
-        js['teile'] = [dict(t, **(teile.get(t['name']) or {})) for t in js['teile'] if teile.get(t['name'], {}) is not None]
-        json.dump(js, open(os.path.join(K.aus, name + '.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
-        if name != K.name:
-            shutil.copyfile(os.path.join(K.aus, K.name + '.glb'), os.path.join(K.aus, name + '.glb'))
-        print('Spielart', name, len(js['teile']), 'Teile')
-
-
-# ---------- Gitterwerk, bemalte Balken, Ziegelreihen: gemalte Bilder und kleine Körper für die alten Häuser ----------
-def _strich(bild, ppm, kanal, x0, y0, x1, y1, d, wert=1.):
-    H, W = bild.shape[:2]
-    a0, a1 = max(0, int((min(x0, x1) - d) * ppm)), min(W, int((max(x0, x1) + d) * ppm) + 2)
-    b0, b1 = max(0, int((min(y0, y1) - d) * ppm)), min(H, int((max(y0, y1) + d) * ppm) + 2)
-    if a1 <= a0 or b1 <= b0:
-        return
-    yy, xx = np.mgrid[b0:b1, a0:a1]
-    X, Y = (xx + .5) / ppm, (yy + .5) / ppm
-    dx, dy = x1 - x0, y1 - y0
-    t = np.clip(((X - x0) * dx + (Y - y0) * dy) / (dx * dx + dy * dy or 1e-9), 0, 1)
-    m = np.clip((d / 2 - np.hypot(X - x0 - t * dx, Y - y0 - t * dy)) * ppm + .5, 0, 1) * wert
-    bild[b0:b1, a0:a1, kanal] = np.maximum(bild[b0:b1, a0:a1, kanal], m)
-
-
-def g_feld(x0, y0, x1, y1, nx, ny):
-    """Gitter aus geraden Sprossen samt Rahmen"""
-    return kasten(x0, y0, x1, y1) + [(x0 + (x1 - x0) * i / nx, y0, x0 + (x1 - x0) * i / nx, y1) for i in range(1, nx)] + [(x0, y0 + (y1 - y0) * j / ny, x1, y0 + (y1 - y0) * j / ny) for j in range(1, ny)]
-
-
-def g_bubu(x0, y0, x1, y1, ringe=3):
-    """Chinesisches Stufenmuster (bubujin): ineinander liegende Rahmen, mit kurzen Stegen versetzt verbunden, innen ein Kreuzfeld"""
-    s, e = kasten(x0, y0, x1, y1), min(x1 - x0, y1 - y0) / (ringe * 2 + 1.2)
-    for k in range(1, ringe + 1):
-        a, b, c, d = x0 + e * k, y0 + e * k, x1 - e * k, y1 - e * k
-        s += kasten(a, b, c, d)
-        for f in ((.28, .72) if k % 2 else (.5,)):
-            xm, ym = a + (c - a) * f, b + (d - b) * f
-            s += [(xm, b - e, xm, b), (xm, d, xm, d + e), (a - e, ym, a, ym), (c, ym, c + e, ym)]
-    a, b, c, d = x0 + e * ringe, y0 + e * ringe, x1 - e * ringe, y1 - e * ringe
-    if d - b > c - a:
-        s += [(a, b + (d - b) * f, c, b + (d - b) * f) for f in (.33, .67)]
+            b.quader(s * (W / 2 + .13) - .13, 0, 0, s * (W / 2 + .13) + .13, H + .30, .06, 'granit', ohne='hu')
+        b.quader(-W / 2, H, 0, W / 2, H + .30, .06, 'granit', ohne='hlr')
+        vorn(b, -W / 2, 0, W / 2, H, -.18, 'glas_b', 'htglas')
+        for x in (-W / 2, -.03, W / 2 - .06):
+            b.quader(x, 0, -.18, x + .06, H, -.13, 'eisen' if i else 'edelstahl', ohne='hou')
+        b.quader(-W / 2 + .06, 0, -.18, W / 2 - .06, .12, -.14, 'eisen' if i else 'edelstahl', ohne='hulr')
+        b.stab((.09, .85, -.11), (.09, 1.35, -.11), .025, 'edelstahl')
+        vorn(b, -.40, H + .04, .40, H + .26, .064, druck('eingang%d' % i, 'x', -.40, .40, H + .04, H + .26, rau=.4, dichte=1.), 'name')
+        b.quader(-W / 2 - .40, H + .42, 0, W / 2 + .40, H + .56, .85, 'beton', ohne='h')
     else:
-        s += [(a + (c - a) * f, b, a + (c - a) * f, d) for f in (.33, .67)]
-    return s
-
-
-def g_tti(x0, y0, x1, y1, nv, baender=((.1, 4), (.5, 6), (.9, 4)), ab=.045):
-    """Koreanisches Bandgitter (ttisal): dichte senkrechte Stäbe, oben, in der Mitte und unten je ein Bündel waagerechter"""
-    s = kasten(x0, y0, x1, y1) + [(x0 + (x1 - x0) * i / nv, y0, x0 + (x1 - x0) * i / nv, y1) for i in range(1, nv)]
-    for f, n in baender:
-        for j in range(n):
-            y = y0 + (y1 - y0) * f + (j - (n - 1) / 2) * ab
-            s.append((x0, y, x1, y))
-    return s
-
-
-def g_yong(x0, y0, x1, y1):
-    """Koreanisches Fenstergitter (yongjasal): zwei waagerechte Stäbe außen, ein senkrechter in der Mitte dazwischen"""
-    h = y1 - y0
-    return kasten(x0, y0, x1, y1) + [(x0, y0 + h * .3, x1, y0 + h * .3), (x0, y0 + h * .7, x1, y0 + h * .7), ((x0 + x1) / 2, y0 + h * .3, (x0 + x1) / 2, y0 + h * .7)]
-
-
-def g_muenze(x0, y0, x1, y1, n):
-    """Ziegelgitter aus Kreisbögen (Münzmuster) für durchbrochene Mauerfenster"""
-    s, r = [], (x1 - x0) / n / 2
-    m = max(1, round((y1 - y0) / (2 * r)))
-    for i in range(n + 1):
-        for j in range(m + 1):
-            cx, cy = x0 + 2 * r * i, y0 + (y1 - y0) * j / m
-            for q in range(8):
-                t0, t1 = math.pi * q / 4, math.pi * (q + 1) / 4
-                s.append((cx + r * math.cos(t0), cy + r * math.sin(t0), cx + r * math.cos(t1), cy + r * math.sin(t1)))
-    return s
-
-
-def maskenbild(pfad, w, h, striche, d, flaechen=(), rillen=(), ppm=240):
-    """Malt Holzwerk als Maske: Rot = Holz (Striche der Dicke d und gefüllte Flächen (x0, y0, x1, y1)), Grün = Rillen im Holz"""
-    W, H = max(8, int(w * ppm)), max(8, int(h * ppm))
-    bild = np.zeros((H, W, 3), np.float32)
-    for x0, y0, x1, y1 in flaechen:
-        bild[max(0, int(y0 * ppm)):int(y1 * ppm), max(0, int(x0 * ppm)):int(x1 * ppm), 0] = 1
-    for s in striche:
-        _strich(bild, ppm, 0, s[0], s[1], s[2], s[3], s[4] if len(s) > 4 else d)
-    for x0, y0, x1, y1 in rillen:
-        _strich(bild, ppm, 1, x0, y0, x1, y1, .014)
-    os.makedirs(os.path.dirname(pfad), exist_ok=True)
-    schreibe(pfad, bild)
-    return pfad
-
-
-def _bildknoten(K, k, pfad, feld, daten, seite=False):
-    x0, y0, x1, y1 = feld
-    u = k.math('DIVIDE', k.math('SUBTRACT', k.z if seite else k.x, x0), x1 - x0)
-    v = k.math('DIVIDE', k.math('SUBTRACT', k.y, y0), y1 - y0)
-    t = k.n('ShaderNodeTexImage', extension='EXTEND')
-    t.image = bpy.data.images.load(pfad, check_existing=False)
-    if daten:
-        t.image.colorspace_settings.name = 'Non-Color'
-    k.setze(t.inputs[0], k.vek(u, v, 0.))
-    return t.outputs[0]
-
-
-def gitterstoff(K, name, feld, striche, d=.03, flaechen=(), rillen=(), grund='glas', holz=None, tint='akzent', schmutz=.5, dichte=1., tex='Wood051'):
-    """Stoff für ein ganzes Fenster oder eine Türwand aus Gitterwerk: das Holz kommt aus einem eigens gemalten Bild (Striche im Feld, Ursprung links unten),
-    dahinter dunkles Glas oder helles Papier. Mit tint bekommt das Holz die Akzentfarbe des Hauses (das dunkle Glas bleibt dunkel)."""
-    x0, y0, x1, y1 = feld
-    pfad = maskenbild(os.path.join(os.path.dirname(os.path.abspath(K.aus)), 'schrift', K.name + '_' + name + '.png'), x1 - x0, y1 - y0, striche, d, flaechen, rillen)
-    k = K._neu(name, tint, dichte)
-    m = k.n('ShaderNodeSeparateColor')
-    k.setze(m.inputs[0], _bildknoten(K, k, pfad, feld, True))
-    ma = k.bild(K._tex(tex, 'color'), .8)
-    mi = K._mittel(tex)
-    hz = k.farbmal(ma, tuple(float((.62 if tint else 1.) / max(x, .02)) for x in mi))
-    if holz:
-        hz = k.farbmal(hz, holz)
-    if grund == 'papier':
-        g = k.mix(k.spanne(k.rauschen(2.2, 3, versatz=4.4), .3, .8), (.78, .74, .64), (.62, .56, .44))
-        rg = .9
-    else:
-        g = k.mix(k.spanne(k.rauschen(1.2, 2, versatz=2.2), .3, .8), (.012, .018, .02), (.05, .06, .06))
-        rg = .12
-    c = k.mix(m.outputs[0], g, hz)
-    c = k.mix(k.mal(m.outputs[1], .55), c, (.01, .01, .01))
-    r = k.spanne(m.outputs[0], 0, 1, rg, .62)
-    c, r, nrm = K._altern(k, c, r, schmutz, .1, .25, 0, (.10, .085, .07), 0, 0, None)
-    k.fertig(c, r, k.relief(k.math('SUBTRACT', m.outputs[0], k.mal(m.outputs[1], .4)), 1., .02, nrm))
-    return name
-
-
-def balkenbild(pfad, w, h, ppm=220):
-    """Malt einen bunt gefassten Balken (Xuanzi-Malerei): an den Enden grüne und blaue Felder mit Wirbelblumen, in der Mitte ein langes Feld, alles golden gesäumt"""
-    W, H = int(w * ppm), int(h * ppm)
-    yy, xx = np.mgrid[0:H, 0:W]
-    X, Y = (xx + .5) / ppm, (yy + .5) / ppm
-    blau, gruen, gold, weiss, rot, schwarz = [np.array(c, np.float32) for c in ((.02, .09, .36), (.02, .25, .13), (.72, .48, .08), (.80, .80, .74), (.42, .03, .025), (.02, .02, .025))]
-    xm, yc = np.minimum(X, w - X), np.abs(Y - h / 2)
-    b = np.zeros((H, W, 3), np.float32) + gruen
-    e1, e2, e3 = .16, .16 + h * .16, w * .31   # Endfeld, Trennband, Beginn des Mittelfelds
-    b[xm < e1] = blau
-    spitze = e3 + (yc / (h / 2)) * h * .5   # das Mittelfeld läuft an beiden Enden spitz zu
-    mitte = (xm > spitze) & (yc < h * .34)
-    b[mitte] = blau
-    # Wirbelblumen zwischen Endfeld und Mittelfeld
-    r0 = h * .40
-    for cx in np.arange(e2 + r0 + .02, e3 - r0 * .2, r0 * 2.05):
-        rr = np.hypot(xm - cx, Y - h / 2)
-        b[rr < r0] = blau
-        b[rr < r0 * .72] = gruen
-        b[rr < r0 * .45] = blau
-        b[rr < r0 * .2] = gold
-        for rk in (r0, r0 * .72, r0 * .45):
-            b[np.abs(rr - rk) < .007] = weiss
-        w8 = np.abs(((np.arctan2(Y - h / 2, xm - cx) / (math.pi / 4)) % 1.) - .5)
-        b[(rr > r0 * .72) & (rr < r0) & (w8 > .44)] = weiss
-    # goldene Linien: Ränder, Bänder, Saum des Mittelfelds
-    linie = (Y < .018) | (Y > h - .018) | (np.abs(xm - e1) < .012) | (np.abs(xm - e2) < .012) | (xm < .012)
-    linie |= (np.abs(xm - spitze) < .014) & (yc < h * .34) | (np.abs(yc - h * .34) < .011) & (xm > spitze)
-    b[(xm > e1) & (xm < e2)] = blau * .55
-    b[linie] = gold
-    b[(np.abs(yc - h * .22) < .006) & (xm > spitze + .08)] = weiss
-    os.makedirs(os.path.dirname(pfad), exist_ok=True)
-    schreibe(pfad, nach_srgb(b))
-    return pfad
-
-
-def bildstoff(K, name, feld, pfad, rau=.45, schmutz=.45, dichte=1.):
-    """Stoff aus einem fertig gemalten Farbbild, im Feld (x0, y0, x1, y1) des Teils aufgespannt"""
-    k = K._neu(name, None, dichte)
-    c, r, nrm = K._altern(k, _bildknoten(K, k, pfad, feld, False), rau, schmutz, .1, .3, 0, (.10, .085, .07), .003, 0, None)
-    k.fertig(c, r, nrm)
-    return name
-
-
-def graufoto(K, name, tex, breite, hell, schmutz=.6, moos=0., relief=1.2, dichte=.7, farbe=(1., 1., 1.02)):
-    """Foto ganz entfärbt und auf eine mittlere Helligkeit gestellt (graue Dachziegel aus dem Foto roter Mönch-und-Nonne-Ziegel)"""
-    k = K._neu(name, None, dichte)
-    g = k.grau(k.bild(K._tex(tex, 'color'), breite))
-    m = float(np.dot(K._mittel(tex)[:3], (.2126, .7152, .0722)))
-    c = k.farbmal(k.vek(g, g, g), tuple(hell / max(m, .02) * f for f in farbe))
-    c, r, nrm = K._altern(k, c, .8, schmutz, .12, .2, moos, (.10, .085, .07), 0, 0, None)
-    pd = K._tex(tex, 'disp')
-    if pd and relief:
-        nrm = k.relief(k.grau(k.bild(pd, breite, True)), relief, .012, nrm)
-    k.fertig(c, r, nrm)
-    return name
-
-
-def viertel(b, kante, seite, r, y0, y1, mat, n=3, z=0.):
-    """Viertel einer runden Säule am Feldrand (zwei Felder nebeneinander ergeben die halbe Säule); zur Feldkante hin geschlossen. seite: +1 = Säule am linken Rand.
-    Im Bild liegt alles als ein Stück und dreimal so breit wie in echt: schmale Streifen nehmen sonst aus der Ferne die Farbe ihrer Nachbarn an"""
-    p = [(kante + seite * r * math.sin(math.pi / 2 * i / n), z + r * math.cos(math.pi / 2 * i / n)) for i in range(n + 1)]
-    o, t, h = b._insel(), 0., y1 - y0
-    for (xa, za), (xb, zb) in list(zip(p, p[1:])) + [((kante, z), (kante, z + r))]:
-        l = math.hypot(xb - xa, zb - za) * 3
-        q, uv = [(xa, y0, za), (xb, y0, zb), (xb, y1, zb), (xa, y1, za)], [(o + t, 0), (o + t + l, 0), (o + t + l, h), (o + t, h)]
-        b.viereck(*(q if seite > 0 else q[::-1]), mat, uv if seite > 0 else uv[::-1])
-        t += l
-
-
-def rinne(b, x, p0, p1, r, mat, n=3, stirn=None, insel=None):
-    """Halber Rundziegel über der Linie p0 -> p1 (je (y, z), p0 vorn an der Traufe), stirn: Stoff der runden Scheibe vorn"""
-    (y0, z0), (y1, z1) = p0, p1
-    l = math.hypot(y1 - y0, z1 - z0)
-    ny, nz = -(z1 - z0) / l, (y1 - y0) / l
-    P = [[(x - r * math.cos(math.pi * i / n), y + r * math.sin(math.pi * i / n) * ny, z + r * math.sin(math.pi * i / n) * nz) for i in range(n + 1)] for y, z in (p0, p1)]
-    for i in range(n):   # mit insel: alle Rundziegel eines Teils teilen sich einen Platz im Bild, dreimal so breit (schmale Streifen nehmen sonst fremde Farben an)
-        ua, ub = (0, 0) if insel is None else (insel + 4 + 3 * math.pi * r * i / n, insel + 4 + 3 * math.pi * r * (i + 1) / n)
-        b.viereck(P[0][i], P[0][i + 1], P[1][i + 1], P[1][i], mat, None if insel is None else [(ua, 0), (ub, 0), (ub, l), (ua, l)])
-    if stirn:   # alle Stirnscheiben einer Traufe liegen im Bild auf demselben, dreimal so großen Fleck: winzige Inseln nehmen aus der Ferne fremde Farben an
-        b.flaeche(P[0][::-1], stirn, None if insel is None else [(insel - 3 * r * math.cos(math.pi * i / n), 3 * r * math.sin(math.pi * i / n)) for i in range(n + 1)][::-1])
-
-
-def rundholz(b, x, p0, p1, r, mat, n=5, stirn=None):
-    """Rundes Holz (Sparren) von p0 nach p1 (je (y, z), p0 vorn), vorn mit einer Stirnscheibe"""
-    (y0, z0), (y1, z1) = p0, p1
-    l = math.hypot(y1 - y0, z1 - z0)
-    ny, nz = -(z1 - z0) / l, (y1 - y0) / l
-    P = [[(x - r * math.cos(2 * math.pi * i / n), y + r * math.sin(2 * math.pi * i / n) * ny, z + r * math.sin(2 * math.pi * i / n) * nz) for i in range(n)] for y, z in (p0, p1)]
-    for i in range(n):
-        b.viereck(P[0][i], P[0][(i + 1) % n], P[1][(i + 1) % n], P[1][i], mat)
-    b.flaeche(P[0][::-1], stirn or mat)
-
-
-def sparren(b, x, w, hh, z0, z1, tan, ab, mat, stirn=None):
-    """Sparren unter dem Dachüberstand: schräger Balken von der Wand (z0) bis vor die Traufe (z1), Oberkante ab unter der Dachfläche"""
-    yt = lambda z: -z * tan - ab
-    xa, xb = x - w / 2, x + w / 2
-    b.viereck((xb, yt(z1) - hh, z1), (xb, yt(z0) - hh, z0), (xb, yt(z0), z0), (xb, yt(z1), z1), mat)
-    b.viereck((xa, yt(z1), z1), (xa, yt(z0), z0), (xa, yt(z0) - hh, z0), (xa, yt(z1) - hh, z1), mat)
-    b.viereck((xa, yt(z0) - hh, z0), (xb, yt(z0) - hh, z0), (xb, yt(z1) - hh, z1), (xa, yt(z1) - hh, z1), mat)
-    wq(b, xa, yt(z1) - hh, xb, yt(z1), z1, stirn or mat)
-
-
-def traufe(b, x0, x1, ue, tan, ziegel, stirn, holz=None, sparr=.24, ab=.2, r=.06, lang=.34, yo=.04, rund=False, brett='holz', hoch=.085):
-    """Traufe eines Ziegeldachs: vorn die Reihe der Rundziegel mit runden Stirnscheiben, dazwischen Tropfziegel, darunter Traufbrett und Sparren.
-    Die Dachfläche selbst zeichnet die Seite: sie endet ue vor der Wand, yo - ue * tan über der Mauerkrone."""
-    ye = yo - ue * tan
-    n = max(1, round((x1 - x0) / ab))
-    o = b._insel()
-    for i in range(n):
-        x = x0 + (x1 - x0) * (i + .5) / n
-        rinne(b, x, (ye + .012, ue + .03), (ye + .012 + lang * tan, ue + .03 - lang), r, ziegel, stirn=stirn, insel=o)
-        xl = x0 + (x1 - x0) * i / n
-        b.flaeche([(xl - .05, ye + .01, ue + .025), (xl, ye - .075, ue + .03), (xl + .05, ye + .01, ue + .025)], stirn, [(o + 1.85, .255), (o + 2., 0), (o + 2.15, .255)])
-    wq(b, x0, ye - .05, x1, ye + .012, ue + .02, ziegel)
-    dq(b, x0, x1, ye - .05, ue - .08, ue + .02, brett, -1)
-    if holz:
-        m = max(1, round((x1 - x0) / sparr))
-        for i in range(m):
-            x = x0 + (x1 - x0) * (i + .5) / m
-            if rund:
-                rundholz(b, x, (ye - .055 - hoch / 2, ue - .06), (yo - .05 - hoch / 2, 0.), hoch / 2, holz, stirn=rund)
+        z = -.14
+        vorn(b, -W / 2, 0, W / 2, H, z, 'stahltuer', 'stahl%d' % i)
+        nf = 2 if W > 1.2 else 1
+        for q in range(nf):
+            u, v = -W / 2 + q * W / nf, -W / 2 + (q + 1) * W / nf
+            rahmen(b, u + .01, .01, v - .01, H - .01, z, z + .035, .06, 'stahltuer', key='stahlr')
+            if CN or i:          # oben Gitter vor dunklem Glas, unten geprägtes Blech
+                vorn(b, u + .12, 1.05, v - .12, H - .14, z + .004, 'glas_b', 'tglas')
+                b.gitter(u + .10, 1.03, v - .10, H - .12, z + .02, max(3, round((v - u) / .11)), 2, 'stahltuer', d=.018)
+                rahmen(b, u + .14, .16, v - .14, .92, z, z + .018, .03, 'stahltuer', key='praeg')
             else:
-                sparren(b, x, hoch * .85, hoch, .0, ue - .06, tan, .05 - yo, holz)
-        b.viereck((x0, yo - .045, 0), (x1, yo - .045, 0), (x1, ye - .048, ue - .08), (x0, ye - .048, ue - .08), brett)   # Schalung über den Sparren, von unten gesehen
-        b.viereck((x1, yo - .045, 0), (x0, yo - .045, 0), (x0, ye - .048, ue - .08), (x1, ye - .048, ue - .08), brett)
+                for y0, y1 in ((.16, .80), (.92, 1.30), (1.42, 2.06)):
+                    rahmen(b, u + .14, y0, v - .14, y1, z, z + .018, .03, 'stahltuer', key='praeg')
+            if i < 2:
+                cx = (u + v) / 2
+                Q(b, [(cx + .17 * math.cos(R(t)), (1.55 if TW and not i else .55) + .17 * math.sin(R(t)), z + .045) for t in (-90, 0, 90, 180)], druck('fu', 'x', cx - .17, cx + .17, *((1.38, 1.72) if TW and not i else (.38, .72)), rau=.85, dichte=1.1), 'fu%d' % q)
+        b.quader(.06 if nf > 1 else W / 2 - .16, .98, z + .02, .14 if nf > 1 else W / 2 - .08, 1.14, z + .06, 'edelstahl', ohne='h')
+        if i != 1:
+            for s in (-1, 1):
+                cx, h = s * (W / 2 + .12), 1.05 if CN else 1.15
+                vorn(b, cx - .075, .70, cx + .075, .70 + h, .008, druck('paar%d' % (0 if s > 0 else 1), 'x', cx - .075, cx + .075, .70, .70 + h, rau=.85, schmutz=.35, dichte=1.1), 'papier%d' % s)
+        vorn(b, -.40, H + .07, .40, H + .29, .012, druck('eingang%d' % i, 'x', -.40, .40, H + .07, H + .29, rau=.4, dichte=1.), 'name')
+        b.quader(-.41, H + .06, 0, .41, H + .30, .011, 'metall', ohne='hv')
+        b.quader(W / 2 + .26, 1.10, 0, W / 2 + .42, 1.42, .035, 'edelstahl', ohne='h')          # Klingeltafel
+        b.quader(-W / 2 - .35, H + .42, 0, W / 2 + .35, H + .54, .95, 'beton', ohne='h')
 
 
-def laterne(b, x, y, z, s=1., mat='laterne', gold='gold'):
-    """Rote Papierlaterne, hängt an (x, y, z) herab"""
-    b.dreh([(.0, -.5 * s), (.06 * s, -.5 * s), (.07 * s, -.46 * s), (.17 * s, -.4 * s), (.22 * s, -.28 * s), (.17 * s, -.16 * s), (.07 * s, -.1 * s), (.06 * s, -.06 * s), (.0, -.06 * s)], x, z, 8, mat, y0=y)
-    b.stab((x, y - .06 * s, z), (x, y, z), .012, 'eisen')
-    for q in (((x - .035 * s, y - .72 * s, z), (x + .035 * s, y - .72 * s, z), (x + .035 * s, y - .5 * s, z), (x - .035 * s, y - .5 * s, z)), ((x, y - .72 * s, z + .035 * s), (x, y - .72 * s, z - .035 * s), (x, y - .5 * s, z - .035 * s), (x, y - .5 * s, z + .035 * s))):
-        b.viereck(*q, gold)
-        b.viereck(*q[::-1], gold)
+# ---------- Fenster ----------
+def fenster(name, rolle, W, H, sitz, gewicht, rahmen_='alu', glas='glas', nx=2, **meta):
+    LO = loch(W, H)
+    b = K.teil(name, rolle, loch=LO, sitz=sitz, gewicht=gewicht, **meta)
+    b.laibung(LO, .12, PF if KR else 'laib', unten=False)
+    b.quader(-W / 2 - .06, -.07, -.12, W / 2 + .06, 0, .07, 'granit' if KR else 'beton', ohne='h')
+    b.fenster(LO, .08, rahmen_, glas, nx=nx, ny=1, rb=.05)
+    if KR:          # stehende Ziegel als Sturz
+        vorn(b, -W / 2 - .05, H, W / 2 + .05, H + .20, .012, 'sturz_z', 'sturz_z')
+        for (x, s) in ((-W / 2 - .05, -1), (W / 2 + .05, 1)):
+            seite(b, x, H, H + .20, 0, .012, 'sturz_z', s)
+    return b
 
 
-# ====================================================================== Wohnblöcke und Straßenzeilen (China, Taiwan, Hongkong; Korea)
-SCHILDFARBEN = [((.03, .15, .08), (.88, .88, .84), (.85, .66, .15)), ((.84, .84, .80), (.58, .035, .03), (.05, .12, .40)), ((.48, .028, .022), (.88, .68, .08), (.88, .68, .08)),
-                ((.03, .085, .28), (.88, .88, .84), (.88, .88, .84)), ((.82, .58, .04), (.50, .03, .03), (.06, .06, .06)), ((.80, .80, .76), (.04, .10, .34), (.55, .04, .03))]
+def blech(b, x0, x1, y, t, mat='pvc_dach'):
+    blechdach(b, x0, x1, y, t, mat, fall=.18, stuetz=False)
 
 
-def modern(name, land):
-    K = Bausatz(name, a[0], a[1])
-    kor = land == 'kr'
-    WORT = (['식', '당'], ['약', '국'], ['분', '식'], ['미', '용', '실'], ['세', '탁'], ['부', '동', '산'], ['커', '피'], ['마', '트'], ['노', '래', '방'], ['서', '점'], ['안', '경'], ['고', '기']) if kor else \
-        (['日', '用', '品'], ['文', '具'], ['水', '果'], ['五', '金'], ['牛', '肉'], ['茶'], ['米'], ['花'], ['木', '工'], ['百', '品'], ['古', '品'], ['生', '果'])
-    # ---------- Stoffe ----------
-    if kor:
-        K.foto('fliese', 'Bricks101', 2.0, tint='wand', hell=.92, schmutz=.5, var=.08, streifen=.5, relief=.7, kante=.003, dichte=.7)
-    else:
-        K.foto('fliese', 'Tiles133A', 1.0, tint='wand', hell=.95, schmutz=.45, var=.07, streifen=.75, relief=.7, kante=.003, dichte=.75, rau_fest=.6)
-    K.foto('beton', 'Concrete036', 2.0, schmutz=.8, var=.12, streifen=.7, relief=.6, kante=.006, dichte=.55, farbe=(1.25, 1.22, 1.18))
-    K.foto('huette', 'Concrete036', 2.0, tint='wand', hell=.9, schmutz=.7, var=.12, streifen=.8, relief=.5, kante=.006, dichte=.22)
-    K.foto('granit', 'Granite002B', 1.0, schmutz=.85, var=.1, streifen=.5, moos=.35, relief=.4, kante=.004, dichte=.6, farbe=(.62, .62, .64))
-    K.foto('rolltor', 'painted_metal_shutter', 2.0, hell=.26, schmutz=.5, var=.1, streifen=.5, relief=1.4, kante=0, dichte=.6, rau_fest=.5)
-    K.foto('rolltor_f', 'painted_metal_shutter', 2.0, tint='akzent', hell=.6, schmutz=.5, var=.1, streifen=.5, relief=1.4, kante=0, dichte=.6, rau_fest=.5)
-    K.foto('welle', 'worn_corrugated_iron', 1.8, hell=.5, farbe=(.55, .85, 1.1), schmutz=.5, var=.1, streifen=.3, relief=1.2, kante=0, dichte=.6)
-    K.farbton('tuer', (.62, .62, .62), rau=.5, tint='akzent', schmutz=.7, var=.16, dichte=.8)
-    K.farbton('alu', (.80, .81, .80) if kor else (.56, .58, .59), rau=.4, schmutz=.55, var=.06, dichte=.7)
-    K.glas('glas', vorhang=.5, farbe=(.035, .05, .06) if kor else (.025, .10, .10))
-    K.glas('glas_b', vorhang=.35, farbe=(.03, .045, .05) if kor else (.025, .06, .13))
-    K.eisen('eisen', rost=.55)
-    K.farbton('stahl', (.66, .68, .70), rau=.25, schmutz=.3, var=.05, dichte=.5)
-    K.farbton('klima', (.78, .78, .74), rau=.5, schmutz=.8, var=.1, dichte=.7)
-    K.farbton('pvc', (.70, .52, .05) if kor else (.70, .70, .66), rau=.55, schmutz=.8, var=.12, dichte=.4)   # in Korea laufen gelbe Gasrohre die Wand hinauf
-    K.farbton('dunkel', (.025, .025, .03), rau=.6, schmutz=0, var=0, dichte=.4)
-    K.farbton('innen', (.20, .19, .17), rau=.9, schmutz=.6, var=.15, dichte=.35)
-    K.farbton('weiss', (.85, .85, .82), rau=.8, schmutz=.3, var=.05, dichte=.5)
-    K.farbton('rot', (.55, .045, .04), rau=.6, schmutz=.35, var=.08, dichte=.5)
-    K.farbton('blau', (.06, .16, .42), rau=.7, schmutz=.3, var=.08, dichte=.5)
-    K.farbton('gelb', (.80, .56, .05), rau=.6, schmutz=.3, var=.08, dichte=.5)
-    K.farbton('bambus', (.42, .34, .16), rau=.6, schmutz=.4, var=.2, dichte=.4)
-    K.farbton('markise', (.72, .72, .72), rau=.6, tint='akzent', schmutz=.5, var=.1, dichte=.5)
-    stoff(K, 't_weiss', (.80, .80, .77))
-    stoff(K, 't_rot', (.46, .09, .08))
-    stoff(K, 't_blau', (.10, .16, .32))
-    stoff(K, 't_rosa', (.62, .40, .40), (.72, .66, .60))
-    stoff(K, 't_grau', (.30, .31, .33), (.12, .13, .15))
-    K.farbton('ton', (.40, .18, .09), rau=.9, schmutz=.4, dichte=.4)
-    K.farbton('blatt', (.045, .12, .03), rau=.8, schmutz=.3, var=.45, dichte=.4)
-    k = K._neu('ware', None, .5)   # Regal voller Waren: bunte Schachteln in Reihen, im Halbdunkel des Ladens
-    zx, zy = k.math('FLOOR', k.math('DIVIDE', k.plus(k.x, k.mal(k.z, .7)), .13)), k.math('FLOOR', k.math('DIVIDE', k.y, .36))
-    wn = k.n('ShaderNodeTexWhiteNoise', noise_dimensions='2D')
-    k.setze(wn.inputs['Vector'], k.vek(zx, zy, 0.))
-    fuge = k.math('MINIMUM', k.spanne(k.math('FRACT', k.math('DIVIDE', k.plus(k.x, k.mal(k.z, .7)), .13)), .0, .14), k.spanne(k.math('FRACT', k.math('DIVIDE', k.y, .36)), .0, .3))
-    k.fertig(k.farbmal(k.mix(.78, wn.outputs['Color'], (.40, .34, .26)), k.vek(*[k.mal(fuge, .30)] * 3)), .7)
-    k = K._neu('roehren', None, .6)   # Sonnenkollektor: dunkle Glasröhren vor blankem Blech
-    saege = k.math('ABSOLUTE', k.math('SUBTRACT', k.math('FRACT', k.math('DIVIDE', k.x, .085)), .5))
-    k.fertig(k.mix(k.spanne(saege, .16, .22), (.015, .02, .04), (.55, .57, .6)), k.spanne(saege, .16, .22, .12, .35), k.relief(saege, 1., .05))
-
-    # ---------- Fenster ----------
-    FW, FH = 1.5, 1.45
-
-    def fenster(b, W=FW, H=FH, glas='glas', rahmen='alu', kaempfer=True, bank=True):
-        L = bogen('gerade', -W / 2, W / 2, 0, H)
-        b.zug([(.04, 0), (.04, .008), (0, .008), (0, -.12)], L, 'fliese')
-        b.fenster(L, .12, rahmen, glas, nx=2, ny=1, rb=.045, sb=.03, rt=.05)
-        if kaempfer:
-            b.quader(-W / 2, H * .72 - .02, -.15, W / 2, H * .72 + .02, -.115, rahmen, ohne='hlr')
-        if bank:
-            b.profil([(0, -.06), (.05, -.06), (.065, -.045), (.065, -.004), (0, .014)], -W / 2 - .05, W / 2 + .05, 'granit' if kor else 'beton', enden=True)
-        return L
-
-    L = bogen('gerade', -FW / 2, FW / 2, 0, FH)
-    b = K.teil('og_a', 'og', loch=L, sitz=.92, gewicht=5, familie='fenster')
-    fenster(b)
-    b = K.teil('og_gitter', 'og', loch=L, sitz=.92, gewicht=2.5, familie='fenster')   # vorgebautes Gitter aus Edelstahl, darin Töpfe
-    fenster(b)
-    kaefig(b, -FW / 2 - .06, FW / 2 + .06, -.1, FH + .05, .34, 'stahl', nx=6)
-    pflanze(b, -.4, -.09, .18)
-    pflanze(b, .35, -.09, .2, .8)
-    b = K.teil('og_waesche', 'og', loch=L, sitz=.92, gewicht=1.5, familie='fenster')   # zwei Stangen aus dem Fenster, Wäsche quer zur Wand
-    fenster(b)
-    for x, st in ((-.45, [(.45, 'hemd', 't_weiss'), (1.1, 'hose', 't_blau')]), (.4, [(.5, 'laken', 't_rot'), (1.2, 'hemd', 't_rosa')])):
-        b.stab((x, -.02, 0), (x, -.02, 1.55), .03, 'stahl')
-        tuch(b, (x, -.035, 0), (0, 0, 1), st)
-
-    # Altbau in Taiwan und Hongkong: eiserne Käfige vor dem Fenster, Vordach aus Wellblech, Fenstergeräte
-    KW, KH = 1.35, 1.3
-    LK = bogen('gerade', -KW / 2, KW / 2, 0, KH)
-    b = K.teil('og_kaefig', 'og', loch=LK, sitz=1.0, gewicht=3, familie='kaefig')
-    fenster(b, KW, KH, kaempfer=False)
-    kaefig(b, -KW / 2 - .1, KW / 2 + .1, -.12, KH + .08, .52, 'eisen', nx=6, d=.016, seiten=1)
-    dq(b, -KW / 2 - .1, KW / 2 + .1, -.115, 0, .52, 'eisen', beide=True)
-    b.viereck((-KW / 2 - .16, KH + .12, .62), (KW / 2 + .16, KH + .12, .62), (KW / 2 + .16, KH + .3, 0), (-KW / 2 - .16, KH + .3, 0), 'welle')
-    b.viereck((KW / 2 + .16, KH + .12, .62), (-KW / 2 - .16, KH + .12, .62), (-KW / 2 - .16, KH + .3, 0), (KW / 2 + .16, KH + .3, 0), 'welle')
-    pflanze(b, -.45, -.1, .3)
-    pflanze(b, .1, -.1, .33, 1.2)
-    b = K.teil('og_kaefig_b', 'og', loch=LK, sitz=1.0, gewicht=2.5, familie='kaefig')   # Käfig mit Wäsche
-    fenster(b, KW, KH, glas='glas_b', kaempfer=False)
-    kaefig(b, -KW / 2 - .1, KW / 2 + .1, -.12, KH + .08, .52, 'eisen', nx=6, d=.016, seiten=1)
-    b.stab((-KW / 2 - .1, KH - .12, .4), (KW / 2 + .1, KH - .12, .4), .025, 'stahl')
-    tuch(b, (0, KH - .135, .4), (1, 0, 0), [(-.38, 'hemd', 't_weiss'), (.3, 'hose', 't_blau')])
-    b = K.teil('og_markise', 'og', loch=LK, sitz=1.0, gewicht=2.5, familie='kaefig')   # Blechvordach über dem Fenster, Klimagerät im Fenster, Wäschegestell darunter
-    fenster(b, KW, KH, kaempfer=False)
-    b.viereck((-KW / 2 - .2, KH + .05, .7), (KW / 2 + .2, KH + .05, .7), (KW / 2 + .2, KH + .32, 0), (-KW / 2 - .2, KH + .32, 0), 'markise')
-    b.viereck((KW / 2 + .2, KH + .05, .7), (-KW / 2 - .2, KH + .05, .7), (-KW / 2 - .2, KH + .32, 0), (KW / 2 + .2, KH + .32, 0), 'markise')
-    for x in (-KW / 2 - .18, KW / 2 + .18):
-        b.stab((x, KH + .04, 0), (x, KH + .04, .7), .02, 'eisen')
-    b.quader(.08, .02, -.1, .62, .42, .3, 'klima', ohne='h')
-    wq(b, .12, .06, .58, .38, .305, 'dunkel')
-    b.stab((-KW / 2 - .1, -.3, .0), (-KW / 2 - .1, -.3, .9), .03, 'stahl')
-    b.stab((KW / 2 + .1, -.3, .0), (KW / 2 + .1, -.3, .9), .03, 'stahl')
-    b.stab((-KW / 2 - .1, -.3, .88), (KW / 2 + .1, -.3, .88), .03, 'stahl')
-    tuch(b, (0, -.315, .88), (1, 0, 0), [(-.4, 'laken', 't_weiss'), (.36, 'hemd', 't_rot')])
-
-    # Durchlaufende Loggien: jedes Feld ganz Balkon (neuere Blöcke in China, Korea, Hongkong)
-    LW, LH, LT = 3.2, 2.95, 1.15
-    LL = bogen('gerade', -LW / 2 + .15, LW / 2 - .15, 1.05, LH - .16)
-
-    def loggia(b, offen):
-        x0, x1 = -LW / 2, LW / 2
-        for xa, xb in ((x0, x0 + .15), (x1 - .15, x1)):
-            wq(b, xa, 0, xb, LH, 0, 'fliese')
-        wq(b, x0 + .15, 0, x1 - .15, 1.05, 0, 'fliese')
-        wq(b, x0 + .15, LH - .16, x1 - .15, LH, 0, 'beton')
-        b.quader(x0 + .15, 1.05, -.12, x1 - .15, 1.1, .03, 'beton', ohne='lru')
-        t = LT if offen else .09
-        sq(b, x0 + .15, 1.1, LH - .16, -t, 0, 'innen', 1)
-        sq(b, x1 - .15, 1.1, LH - .16, -t, 0, 'innen', -1)
-        dq(b, x0 + .15, x1 - .15, LH - .16, -t, 0, 'innen', -1)
-        if offen:
-            wq(b, x0 + .15, 1.1, x1 - .15, LH - .16, -t, 'innen')
-            wq(b, -.2, 1.1, 1.25, LH - .5, -t + .01, 'glas')
-            for x in (-.2, .52, 1.25):
-                b.quader(x - .03, 1.1, -t + .01, x + .03, LH - .5, -t + .04, 'alu', ohne='hou')
-            b.quader(-.2, LH - .53, -t + .01, 1.25, LH - .47, -t + .04, 'alu', ohne='hlr')
+def waesche(b, x0, x1, y, z, saat, rahmen_=True):
+    """Wäsche auf der Stange: Hemden, Hosen, Handtücher in wechselnder Folge"""
+    rnd = random.Random(saat)
+    b.stab((x0, y, z), (x1, y, z), .022, 'edelstahl')
+    x = x0 + .10
+    while x < x1 - .38:
+        art, c = rnd.choice(('hemd', 'hemd', 'hose', 'tuch', 'hemd', 'tuch')), 'st_' + rnd.choice(tuple(stoffe))
+        w = {'hemd': .46, 'hose': .30, 'tuch': rnd.choice((.34, .52))}[art]
+        if x + w > x1 - .05:
+            break
+        d = rnd.uniform(-.012, .012)
+        y0 = y - .03
+        if art == 'hemd':
+            h = rnd.uniform(.56, .70)
+            p = [(x + .11, y0 - h), (x + w - .11, y0 - h), (x + w - .10, y0 - .24), (x + w - .02, y0 - .30), (x + w, y0 - .20), (x + w - .13, y0 - .01), (x + w / 2 + .05, y0), (x + w / 2, y0 - .05), (x + w / 2 - .05, y0), (x + .13, y0 - .01), (x, y0 - .20), (x + .02, y0 - .30), (x + .10, y0 - .24)]
+        elif art == 'hose':
+            h = rnd.uniform(.80, .95)
+            p = [(x + .02, y0 - h), (x + .13, y0 - h), (x + .15, y0 - .28), (x + .17, y0 - h), (x + .28, y0 - h), (x + .27, y0), (x + .03, y0)]
         else:
-            wq(b, x0 + .15, 1.1, x1 - .15, LH - .16, -.09, 'glas')
-            n = 4
-            for i in range(n + 1):
-                x = x0 + .15 + (LW - .3) * i / n
-                b.quader(max(x0 + .15, x - .028), 1.1, -.09, min(x1 - .15, x + .028), LH - .16, -.04, 'alu', ohne='hou')
-            b.quader(x0 + .15, LH - .62, -.09, x1 - .15, LH - .57, -.05, 'alu', ohne='hlr')
-
-    b = K.teil('og_loggia', 'og', loch=LL, voll=1, breite=LW, gewicht=3, familie='loggia')   # offen: Wäsche an der Deckenstange
-    loggia(b, True)
-    b.stab((-LW / 2 + .15, LH - .42, -.4), (LW / 2 - .15, LH - .42, -.4), .025, 'stahl')
-    tuch(b, (0, LH - .435, -.4), (1, 0, 0), [(-1.0, 'hemd', 't_weiss'), (-.25, 'hose', 't_blau'), (.45, 'hemd', 't_rot'), (1.05, 'laken', 't_rosa')])
-    b = K.teil('og_loggia_b', 'og', loch=LL, voll=1, breite=LW, gewicht=4, familie='loggia')   # verglast
-    loggia(b, False)
-    b = K.teil('og_loggia_c', 'og', loch=LL, voll=1, breite=LW, gewicht=2, familie='loggia')   # verglast, draußen ein Wäschegestell und ein Klimagerät
-    loggia(b, False)
-    for x in (-.9, .9):
-        b.stab((x, 1.0, 0), (x, 1.0, .85), .025, 'stahl')
-    for z in (.3, .58, .84):
-        b.stab((-.9, 1.0, z), (.9, 1.0, z), .02, 'stahl')
-    tuch(b, (0, .99, .58), (1, 0, 0), [(-.5, 'hemd', 't_blau'), (.35, 'laken', 't_weiss')])
-    klima(b, -1.05, .12)
-
-    # Balkonachse: vorgesetzter Balkon, verglast oder vergittert
-    BW, BT = 2.5, 1.15
-    bx0, bx1 = -BW / 2, BW / 2
-    b = K.teil('og_balkon', 'og', sitz=.02, gewicht=2.5, balkon=1)   # verglaster Balkon: Brüstung in der Wandfarbe, darüber Schiebefenster aus Aluminium
-    b.quader(bx0, -.14, 0, bx1, 0, BT, 'beton', ohne='h')
-    b.quader(bx0, 0, 0, bx1, 1.02, BT, 'fliese', ohne='hou')
-    b.quader(bx0 - .012, 1.02, 0, bx1 + .012, 1.07, BT + .012, 'alu', ohne='hu')
-    wq(b, bx0, 1.07, bx1, 2.42, BT - .03, 'glas')
-    sq(b, bx0 + .03, 1.07, 2.42, 0, BT, 'glas', -1)
-    sq(b, bx1 - .03, 1.07, 2.42, 0, BT, 'glas_b', 1)
-    for i in range(4):
-        x = bx0 + .025 + (BW - .05) * i / 3
-        b.quader(x - .025, 1.07, BT - .05, x + .025, 2.42, BT, 'alu', ohne='hou')
-    b.quader(bx0, 1.95, BT - .04, bx1, 2.0, BT - .005, 'alu', ohne='hlr')
-    for x, o in ((bx0, 'rou'), (bx1 - .05, 'lou')):
-        b.quader(x, 1.07, BT * .5 - .025, x + .05, 2.42, BT * .5 + .025, 'alu', ohne=o)
-    b.quader(bx0 - .03, 2.42, 0, bx1 + .03, 2.5, BT + .03, 'beton', ohne='h')
-
-    LB = bogen('gerade', -.9, .9, 0, 2.1)
-    b = K.teil('og_balkon_b', 'og', loch=LB, sitz=.02, gewicht=2, balkon=1)   # offener Balkon im Edelstahlkäfig, Bambusstangen mit Wäsche weit hinaus
-    b.zug([(.04, 0), (.04, .008), (0, .008), (0, -.12)], LB, 'fliese')
-    b.fenster(LB, .12, 'alu', 'glas', nx=2, ny=1, rb=.05, rt=.05)
-    b.quader(bx0, -.14, 0, bx1, 0, BT, 'beton', ohne='h')
-    b.quader(bx0, 0, BT - .1, bx1, 1.0, BT, 'fliese', ohne='u')
-    b.quader(bx0, 0, 0, bx0 + .1, 1.0, BT - .1, 'fliese', ohne='uhv')
-    b.quader(bx1 - .1, 0, 0, bx1, 1.0, BT - .1, 'fliese', ohne='uhv')
-    for i in range(11):
-        x = bx0 + .05 + (BW - .1) * i / 10
-        b.stab((x, 1.0, BT - .05), (x, 2.4, BT - .05), .014, 'stahl')
-    for x in (bx0 + .05, bx1 - .05):
-        for z in (BT * .33, BT * .66):
-            b.stab((x, 1.0, z), (x, 2.4, z), .014, 'stahl')
-        for y in (1.7, 2.4):
-            b.stab((x, y, 0), (x, y, BT - .05), .018, 'stahl')
-    for y in (1.7, 2.4):
-        b.stab((bx0 + .05, y, BT - .035), (bx1 - .05, y, BT - .035), .018, 'stahl')
-    b.viereck((bx0 - .05, 2.42, BT + .12), (bx1 + .05, 2.42, BT + .12), (bx1 + .05, 2.6, 0), (bx0 - .05, 2.6, 0), 'welle')
-    b.viereck((bx1 + .05, 2.42, BT + .12), (bx0 - .05, 2.42, BT + .12), (bx0 - .05, 2.6, 0), (bx1 + .05, 2.6, 0), 'welle')
-    for x, st in ((-.75, [(.42, 'hemd', 't_weiss')]), (.0, [(.45, 'hose', 't_blau')]), (.75, [(.5, 'hemd', 't_rot')])):
-        b.stab((x, 1.12, BT - .1), (x, 1.12, BT + 1.05), .028, 'bambus')
-        tuch(b, (x, 1.105, BT), (0, 0, 1), st)
-
-    # ---------- Erdgeschoss: Läden über die ganze Feldbreite, darüber das Schild ----------
-    SW, SH, SO = 3.3, 3.6, 2.68
-    LS = bogen('gerade', -SW / 2 + .18, SW / 2 - .18, 0, SO)
-    xa, xb = -SW / 2 + .18, SW / 2 - .18
-    nr = [0]
-
-    def schild(text, w, h, gross, senk=False, seite=False, neben=True):
-        """Legt den Stoff für ein Schild an: Farben reihum, Schrift mittig, am Rand eine Linie und klein eine zweite Zeile"""
-        g, f, f2 = SCHILDFARBEN[nr[0] % len(SCHILDFARBEN)]
-        nr[0] += 1
-        zeilen = [(text, w / 2, h / 2, gross, senk, 0)]
-        if neben and not senk and w > 2.5:
-            zeilen += [([text[-1], text[0]], .3, h / 2, .2, True, 1), ([text[0]] * 1, w - .3, h / 2, .24, True, 1)]
-        return 'schild%d' % nr[0], g, f, f2, zeilen
-
-    def laden(b, tief, text):
-        x0, x1 = -SW / 2, SW / 2
-        for xl, xr in ((x0, x0 + .18), (x1 - .18, x1)):
-            wq(b, xl, 0, xr, SH, 0, 'fliese')
-        wq(b, x0 + .18, SH - .1, x1 - .18, SH, 0, 'fliese')
-        sq(b, xa, 0, SO, -tief, 0, 'fliese' if tief < .3 else 'innen', 1)
-        sq(b, xb, 0, SO, -tief, 0, 'fliese' if tief < .3 else 'innen', -1)
-        n, g, f, f2, z = schild(text, SW - .1, SH - .1 - SO, .56)
-        schildstoff(K, n, (x0 + .05, SO, x1 - .05, SH - .1), g, f, z, f2, rahmen=.022)
-        schildkasten(b, x0 + .05, SO, 0, x1 - .05, SH - .1, .15, n)
-
-    def rolltor(b, mat):
-        wq(b, xa, 0, xb, SO - .22, -.1, mat)
-        b.quader(xa, SO - .22, -.1, xb, SO, .0, 'alu', ohne='hlro')
-        b.quader(xa, 0, -.1, xb, .07, -.06, 'alu', ohne='hlru')
-        for x in (xa, xb - .05):
-            b.quader(x, .07, -.1, x + .05, SO - .22, -.05, 'alu', ohne='hou')
-
-    def glasfront(b, tuer, plakat):
-        wq(b, xa, 0, xb, SO, -.14, 'glas_b')
-        wq(b, (xa + .05) if tuer > 0 else .1, .45, tuer - .5 if tuer > 0 else xb - .05, 1.5, -.135, 'ware')
-        for x in (xa + .025, tuer - .47, tuer + .47, xb - .025):
-            b.quader(x - .03, 0, -.14, x + .03, SO, -.09, 'alu', ohne='hou')
-        for y, h in ((0, .12), (2.12, .06), (SO - .06, .06)):
-            b.quader(xa, y, -.14, xb, y + h, -.095, 'alu', ohne='hlr')
-        b.quader(tuer - .02, .12, -.14, tuer + .02, 2.12, -.09, 'alu', ohne='hou')
-        for x in (tuer - .07, tuer + .07):
-            b.stab((x, .9, -.07), (x, 1.3, -.07), .025, 'stahl')
-        if plakat:
-            wq(b, plakat - .28, 1.1, plakat + .28, 1.9, -.132, 'gelb')
-            wq(b, plakat - .2, 1.55, plakat + .2, 1.8, -.129, 'rot')
-
-    b = K.teil('eg_laden_zu', 'eg', art='laden', loch=LS, voll=1, breite=SW, gewicht=3, boden=1)   # Rolltor unten
-    laden(b, .1, WORT[0])
-    rolltor(b, 'rolltor')
-    b = K.teil('eg_laden_glas', 'eg', art='laden', loch=LS, voll=1, breite=SW, gewicht=3, boden=1)   # Glasfront mit Tür, Auslage dahinter, Leuchtkasten
-    laden(b, .14, WORT[1])
-    glasfront(b, .0, .95)
-    b = K.teil('eg_laden_offen', 'eg', art='laden', loch=LS, voll=1, breite=SW, gewicht=3, boden=1)   # offen: Regale, Kisten vor der Tür, bunte Hocker
-    T = 1.5
-    laden(b, T, WORT[2])
-    wq(b, xa, 0, xb, SO, -T, 'ware')
-    sq(b, xa + .01, .3, 2.2, -T, -.25, 'ware', 1)
-    dq(b, xa, xb, SO, -T, 0, 'innen', -1)
-    dq(b, xa, xb, 0.01, -T, 0, 'beton', 1)
-    b.quader(xa, SO - .26, -.14, xb, SO, .0, 'alu', ohne='hlro')
-    b.quader(xa + .15, 0, -.75, xa + 1.5, .78, .25, 'innen', ohne='hu')
-    dq(b, xa + .17, xa + 1.48, .785, -.73, .23, 'ware', 1)
-    b.quader(.5, 0, -.9, 1.3, .5, -.2, 'weiss', ohne='hu')
-    dq(b, .52, 1.28, .505, -.88, -.22, 'ware', 1)
-    for x, z, m in ((.35, .3, 'rot'), (.9, .45, 'blau')):
-        b.quader(x - .13, .38, z - .13, x + .13, .43, z + .13, m)
-        for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-            b.stab((x + sx * .11, 0, z + sz * .11), (x + sx * .11, .38, z + sz * .11), .03, m)
-    b = K.teil('eg_laden_glas_b', 'eg', art='laden', loch=LS, voll=1, breite=SW, gewicht=2.5, boden=1)   # Glasfront, Tür links, Markise
-    laden(b, .14, WORT[4])
-    glasfront(b, -.75, 0)
-    b.viereck((xa, SO - .5, .95), (xb, SO - .5, .95), (xb, SO, .16), (xa, SO, .16), 'markise')
-    b.viereck((xb, SO - .5, .95), (xa, SO - .5, .95), (xa, SO, .16), (xb, SO, .16), 'markise')
-    b.viereck((xa, SO - .68, .95), (xb, SO - .68, .95), (xb, SO - .5, .95), (xa, SO - .5, .95), 'markise')
-    b.viereck((xb, SO - .68, .95), (xa, SO - .68, .95), (xa, SO - .5, .95), (xb, SO - .5, .95), 'markise')
-
-    # Hauseingang: Stahltür, Oberlicht mit Gitter, Vordach aus Beton
-    WT, HT = 1.25, 2.25
-    LD = bogen('gerade', -WT / 2, WT / 2, 0, HT)
-    b = K.teil('eg_tuer', 'eg', art='tuer', loch=LD, sitz=.14, gewicht=1, boden=1)
-    b.zug([(.12, 0), (.12, .02), (0, .02), (0, -.16)], LD, 'granit')
-    b.scheibe([(-WT / 2, 0), (WT / 2, 0), (WT / 2, HT - .42), (-WT / 2, HT - .42)], -.14, 'tuer')
-    b.scheibe([(-WT / 2, HT - .42), (WT / 2, HT - .42), (WT / 2, HT), (-WT / 2, HT)], -.15, 'glas')
-    b.quader(-WT / 2, HT - .45, -.15, WT / 2, HT - .39, -.11, 'tuer', ohne='hlr')
-    for i in range(7):
-        x = -WT / 2 + WT * (i + .5) / 7
-        b.stab((x, HT - .39, -.12), (x, HT, -.12), .014, 'eisen')
-    for x0, x1 in ((-WT / 2 + .07, .12), (.27, WT / 2 - .07)):
-        for y0, y1 in ((.12, .85), (.98, HT - .55)):
-            b.quader(x0, y0, -.14, x1, y1, -.125, 'tuer', ohne='h')
-    b.stab((.1, .95, -.11), (.1, 1.2, -.11), .025, 'stahl')
-    b.quader(-WT / 2 - .2, -.14, 0, WT / 2 + .2, 0, .34, 'beton', ohne='hu')
-    b.quader(-.86, HT + .22, 0, .86, HT + .32, .8, 'beton', ohne='h')
-    wq(b, WT / 2 + .16, 1.75, WT / 2 + .16 + .1, 1.93, .012, 'blau')
-
-    WG, HG = 1.1, 1.0
-    LG = bogen('gerade', -WG / 2, WG / 2, 0, HG)
-    b = K.teil('eg_fenster', 'eg', art='fenster', loch=LG, sitz=1.55, gewicht=1.2)
-    fenster(b, WG, HG, kaempfer=False)
-    b.gitter(-WG / 2, 0, WG / 2, HG, .0, 8, 3, 'eisen', d=.014)
-
-    # Laubengang (Taiwan, Südchina): Pfeiler und Sturz in der alten Wandflucht, am Sturz das Ladenschild
-    AW, AH, AO, AT, PW = 3.3, 3.6, 2.92, .5, .28
-    LA = bogen('gerade', -AW / 2 + PW, AW / 2 - PW, 0, AO)
-    for i, text in enumerate((WORT[5], WORT[8], WORT[3])):
-        b = K.teil('arkade_' + 'abc'[i], 'arkade', loch=LA, breite=AW, gewicht=3, boden=1)
-        x0, x1 = -AW / 2, AW / 2
-        for xl, xr, nach in ((x0, x0 + PW, 1), (x1 - PW, x1, -1)):
-            wq(b, xl, 0, xr, AO, 0, 'fliese')
-            sq(b, xr if nach > 0 else xl, 0, AO, -AT, 0, 'fliese', nach)
-            b.viereck((xr, 0, -AT), (xl, 0, -AT), (xl, AO, -AT), (xr, AO, -AT), 'fliese')
-        wq(b, x0, AO, x1, AH, 0, 'fliese')
-        dq(b, x0 + PW, x1 - PW, AO, -AT, 0, 'beton', -1)
-        b.viereck((x1, AO, -AT), (x0, AO, -AT), (x0, AH, -AT), (x1, AH, -AT), 'fliese')
-        if text:
-            n, g, f, f2, z = schild(text, AW - .3, AH - AO - .1, .44)
-            schildstoff(K, n, (x0 + .15, AO + .04, x1 - .15, AH - .06), g, f, z, f2, rahmen=.02)
-            schildkasten(b, x0 + .15, AO + .04, 0, x1 - .15, AH - .06, .12, n)
-        else:
-            wq(b, -.5, AO + .14, .5, AH - .16, .008, 'blau')
-
-    # ---------- Bänder ----------
-    b = K.teil('sims', 'sims', breite=2.0)   # Kante der Dachplatte, fleckig vom ablaufenden Wasser
-    b.profil([(0, -.18), (.2, -.18), (.24, -.14), (.24, -.02), (.2, 0), (0, 0)], 0, 2.0, 'beton')
-    b = K.teil('sockel', 'sockel', breite=2.0, boden=1)   # dunkler Steinsockel
-    b.profil([(0, 0), (.025, 0), (.025, .72), (.012, .75), (0, .75)], 0, 2.0, 'granit')
-    b = K.teil('band', 'band', breite=2.0)   # Betonvordach über den Läden
-    b.profil([(0, -.05), (.5, -.03), (.55, .0), (.55, .08), (0, .1)], 0, 2.0, 'beton')
-
-    # ---------- Dach ----------
-    b = K.teil('dach_tank', 'dach', art='tank', nur='flach', gewicht=2.5)   # Wassertank auf Stahlgestell
-    for sx in (-.42, .42):
-        for sz in (-.42, .42):
-            b.stab((sx, -.2, sz), (sx, .9, sz), .06, 'eisen')
-    b.quader(-.56, .86, -.56, .56, .92, .56, 'eisen')
-    b.dreh([(.0, .92), (.5, .92), (.55, .97), (.55, 2.15), (.5, 2.24), (.2, 2.38), (.0, 2.4)], 0, 0, 9, 'gelb' if kor else 'stahl')
-    if not kor:
-        for y in (1.3, 1.75):
-            b.dreh([(.56, y), (.57, y + .03), (.56, y + .06)], 0, 0, 9, 'stahl')
-    b = K.teil('dach_solar', 'dach', art='solar', nur='flach', gewicht=1.2 if kor else 2.5)   # Warmwasser vom Dach: schräge Glasröhren, oben der Speicher
-    b.viereck((-.85, .25, .7), (.85, .25, .7), (.85, 1.35, -.55), (-.85, 1.35, -.55), 'roehren')
-    b.viereck((.85, .24, .7), (-.85, .24, .7), (-.85, 1.34, -.55), (.85, 1.34, -.55), 'stahl')
-    b.profil([(-.62 + .24 * math.sin(t), 1.5 - .24 * math.cos(t)) for t in np.linspace(0, 2 * math.pi, 9)], -1.0, 1.0, 'stahl', enden=True)
-    for x in (-.8, .8):
-        b.stab((x, -.2, -.6), (x, 1.3, -.6), .04, 'eisen')
-        b.stab((x, -.2, .68), (x, .25, .68), .04, 'eisen')
-    b = K.teil('dach_huette', 'dach', art='aufgang', nur='flach', gewicht=1.5)   # Treppenaufgang aufs Dach mit Blechdach
-    b.quader(-1.5, -.2, -1.3, 1.5, 2.3, 1.3, 'huette', ohne='uo')
-    b.viereck((-1.7, 2.22, 1.6), (1.7, 2.22, 1.6), (1.7, 2.72, -1.5), (-1.7, 2.72, -1.5), 'welle')
-    b.viereck((1.7, 2.21, 1.6), (-1.7, 2.21, 1.6), (-1.7, 2.71, -1.5), (1.7, 2.71, -1.5), 'welle')
-    wq(b, -.45, 0, .45, 1.95, 1.305, 'tuer')
-    b.flaeche([(1.5, 2.3, 1.3), (1.5, 2.3, -1.3), (1.5, 2.68, -1.3)], 'huette')
-    b.flaeche([(-1.5, 2.3, -1.3), (-1.5, 2.3, 1.3), (-1.5, 2.68, -1.3)], 'huette')
-    b.viereck((1.5, 2.3, -1.3), (-1.5, 2.3, -1.3), (-1.5, 2.68, -1.3), (1.5, 2.68, -1.3), 'huette')
-
-    # ---------- Anbauten ----------
-    b = K.teil('anbau_klima', 'anbau', platz='grenze', hoehe=.3, anteil=.24, geschosse='og')   # Klimageräte in Reihen zwischen den Fenstern
-    klima(b, 0, 0)
-    b.stab((.46, .3, .03), (.46, 1.5, .03), .04, 'klima')
-    b = K.teil('anbau_klima_f', 'anbau', platz='fenster', hoehe=-.74, anteil=.24, geschosse='og')   # Klimagerät unter der Fensterbank
-    klima(b, .3, 0)
-    b.stab((.72, .24, .03), (.72, .74, .03), .035, 'klima')
-    b = K.teil('anbau_rohr', 'anbau', platz='rand', dehnen=1, anteil=.6)   # Fallrohr aus Kunststoff, wird auf die Wandhöhe gedehnt
-    b.dreh([(.055, 0), (.055, 3.0)], 0, .09, 6, 'pvc')
-    for y in (.5, 1.5, 2.5):
-        b.quader(-.07, y, 0, .07, y + .03, .16, 'eisen', ohne='hou')
-    n, g, f, f2, z = schild(WORT[6][:3] if len(WORT[6]) > 1 else WORT[10], .8, 2.3, .6, senk=True)
-    schildstoff(K, n, (.25, 0, 1.05, 2.3), g, f, z, f2, rahmen=.02, seite=True)
-    b = K.teil('anbau_schild', 'anbau', platz='grenze', hoehe=3.0, anteil=.3, geschosse='eg')   # Hochschild quer zur Straße
-    schildkasten(b, -.07, .0, .25, .07, 2.3, 1.05, n, quer=True)
-    for y in (.25, 2.05):
-        b.stab((0, y, 0), (0, y, .25), .04, 'eisen')
-    n, g, f, f2, z = schild(WORT[7][:1] if not kor else ['차'], .8, .8, .56, senk=True)
-    schildstoff(K, n, (.2, 0, 1.0, .8), g, f, z, f2, rahmen=.02, seite=True)
-    b = K.teil('anbau_leuchte', 'anbau', platz='grenze', hoehe=3.0, anteil=.14, geschosse='eg')   # kleiner Leuchtkasten mit einem Zeichen
-    schildkasten(b, -.06, .0, .2, .06, .8, 1.0, n, quer=True)
-    b.stab((0, .4, 0), (0, .4, .2), .04, 'eisen')
-    n, g, f, f2, z = schild(WORT[11], 2.3, .66, .46, neben=False)
-    schildstoff(K, n, (-1.15, 0, 1.15, .66), g, f, z, f2, rahmen=.02)
-    b = K.teil('anbau_tafel', 'anbau', platz='mitte', hoehe=.12, anteil=.12 if kor else .04, geschosse='og', fern=1)   # Schild eines Geschäfts im Obergeschoss
-    schildkasten(b, -1.15, 0, 0, 1.15, .66, .09, n)
-
-    # ---------- Kachelbare Flächen und Regeln ----------
-    kachel(K, 'beton', 'beton', 'Concrete036', 2.0)
-    kachel(K, 'fliese', 'fliese', 'Tiles133A', 1.0, hell=.82)
-    kachel(K, 'putz', 'putz', 'concrete_wall_001', 1.5, hell=.80)
-    kachel(K, 'dach', 'flachgrau' if kor else 'flachdach', 'Concrete036', 3.0, hell=.6, grau=.7 if kor else 0, orm=True)
-    weiss = ['#ebe9e2', '#ded7c6', '#e6d2c8', '#dbcba9', '#d3dad7', '#e4e1d4', '#d9c5b8', '#cdd6c6', '#f0ede6']
-    bunt = ['#d9c4a0', '#cdb9a6', '#d6b7a8', '#b9c4b0', '#c8c2b4', '#e0d2b8', '#c4a48c', '#aebbc0']
-    grau = ['#c9c5ba', '#d8d0bc', '#b9bdb8', '#d4c6b0', '#c2b8a8']
-    if kor:
-        kachel(K, 'backstein', 'backstein', 'Bricks101', 2.0, hell=.82)
-        kachel(K, 'stein', 'stein', 'stone_tile_wall', 2.0, hell=.80)
-        wand = {'kachel': 'backstein', 'abplatzen': 0, 'feucht': .55, 'algen': .15, 'flecken': .4, 'gewicht': 3, 'farben': ['#a8482f', '#9c4a36', '#b4553a', '#8f4a3a', '#c9b79a', '#b9a58c', '#9a8f84'], 'eg': 'stein', 'egAnteil': .6}
-        waende = [{'name': 'fliese', 'kachel': 'fliese', 'mauer': 'beton', 'abplatzen': .15, 'feucht': .7, 'algen': .15, 'flecken': .4, 'gewicht': 1.5, 'farben': weiss, 'eg': 'stein', 'egAnteil': .4},
-                  {'name': 'putz', 'kachel': 'putz', 'mauer': 'beton', 'abplatzen': .2, 'feucht': .8, 'algen': .25, 'flecken': .7, 'gewicht': 1, 'farben': grau},
-                  {'name': 'stein', 'kachel': 'stein', 'nur': 'eg', 'feucht': .6, 'algen': .2, 'flecken': .4, 'farben': ['#c9c6bf', '#b5b2ac', '#d6d0c4', '#a9a49c']}]
-    else:
-        kachel(K, 'mosaik', 'mosaik', 'rounded_square_tiled_wall', 1.5, hell=.80)
-        wand = {'kachel': 'fliese', 'mauer': 'beton', 'abplatzen': .22, 'feucht': .75, 'algen': .2, 'flecken': .45, 'gewicht': 3}
-        waende = [{'name': 'mosaik', 'kachel': 'mosaik', 'mauer': 'beton', 'abplatzen': .25, 'feucht': .8, 'algen': .25, 'flecken': .5, 'gewicht': 1.4, 'farben': bunt},
-                  {'name': 'putz', 'kachel': 'putz', 'mauer': 'beton', 'abplatzen': .3, 'feucht': .9, 'algen': .4, 'flecken': .9, 'gewicht': .8, 'farben': grau}]
-    K.regeln = {
-        'feld': [2.9, 3.6], 'geschoss': 2.95, 'erdgeschoss': 3.6, 'rand': .5, 'wand': wand, 'waende': waende,
-        'farben': {'wand': weiss, 'akzent': ['#1d5a3a', '#8a1a14', '#1b3f7a', '#0f6a6a', '#a35a14', '#5c5f66', '#2f6f8f']},
-        'dach': {'form': 'flach', 'neigung': 2, 'ueberstand': 0, 'kachel': 'dach', 'farbe': '#4f8a62' if kor else '#aaa59c', 'kamine': 2.0, 'attika': 1.0},
-        'haus': {'breite': [9, 16], 'traufsprung': 1.2}, 'brandwand': {'farbe': '#a39f96', 'art': 'putz'}, 'hof': {'fenster': .7},
-        'balkon': .7, 'balkonGeschosse': list(range(1, 16)), 'edel': 0, 'band': .6, 'baender': 'eg', 'dg': 0, 'krone': 0, 'symmetrie': .4, 'tueren': {'abstand': 14, 'mitte': .3, 'wand': 3.5},
-    }
-    ohne_arkade = {'arkade_' + c: None for c in 'abc'}
-    if kor:
-        schluss(K, selbst=({}, ohne_arkade))
-    else:
-        # Taiwan und Hongkong: Laubengänge, Mosaik und fleckiger Putz, mehr Käfige und Schilder, Blechhütten auf dem Dach statt Sonnenkollektoren
-        tw = {'wand': dict(waende[0], gewicht=3), 'waende': [dict(wand, name='fliese', farben=weiss, gewicht=1.5), dict(waende[1], gewicht=2)], 'arkade': {'anteil': .75, 'tiefe': 2.8}, 'farben': {'wand': bunt},
-              'haus': {'breite': [5, 10], 'traufsprung': 2.4}, 'balkon': .3, 'band': .2, 'symmetrie': .2}
-        schluss(K, {'ostasien_taiwan': (tw, {'og_kaefig': {'gewicht': 6}, 'og_kaefig_b': {'gewicht': 5}, 'og_markise': {'gewicht': 5}, 'og_loggia_b': {'gewicht': 2}, 'og_loggia_c': {'gewicht': 1.5}, 'dach_solar': None,
-                                                 'dach_huette': {'gewicht': 3}, 'anbau_schild': {'anteil': .5}, 'anbau_leuchte': {'anteil': .25}, 'anbau_tafel': {'anteil': .1}})}, selbst=({}, ohne_arkade))
+            h = rnd.uniform(.50, .85)
+            p = [(x, y0 - h), (x + w, y0 - h), (x + w, y0 + .02), (x, y0 + .02)]
+        beid(b, [(u, v, z + d) for u, v in p], c)
+        if art != 'tuch':
+            b.stab((x + w / 2, y0 - .01, z), (x + w / 2, y + .02, z), .008, 'eisen')
+        x += w + rnd.uniform(.05, .22)
 
 
-# ====================================================================== Altstadt China: Hutong (Nordchina) und Jiangnan (weiße Wand, schwarzes Dach)
-def dick(striche, d):
-    return [tuple(s[:4]) + (d,) for s in striche]
+if KR:
+    ziegelstein('sturz_z', (.62, .62, .62), .067, .21, .009, (.50, .49, .46), .10, tint='wand', dichte=.8, versatz=0.)
+if TW or HK:
+    K.farbton('pvc_dach', (.10, .24, .20), rau=.4, schmutz=.7, var=.12, dichte=.5)
+elif CN:
+    K.farbton('pvc_dach', (.13, .22, .30), rau=.4, schmutz=.7, var=.12, dichte=.5)
 
+b = fenster('eg_fenster', 'eg', 1.50, 1.35, 1.05, 2, 'pvc' if KR else 'alu', art='fenster')
+b.gitter(-.75, 0, .75, 1.35, .02 if not KR else -.02, 11, 2, 'edelstahl' if not TW else 'pvc', d=.014)
+b = fenster('eg_fenster_k', 'eg', .80, .80, 1.55, 1.2, 'pvc' if KR else 'alu', nx=1, art='fenster')
+b.gitter(-.40, 0, .40, .80, .02 if not KR else -.02, 6, 1, 'edelstahl', d=.014)
 
-def schieb(striche, dx, dy):
-    return [(s[0] + dx, s[1] + dy, s[2] + dx, s[3] + dy) + tuple(s[4:]) for s in striche]
-
-
-def schildkasten(b, x0, y0, z0, x1, y1, z1, mat, quer=False):
-    """Kasten eines Schilds, als ein Stück abgewickelt (Kreuz), damit keine winzigen Inseln im Bild entstehen, die aus der Ferne fremde Farben annehmen.
-    quer: das Schild steht quer zur Wand, die großen Flächen zeigen nach links und rechts"""
-    o = b._insel()
-    if quer:
-        w, h, t = z1 - z0, y1 - y0, x1 - x0
-        b.viereck((x1, y0, z1), (x1, y0, z0), (x1, y1, z0), (x1, y1, z1), mat, [(o, 0), (o + w, 0), (o + w, h), (o, h)])
-        b.viereck((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), mat, [(o - t, 0), (o, 0), (o, h), (o - t, h)])
-        b.viereck((x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0), mat, [(o - t - w, 0), (o - t, 0), (o - t, h), (o - t - w, h)])
-        b.viereck((x1, y1, z1), (x1, y1, z0), (x0, y1, z0), (x0, y1, z1), mat, [(o, h), (o + w, h), (o + w, h + t), (o, h + t)])
-        b.viereck((x0, y0, z1), (x0, y0, z0), (x1, y0, z0), (x1, y0, z1), mat, [(o, -t), (o + w, -t), (o + w, 0), (o, 0)])
-        return
-    w, h, t = x1 - x0, y1 - y0, z1 - z0
-    b.viereck((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), mat, [(o, 0), (o + w, 0), (o + w, h), (o, h)])
-    b.viereck((x0, y1, z1), (x1, y1, z1), (x1, y1, z0), (x0, y1, z0), mat, [(o, h), (o + w, h), (o + w, h + t), (o, h + t)])
-    b.viereck((x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1), mat, [(o, -t), (o + w, -t), (o + w, 0), (o, 0)])
-    b.viereck((x1, y0, z1), (x1, y0, z0), (x1, y1, z0), (x1, y1, z1), mat, [(o + w, 0), (o + w + t, 0), (o + w + t, h), (o + w, h)])
-    b.viereck((x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0), mat, [(o - t, 0), (o, 0), (o, h), (o - t, h)])
-
-
-def alt(name):
-    K = Bausatz(name, a[0], a[1])
-    # ---------- Stoffe ----------
-    K.foto('ziegel', 'brick_wall_08', 1.9, hell=.26, farbe=(.96, 1., 1.04), schmutz=.6, var=.1, streifen=.4, moos=.15, relief=1., kante=.004, dichte=.8)
-    k = K._neu('gesims', None, .9)   # geschnitztes Ziegelgesims: zwischen zwei glatten Lagen eine Lage aus vorstehenden Köpfen
-    c = k.farbmal(k.bild(K._tex('brick_wall_08', 'color'), 1.9), tuple(float(.26 / max(x, .02)) for x in K._mittel('brick_wall_08')))
-    zahn = k.mal(k.spanne(k.math('ABSOLUTE', k.math('SUBTRACT', k.math('FRACT', k.math('DIVIDE', k.x, .125)), .5)), .2, .26), k.mal(k.math('GREATER_THAN', k.y, -.43), k.math('LESS_THAN', k.y, -.31)))
-    c = k.farbmal(c, k.vek(*[k.spanne(zahn, 0, 1, 1., .22)] * 3))
-    c, r, nrm = K._altern(k, c, .85, .6, .1, .5, 0, (.10, .085, .07), .003, 0, None)
-    k.fertig(c, r, k.relief(k.math('SUBTRACT', 1., zahn), 1., .03, nrm))
-    K.foto('kalk', 'Plaster003', 2.0, tint='wand', hell=.9, schmutz=.6, var=.06, streifen=.9, moos=.3, relief=.6, kante=.004, dichte=.4)
-    K.foto('stein', 'Granite002B', 1.0, schmutz=.85, var=.1, streifen=.4, moos=.3, relief=.4, kante=.006, dichte=.6, farbe=(.60, .60, .61))
-    K.lack('holz', 'Wood051', .8, tint='akzent', hell=.62, schmutz=.55, abrieb=.35, dichte=.8)
-    K.lack('bretter', 'Wood051', .8, tint='akzent', hell=.62, bretter=.21, schmutz=.6, abrieb=.45, dichte=.8)
-    K.foto('holz_d', 'Wood051', .8, hell=.07, schmutz=.5, var=.12, streifen=.3, relief=.6, kante=.003, dichte=.6)
-    K.foto('rot', 'PaintedWood006A', 1.0, hell=.17, farbe=(1.9, .34, .26), schmutz=.5, var=.1, streifen=.35, relief=.6, kante=.003, abrieb=.25, abriebfarbe=(.30, .14, .10), dichte=.8)
-    graufoto(K, 'dachz', 'clay_roof_tiles_02', 2.5, .15, moos=.3)
-    K.farbton('stirn', (.15, .155, .16), rau=.8, schmutz=.5, var=.15, dichte=.6)
-    K.farbton('gold', (.72, .46, .08), rau=.35, schmutz=.45, var=.1, dichte=.6)
-    K.farbton('bronze', (.30, .20, .07), rau=.4, schmutz=.5, var=.1, dichte=.6)
-    K.farbton('zier', (.03, .20, .12), rau=.5, schmutz=.5, var=.1, dichte=.6)
-    K.farbton('laterne', (.62, .035, .025), rau=.6, schmutz=.3, var=.1, dichte=.6)
-    K.farbton('innen', (.05, .045, .04), rau=.9, schmutz=.3, var=.2, dichte=.3)
-    K.farbton('korb', (.45, .33, .16), rau=.9, schmutz=.6, var=.2, dichte=.5)
-    K.farbton('frucht', (.62, .22, .04), rau=.6, schmutz=.3, var=.45, dichte=.5)
-    K.eisen('eisen', rost=.5)
-    lack_schwarz, schild_gold, papier_rot = (.018, .02, .028), (.78, .52, .10), (.55, .035, .025)
-    sb = os.path.join(os.path.dirname(os.path.abspath(K.aus)), 'schrift')
-
-    BW, EH, OH, R0 = 3.2, 3.3, 3.0, .15
-    xl, xr = -BW / 2, BW / 2
-    voll = lambda H: [(xl + .03, 0), (xr - .03, 0), (xr - .03, H - .03), (xl + .03, H - .03)]
-
-    def fluegel(x0, y0, x1, y1, muster):
-        """Türflügel: unten Füllung, schmales Gurtfeld, oben Gitter. Gibt (Striche, Flächen, Rillen) zurück"""
-        h = y1 - y0
-        return (dick(kasten(x0, y0, x1, y1), .05) + dick(muster(x0, y0 + h * .46, x1, y1), .024) + dick(kasten(x0, y0 + h * .46, x1, y1), .045),
-                [(x0, y0, x1, y0 + h * .36), (x0, y0 + h * .39, x1, y0 + h * .46)], kasten(x0 + .08, y0 + .08, x1 - .08, y0 + h * .36 - .07) + kasten(x0 + .08, y0 + h * .39 + .018, x1 - .08, y0 + h * .46 - .018))
-
-    def halle(b, H, yb, balken, fuss=True):
-        """Feld einer Halle: Viertelsäulen an den Feldrändern, darüber der bemalte Balken (Unterkante yb) mit Konsolen"""
-        for kante, s in ((xl, 1), (xr, -1)):
-            if fuss:
-                viertel(b, kante, s, R0 + .06, 0, .18, 'stein', n=2)
-                x0, x1 = (kante, kante + R0 + .06) if s > 0 else (kante - R0 - .06, kante)
-                dq(b, x0, x1, .18, 0, R0 + .06, 'stein')
-            viertel(b, kante, s, R0, .18 if fuss else 0, H, 'rot')
-            x0 = kante + s * R0 * .55
-            p = [(x0, yb - .36, .0), (x0 + s * .12, yb - .3, 0), (x0 + s * .52, yb - .05, 0), (x0 + s * .52, yb, 0), (x0, yb, 0)]
-            b.flaeche(p if s > 0 else p[::-1], 'zier')
-        b.quader(xl, yb, -.1, xr, yb + .42, .05, balken, ohne='hlro')
-        dq(b, xl, xr, yb + .42, -.03, .05, 'rot')
-        wq(b, xl, yb + .42, xr, H, -.03, 'rot')
-
-    balkenbild(os.path.join(sb, name + '_balken.png'), BW, .42)
-
-    # ---------- Erdgeschoss ----------
-    # Ladenfront einer Halle: rote Säulen, bemalter Balken, vier Gittertüren, darüber Oberlichter; auf Wunsch die Tafel mit dem Namen
-    def halle_eg(b, text, offen):
-        yb = 2.74
-        bildstoff(K, 'balken_' + b.name, (xl, yb, xr, yb + .42), os.path.join(sb, name + '_balken.png'))
-        halle(b, EH, yb, 'balken_' + b.name)
-        b.quader(xl, 0, -.14, xr, .13, .04, 'stein', ohne='hlr')
-        w, y0, y1 = BW, .13, yb
-        st, fl, ri = dick(kasten(.0, 2.22 - y0, w, y1 - y0), .06), [], []
-        for i in range(4):
-            x0 = .2 + (w - .4) * i / 4
-            if offen and i in (1, 2):
-                continue
-            s, f, r = fluegel(x0, .0, x0 + (w - .4) / 4, 2.2 - y0, lambda *q: g_bubu(*q, ringe=2))
-            st, fl, ri = st + s, fl + f, ri + r
-        for i in range(3):
-            x0 = .2 + (w - .4) * i / 3
-            st += dick(g_feld(x0, 2.26 - y0, x0 + (w - .4) / 3, y1 - y0 - .03, 5, 2), .024)
-        gitterstoff(K, 'gt_' + b.name, (xl, y0, xr, y1), st, flaechen=fl, rillen=ri)
-        wq(b, xl, y0, xr, y1, -.1, 'gt_' + b.name)
-        if text:
-            schildstoff(K, 'tafel_' + b.name, (-.7, yb - .1, .7, yb + .46), lack_schwarz, schild_gold, [(text, .7, .28, .36, False, 0)], schild_gold, rahmen=.03, schmutz=.35)
-            schildkasten(b, -.7, yb - .1, .05, .7, yb + .46, .12, 'tafel_' + b.name)
-        if offen:
-            b.quader(-.55, .13, -.75, .55, .95, -.2, 'holz_d', ohne='hu')
-            for x in (-.3, .25):
-                b.dreh([(.0, .95), (.17, .95), (.2, 1.1), (.0, 1.1)], x, -.48, 6, 'korb')
-                b.dreh([(.0, 1.08), (.17, 1.1), (.1, 1.2), (.0, 1.22)], x, -.48, 6, 'frucht')
-            for x in (-.95, .95):
-                laterne(b, x, yb - .02, .22, .9)
-
-    b = K.teil('eg_halle', 'eg', art='laden', loch=voll(EH), voll=1, breite=BW, gewicht=2, boden=1)
-    halle_eg(b, None, False)
-    b = K.teil('eg_halle_b', 'eg', art='laden', loch=voll(EH), voll=1, breite=BW, gewicht=2, boden=1)
-    halle_eg(b, ['茶'], True)
-    b = K.teil('eg_halle_c', 'eg', art='laden', loch=voll(EH), voll=1, breite=BW, gewicht=1.5, boden=1)
-    halle_eg(b, ['古', '品'], False)
-
-    # Holzladen (Jiangnan, alte Marktstraßen): Pfosten, links eingestellte Bretter, rechts offen mit Theke, oben Gitterband und Namenstafel
-    def laden_holz(b, text, zu):
-        for x0, x1, o in ((xl, xl + .11, 'hlou'), (xr - .11, xr, 'hrou')):
-            b.quader(x0, 0, -.1, x1, EH, .05, 'holz', ohne=o)
-        b.quader(xl, 0, -.14, xr, .12, .06, 'stein', ohne='hlr')
-        b.quader(xl, 2.8, -.1, xr, 3.08, .06, 'holz', ohne='hlro')
-        wq(b, xl, 3.08, xr, EH, -.04, 'bretter')
-        w, y0, y1 = BW, .12, 2.8
-        xo = w if zu else w * .52
-        st, fl, ri = dick(kasten(.0, 2.26 - y0, w, y1 - y0), .06), [(.0, .0, xo, 2.24 - y0)], [(x, .0, x, 2.24 - y0) for x in np.arange(.11, xo, .235)]
-        for i in range(4):
-            x0 = .11 + (w - .22) * i / 4
-            st += dick(g_feld(x0, 2.3 - y0, x0 + (w - .22) / 4, y1 - y0 - .03, 4, 2), .022)
-        gitterstoff(K, 'gt_' + b.name, (xl, y0, xr, y1), st, flaechen=fl, rillen=ri)
-        wq(b, xl, y0, xr, y1, -.1, 'gt_' + b.name)
-        if not zu:
-            b.quader(xl + xo + .1, .12, -.6, xr - .2, .92, -.02, 'holz_d', ohne='hu')
-            for x in (xl + xo + .4, xl + xo + .95):
-                b.dreh([(.0, .92), (.17, .92), (.2, 1.06), (.0, 1.06)], x, -.3, 6, 'korb')
-                b.dreh([(.0, 1.04), (.17, 1.06), (.1, 1.16), (.0, 1.18)], x, -.3, 6, 'frucht')
-        schildstoff(K, 'tafel_' + b.name, (-.6, 2.74, .6, 3.2), lack_schwarz, schild_gold, [(text, .6, .23, .3, False, 0)], schild_gold, rahmen=.025, schmutz=.35)
-        schildkasten(b, -.6, 2.74, .06, .6, 3.2, .12, 'tafel_' + b.name)
-
-    b = K.teil('eg_laden_holz', 'eg', art='laden', loch=voll(EH), voll=1, breite=BW, gewicht=2, boden=1)
-    laden_holz(b, ['米'], False)
-    b = K.teil('eg_laden_holz_b', 'eg', art='laden', loch=voll(EH), voll=1, breite=BW, gewicht=2, boden=1)
-    laden_holz(b, ['木', '工'], True)
-
-    # Großes Hoftor: zinnoberrote Flügel mit goldenen Nägeln und Löwenkopf-Klopfern, Ziegelgewände, Trommelsteine, Glücksspruch links und rechts
-    TW, TH = 1.8, 2.5
-    LT = bogen('gerade', -TW / 2, TW / 2, 0, TH)
-    b = K.teil('eg_tor', 'eg', art='tuer', loch=LT, sitz=0, gewicht=2, boden=1)
-    nagel = b._insel()
-    b.zug([(.22, 0), (.22, .05), (0, .05), (0, -.42)], LT, 'ziegel')
-    b.quader(-TW / 2, 0, -.46, TW / 2, .15, -.34, 'rot', ohne='hlr')
-    b.quader(-TW / 2, 2.2, -.44, TW / 2, 2.34, -.3, 'rot', ohne='hlr')
-    wq(b, -TW / 2, 2.34, TW / 2, TH, -.4, 'rot')
-    for s in (-1, 1):
-        x0, x1 = (-TW / 2, 0) if s < 0 else (0, TW / 2)
-        wq(b, x0, .15, x1, 2.2, -.42, 'rot')
-        for i in range(3):
-            for j in range(4):
-                cx, cy, r = s * (.2 + i * .27), .55 + j * .42 + (.0 if j < 2 else .12), .038
-                P = [(cx - r, cy - r, -.42), (cx + r, cy - r, -.42), (cx + r, cy + r, -.42), (cx - r, cy + r, -.42)]
-                for q in range(4):   # alle Nägel teilen sich ein Stück im Bild, groß genug, dass es auch aus der Ferne golden bleibt
-                    b.flaeche([P[q], P[(q + 1) % 4], (cx, cy, -.385)], 'gold', [(nagel + q * .3, 0), (nagel + q * .3 + .28, 0), (nagel + q * .3 + .14, .28)])
-        cx = s * .12
-        b.flaeche([(cx + .08 * math.cos(t), 1.42 + .08 * math.sin(t), -.405) for t in np.linspace(0, 2 * math.pi, 7)[:-1]], 'bronze')
-        wq(b, cx - .035, 1.26, cx + .035, 1.36, -.4, 'bronze')
-        b.quader(s * .32 - .075, 2.2, -.3, s * .32 + .075, 2.34, -.2, 'zier', ohne='h')
-        wq(b, s * .32 - .05, 2.225, s * .32 + .05, 2.315, -.196, 'gold')
-        # Trommelstein: Sockelblock, darauf die liegende Trommel
-        xa, xb = (s * (TW / 2 - .02), s * (TW / 2 + .22))
-        xa, xb = min(xa, xb), max(xa, xb)
-        b.quader(xa, 0, .05, xb, .32, .52, 'stein', ohne='hu')
-        b.profil([(.29 + .19 * math.sin(t), .5 - .19 * math.cos(t)) for t in np.linspace(0, 2 * math.pi, 10)], xa + .02, xb - .02, 'stein', enden=True)
-        b.flaeche([(xb - .02, .5 - .19 * math.cos(t), .29 + .19 * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 10)[:-1]], 'stein')
-    for s, text in ((-1, ['山', '水', '生', '金']), (1, ['百', '花', '大', '福'])):
-        x0 = s * (TW / 2 + .11) - .08
-        n = 'spruch_' + ('l' if s < 0 else 'r')
-        schildstoff(K, n, (x0, .75, x0 + .16, 2.1), papier_rot, (.02, .02, .02), [(text, .08, .675, .13, True, 0)], schmutz=.35, rau=.85)
-        wq(b, x0, .75, x0 + .16, 2.1, .056, n)
-
-    # Schlichte Haustür: zwei Bretterflügel im Steingewände, darauf das Glückszeichen auf rotem Papier
-    DW, DH = 1.15, 2.2
-    LD = bogen('gerade', -DW / 2, DW / 2, 0, DH)
-    b = K.teil('eg_tuer', 'eg', art='tuer', loch=LD, sitz=.1, gewicht=3, boden=1)
-    b.zug([(.14, 0), (.14, .03), (0, .03), (0, -.22)], LD, 'stein')
-    b.scheibe(LD, -.22, 'bretter')
-    b.quader(-DW / 2 - .2, -.1, 0, DW / 2 + .2, 0, .3, 'stein', ohne='hu')
-    for s in (-1, 1):
-        cx, cy, r = s * DW / 4, 1.5, .2
-        n = 'fu_' + ('l' if s < 0 else 'r')
-        schildstoff(K, n, (cx - r, cy - r, cx + r, cy + r), papier_rot, schild_gold if s < 0 else (.02, .02, .02), [(['福'], r, r, .2, False, 0)], schmutz=.3, rau=.85)
-        b.flaeche([(cx, cy - r, -.212), (cx + r, cy, -.212), (cx, cy + r, -.212), (cx - r, cy, -.212)], n)
-        wq(b, s * .07 - .02, 1.02, s * .07 + .02, 1.12, -.21, 'bronze')
-
-    # Gitterfenster im Ziegelgewände; die Farbe des Holzes gibt das Haus vor (Dunkelrot, Grün, Braun)
-    def gitterfenster(nam, rolle, W, H, sitz, muster, gewicht, **meta):
-        L = bogen('gerade', -W / 2, W / 2, 0, H)
-        b = K.teil(nam, rolle, loch=L, sitz=sitz, gewicht=gewicht, **meta)
-        b.zug([(.1, 0), (.1, .025), (0, .025), (0, -.12)], L, 'ziegel')
-        b.profil([(0, -.07), (.06, -.07), (.075, -.05), (.075, -.004), (0, .012)], -W / 2 - .12, W / 2 + .12, 'stein', enden=True)
-        gitterstoff(K, 'gt_' + nam, (-W / 2, 0, W / 2, H), dick(kasten(0, 0, W, H), .09) + muster(W, H))
-        b.scheibe(L, -.12, 'gt_' + nam)
+if HK:
+    def schmal(name, w, h, y, xk, gewicht, glas='glas', gitter=False, waesche_=0):
+        """Winziges Fenster, daneben das Klimagerät auf seinem Betonbrett: beides zusammen füllt das schmale Feld"""
+        x = -.62 if xk > 0 else .62
+        LO = bogen('gerade', x - w / 2, x + w / 2, 0, h)
+        b = K.teil(name, 'og', art='fenster', loch=LO, sitz=y, gewicht=gewicht, breit=1)
+        b.laibung(LO, .12, 'laib', unten=False)
+        b.quader(x - w / 2 - .06, -.07, -.12, x + w / 2 + .06, 0, .09, 'beton', ohne='h')
+        b.quader(x - w / 2 - .10, h + .06, 0, x + w / 2 + .10, h + .14, .38, 'beton', ohne='h')          # Regenbrett aus Beton
+        b.fenster(LO, .08, 'alu', glas, nx=2 if w > .8 else 1, ny=1, rb=.045)
+        if gitter:
+            kaefig(b, x - w / 2 - .08, x + w / 2 + .08, -.05, h + .05, .30, 'edelstahl', nx=7, d=.012, seiten=1)
+        if waesche_:          # Stangen auf Auslegern unter dem Fenster
+            for s in (-1, 1):
+                b.stab((x + s * (w / 2 + .05), -.10, 0), (x + s * (w / 2 + .05), -.10, .62), .025, 'edelstahl')
+            waesche(b, x - w / 2 - .02, x + w / 2 + .02, -.10, .56, waesche_)
+        if xk:
+            b.quader(xk - .48, h * .30 - .10, 0, xk + .48, h * .30 - .02, .42, 'beton', ohne='h')
+            klima(b, xk, h * .30 - .02, 0, .74, .50, .27, gestell=False)
+            b.stab((xk - .30, h * .30 + .40, .03), (xk - .30, h * .30 + .95, .03), .035, 'pvc')
         return b
+    schmal('og_fenster', 1.10, 1.15, 1.0, .72, 2.4)
+    schmal('og_fenster_b', 1.05, 1.15, 1.0, -.72, 2.0, 'glas_b')
+    schmal('og_klein', .62, .75, 1.35, .60, 1.2, 'glas_b')
+    schmal('og_kaefig', 1.10, 1.15, 1.0, .74, 1.6, gitter=True)
+    schmal('og_waesche', 1.15, 1.10, 1.05, .76, .8, waesche_=5)
+    schmal('og_waesche_b', 1.15, 1.10, 1.05, -.76, .7, waesche_=12)
+elif KR:
+    fenster('og_fenster', 'og', 1.80, 1.35, .90, 3, 'pvc', nx=2)
+    fenster('og_fenster_b', 'og', 1.50, 1.20, 1.0, 2, 'alu', nx=2)
+    fenster('og_klein', 'og', .75, .60, 1.55, 1, 'pvc', nx=1)
+    b = fenster('og_gelaender', 'og', 1.70, 1.75, .45, 1.2, 'pvc', nx=2)          # tiefes Fenster mit niedrigem Geländer
+    for y in (.08, .62):
+        b.stab((-.85, y, .07), (.85, y, .07), .03, 'edelstahl')
+    for i in range(13):
+        b.stab((-.80 + i * 1.6 / 12, .08, .07), (-.80 + i * 1.6 / 12, .62, .07), .014, 'edelstahl')
+else:
+    fenster('og_fenster', 'og', 1.60, 1.45, .90, 2.2, 'alu', 'glas')
+    fenster('og_fenster_b', 'og', 1.30, 1.40, .90, 1.6, 'alu', 'glas_b')
+    b = fenster('og_kueche', 'og', .85, 1.05, 1.15, 1.2, 'alu', 'glas_b', nx=1)
+    if CN:
+        b.dreh([(.10, -.02), (.10, .02), (.075, .02), (.075, .0)], .22, .10, 12, 'metall', y0=.92)
+    b = fenster('og_kaefig', 'og', 1.50, 1.40, .90, 2.0 if CN else 1.6, 'alu', 'glas')
+    if CN:          # Diebstahlgitter als Kasten vor dem Fenster, unten Bretter mit Töpfen
+        kaefig(b, -.85, .85, -.10, 1.50, .48, 'edelstahl', nx=11, d=.012, mitte=(.36,), seiten=3, dach='pvc_dach')
+        b.quader(-.84, -.10, .03, .84, -.075, .46, 'beton', ohne='h')
+        for i, x in enumerate((-.52, .46)):
+            b.dreh([(.07, 0), (.10, .15), (.085, .15), (0, .14)], x, .26, 7, 'ton', y0=-.07)
+            for q in range(6):
+                langblatt(b, x, .07, .26, q * 1.05 + i, .34, .05, .6, 'blatt' if i % 2 else 'blatt_h', 'kl')
+    else:          # geschmiedetes Fenstergitter mit Rauten und Kreisen, darüber ein Regendach
+        t = .36
+        for x in (-.82, .82):
+            for y in (-.06, 1.46):
+                duennstab(b, (x, y, 0), (x, y, t), .022, 'pvc')
+        for y in (-.06, .46, .98, 1.46):
+            duennstab(b, (-.82, y, t + .002), (.82, y, t + .002), .02, 'pvc')
+        for i in range(7):
+            x = -.82 + i * 1.64 / 6
+            duennstab(b, (x, -.06, t), (x, 1.46, t), .014, 'pvc')
+        for i in range(6):
+            cx = -.82 + (i + .5) * 1.64 / 6
+            for (xa, ya), (xb, yb) in zip(((cx, .50), (cx + .11, .72), (cx, .94), (cx - .11, .72)), ((cx + .11, .72), (cx, .94), (cx - .11, .72), (cx, .50))):
+                duennstab(b, (xa, ya, t), (xb, yb, t), .012, 'pvc')
+        for z in (.12, .24):
+            for x in (-.82, .82):
+                seitstab(b, x, -.06, 1.46, z, .014, 'pvc')
+        blech(b, -.95, .95, 1.50, .55)
+        b.quader(-.80, -.08, .03, .80, -.05, .34, 'beton', ohne='h')
+        for i, x in enumerate((-.5, .45)):
+            b.dreh([(.06, 0), (.09, .13), (.075, .13), (0, .12)], x, .19, 7, 'ton', y0=-.05)
+            strauch(b, x, .20, .19, .13, 14, 'blatt_h' if i % 2 else 'blatt', 5 + i)
 
-    zwei = lambda m: (lambda W, H: dick(m(.03, .03, W / 2 - .012, H - .03) + m(W / 2 + .012, .03, W - .03, H - .03), .024) + dick([(W / 2, 0, W / 2, H)], .05))
-    gitterfenster('og_gitter', 'og', 1.25, 1.45, .9, zwei(lambda *q: g_bubu(*q, ringe=2)), 3, familie='gitter')
-    gitterfenster('og_gitter_b', 'og', 1.25, 1.45, .9, zwei(lambda *q: g_feld(*q, 3, 6)), 3, familie='gitter')
-    gitterfenster('eg_fenster', 'eg', 1.0, 1.1, 1.45, zwei(lambda *q: g_feld(*q, 2, 4)), 3, art='fenster')
+    # Balkone: verglast und offen mit Wäsche
+    BB, BT = 1.36, .95 if CN else .80
+    def balkon(name, gewicht, art_, saat=0):
+        LO = loch(2.0, 2.15)
+        b = K.teil(name, 'og', art='balkontuer', loch=LO, sitz=.12, gewicht=gewicht, balkon=1, bank=0)
+        b.laibung(LO, .12, 'laib', unten=False)
+        if art_ != 'glas':
+            b.fenster(LO, .08, 'alu', 'glas', nx=3, ny=1, rb=.05)
+        else:
+            vorn(b, -1.0, 0, 1.0, 2.15, -.10, 'daemmer')
+        b.quader(-BB, -.24, 0, BB, -.04, BT, 'laib', ohne='h')
+        if art_ == 'gelaender':
+            for x0, z0_, x1, z1_ in ((-BB + .03, BT - .03, BB - .03, BT - .03), (-BB + .03, 0, -BB + .03, BT - .03), (BB - .03, 0, BB - .03, BT - .03)):
+                for y in (.05, .98):
+                    b.stab((x0, y, z0_), (x1, y, z1_), .035, 'edelstahl')
+            for i in range(19):
+                b.stab((-BB + .10 + i * (2 * BB - .2) / 18, .05, BT - .03), (-BB + .10 + i * (2 * BB - .2) / 18, .98, BT - .03), .014, 'edelstahl')
+        else:          # gemauerte Brüstung mit den Fliesen der Wand
+            b.quader(-BB, -.04, BT - .10, BB, .92, BT, 'wandstein', ohne='u')
+            for s in (-1, 1):
+                b.quader(s * (BB - .05) - .05, -.04, 0, s * (BB - .05) + .05, .92, BT - .10, 'wandstein', ohne='huv')
+        if art_ == 'glas':
+            y0, y1 = .92, 2.46
+            vorn(b, -BB + .04, y0, BB - .04, y1, BT - .06, 'glas_b' if saat else 'glas', 'bglas')
+            for s in (-1, 1):
+                seite(b, s * (BB - .04), y0, y1, 0, BT - .06, 'glas_b' if saat else 'glas', s, 'bglass')
+                for z in (0., BT * .5):
+                    b.quader(s * (BB - .035) - .02, y0, z, s * (BB - .035) + .02, y1, z + .04, 'alu', ohne='ou')
+            n = 4 if saat else 5
+            for i in range(n + 1):
+                x = -BB + .02 + i * (2 * BB - .09) / n
+                b.quader(x, y0, BT - .06, x + .05, y1, BT - .02, 'alu', ohne='hou')
+            for y in (y0, 1.95, y1 - .05):
+                b.quader(-BB + .02, y, BT - .06, BB - .02, y + .05, BT - .025, 'alu', ohne='hlr')
+            b.quader(-BB - .05, y1, 0, BB + .05, y1 + .10, BT + .05, 'laib', ohne='h')
+        elif saat:
+            waesche(b, -BB + .12, BB - .12, 2.18, BT * .62, saat)
+            for x in (-BB + .3, BB - .3):
+                b.stab((x, 2.18, BT * .62), (x, 2.70, BT * .62), .016, 'edelstahl')
+        return b
+    balkon('og_balkon_glas', 3 if CN else 1.2, 'glas')
+    balkon('og_balkon_glas_b', 2.4 if CN else 1.2, 'glas', 1)
+    balkon('og_balkon', 2, 'gemauert')
+    balkon('og_balkon_g', 1.6, 'gelaender')
+    for i, s in enumerate((3, 8, 21)):
+        balkon('og_balkon_w%d' % i, .55, 'gemauert' if i % 2 else 'gelaender', s)
 
-    # Kleine hohe Luke mit Eisenstäben: die Straßenwände der Höfe sind fast geschlossen
-    b = K.teil('eg_luke', 'eg', art='fenster', loch=bogen('gerade', -.32, .32, 0, .45), sitz=2.2, gewicht=4)
-    b.zug([(.08, 0), (.08, .02), (0, .02), (0, -.14)], bogen('gerade', -.32, .32, 0, .45), 'ziegel')
-    gitterstoff(K, 'gt_luke', (-.32, 0, .32, .45), dick(g_feld(0, 0, .64, .45, 5, 1), .022), tint=None, holz=(.16, .15, .14), tex='Granite002B')
-    wq(b, -.32, 0, .32, .45, -.14, 'gt_luke')
+# ---------- Laubengang (Taiwan): Pfeiler, Unterzug ohne Gewerbe darauf, die Schilder kommen je Laden einzeln darüber ----------
+if TW:
+    for i in range(2):
+        b = K.teil('arkade' + ('', '_b')[i], 'arkade', breite=BW, loch=[(-X + .28, 0), (X - .28, 0), (X - .28, 3.0), (-X + .28, 3.0)], gewicht=(3, 1.5)[i], boden=1, voll=1)
+        for s in (-1, 1):
+            x0, x1 = (X - .28, X) if s > 0 else (-X, -X + .28)
+            for y0, y1, m, v in ((0, .45, 'granit', .02), (.45, 3.0, 'wandstein', 0.)):
+                vorn(b, x0, y0, x1, y1, v, m, 'arkp%d%d' % (i, s))
+                seite(b, x0 if s > 0 else x1, y0, y1, -.55, v, m, -s, 'arki%d%d' % (i, s))
+                Q(b, [(x1, y0, -.55), (x0, y0, -.55), (x0, y1, -.55), (x1, y1, -.55)], m, 'arkh%d%d' % (i, s))
+                if v:
+                    liegt(b, x0, x1, y1, 0, v, m, 1)
+        b.quader(-X, 3.0, -.40, X, HE, 0, 'wandstein' if i else 'laib', ohne='lro')
 
-    # Zierfenster der weißen Mauern: achteckig, mit einem Gitter aus grauen Ziegeln
-    RZ = .5
-    LZ = [(RZ * math.sin(math.pi / 8 + math.pi / 4 * i), RZ - RZ * math.cos(math.pi / 8 + math.pi / 4 * i)) for i in range(8)]
-    b = K.teil('eg_zier', 'eg', art='fenster', loch=LZ, sitz=1.3, gewicht=2)
-    b.zug([(.09, 0), (.09, .03), (0, .03), (0, -.1)], LZ, 'ziegel')
-    gitterstoff(K, 'gt_zier', (-RZ, 0, RZ, 2 * RZ), dick(g_muenze(0, 0, 2 * RZ, 2 * RZ, 4), .03), tint=None, holz=(.30, .31, .32), tex='Granite002B')
-    b.scheibe(LZ, -.1, 'gt_zier')
+# ---------- Gesimse, Sockel ----------
+b = K.teil('sims', 'sims', breite=2.0)
+if KR:
+    b.profil([(0, -.62), (.03, -.62), (.03, -.44), (0, -.44)], 0, 2.0, 'granit')
+    b.profil([(0, -.14), (.07, -.14), (.07, .02), (0, .02)], 0, 2.0, 'beton')
+else:
+    b.profil([(0, -.16), (.12, -.16), (.12, .02), (0, .02)] if CN else [(0, -.10), (.05, -.10), (.05, .02), (0, .02)], 0, 2.0, 'beton')
+b = K.teil('band', 'band', breite=2.0)
+b.profil([(0, -.10), (.045, -.10), (.045, .10), (0, .10)], 0, 2.0, 'granit' if KR else 'beton')
+b = K.teil('sockel', 'sockel', breite=2.0, boden=1)
+b.profil([(.035, 0), (.035, .50), (0, .52)] if not KR else [(.05, 0), (.05, .95), (0, .97)], 0, 2.0, 'granit')
 
-    # ---------- Obergeschoss ----------
-    # Halle oben: Brüstungsmauer, vier Gitterfenster zwischen den Säulen, bemalter Balken
-    b = K.teil('og_halle', 'og', loch=voll(OH), voll=1, breite=BW, gewicht=3, familie='halle')
-    bildstoff(K, 'balken_og', (xl, 2.42, xr, 2.84), os.path.join(sb, name + '_balken.png'))
-    halle(b, OH, 2.42, 'balken_og', fuss=False)
-    wq(b, xl, 0, xr, .86, -.05, 'ziegel')
-    b.quader(xl, .86, -.1, xr, .93, .0, 'rot', ohne='hlr')
-    st = []
-    for i in range(4):
-        x0 = .18 + (BW - .36) * i / 4
-        st += dick(kasten(x0, 0, x0 + (BW - .36) / 4, 1.49), .05) + dick(g_bubu(x0 + .02, .02, x0 + (BW - .36) / 4 - .02, 1.47, ringe=2), .024)
-    gitterstoff(K, 'gt_og_halle', (xl, .93, xr, 2.42), st)
-    wq(b, xl, .93, xr, 2.42, -.1, 'gt_og_halle')
+# ---------- Schilder ----------
+if TW:          # großes Schild außen über dem eigenen Laden, auch vor der Laube
+    for i, (k, w, *_) in enumerate(LAEDEN):          # je Laden ein wenig tiefer: in engen Feldern stoßen zwei Schilder aneinander
+        b = K.teil('anbau_schild_' + k, 'anbau', platz='mitte', geschosse='og', ueber=['eg_' + k], hoehe=-.52, anteil=.96, vorn=1, wort=0)
+        schildkasten(b, 's_' + k, -SW_ / 2, 0, SW_ / 2, SH_, .0, .17 + .007 * (i % 5))
+for i, (k, w) in enumerate(KURZ.items()):
+    b = K.teil('anbau_ausleger_' + k, 'anbau', platz='grenze', geschosse='og', ueber=['eg_' + k], hoehe=je(.20, .45, .10, .30) + .12 * (i % 3), anteil=.9 if not CN else .55, einmal=1, wort=0)
+    nasenschild(b, 'v_' + k, .18, .18 + VB, 0, VH, .15)
+for i, (w, _, _) in enumerate(OBEN):
+    b = K.teil('anbau_ausleger_oben_%d' % i, 'anbau', platz='grenze', geschosse='og', hoehe=.45 + .15 * (i % 3), anteil=je(.03, .07, .08, .05), einmal=1, beiLaden=1, vorn=1, wort=w)
+    nasenschild(b, 'o_%d' % i, .18, .18 + VB, 0, VH * (1.5 if KR else 1), .15)
+for i, (w, _, _) in enumerate(NEON):          # Neonkasten quer über der Straße, an Stahlseilen abgespannt
+    b = K.teil('anbau_ausleger_neon_%d' % i, 'anbau', platz='grenze', geschosse='og', hoehe=.95 + .25 * (i % 3), anteil=.10, einmal=1, beiLaden=1, vorn=1, wort=w)
+    nasenschild(b, 'neon%d' % i, .40, 3.0, 0, 1.05, .20, arm=False)
+    for y in (.16, .92):
+        b.stab((0, y, 0), (0, y, .42), .05, 'eisen')
+    for z in (1.6, 2.8):
+        b.stab((0, 1.05 + z * .32, 0), (0, 1.05, z), .014, 'eisen')
+for n in NUMMERN:
+    b = K.teil('anbau_schild_nr_%d' % n, 'anbau', platz='mitte', an=['eg_haustuer', 'eg_haustuer_b', 'eg_haustuer_c'], hoehe=1.95, anteil=.6, einmal=1, vorn=1, beiLaden=0, wort=0)
+    x = -1.28 if CN or KR else -1.36
+    vorn(b, x - .13, 0, x + .13, .17, .012, druck('nr_%d' % n, 'x', x - .13, x + .13, 0, .17, rau=.3, schmutz=.35, dichte=1.6))
+    b.quader(x - .13, 0, 0, x + .13, .17, .0118, 'metall', ohne='hv')
+k = K._neu('friseur', None, 1.2)          # Drehsäule der Friseure
+s_ = k.math('FRACT', k.plus(k.math('DIVIDE', k.math('ARCTAN2', k.x, k.math('SUBTRACT', k.z, .24)), 2 * math.pi), k.math('DIVIDE', k.y, .34)))
+c_ = k.mix(k.math('LESS_THAN', s_, .30), k.mix(k.math('LESS_THAN', k.math('ABSOLUTE', k.math('SUBTRACT', s_, .62)), .10), (.62, .62, .60), (.03, .08, .30)), (.50, .03, .03))
+k.fertig(c_, .25, None)
+b = K.teil('anbau_friseur', 'anbau', platz='grenze', bei=['eg_friseur'], hoehe=1.55, anteil=1, einmal=1, wort=0)
+b.dreh([(.085, 0), (.085, .72)], 0, .24, 14, 'friseur')
+for y0 in (-.08, .72):
+    b.dreh([(0, 0), (.10, 0), (.10, .07), (.06, .10), (0, .10)], 0, .24, 14, 'edelstahl', y0=y0)
+b.quader(-.03, .30, 0, .03, .36, .16, 'edelstahl', ohne='h')
 
-    # Holzgeschoss (Jiangnan, Jiufen): Bretterbrüstung, eine Reihe schmaler Gitterflügel, oben Bretter
-    b = K.teil('og_holz', 'og', loch=voll(OH), voll=1, breite=BW, gewicht=3, familie='holz')
-    for x0, x1, o in ((xl, xl + .1, 'hlou'), (xr - .1, xr, 'hrou')):
-        b.quader(x0, 0, -.08, x1, OH, .04, 'holz', ohne=o)
-    st, w = dick([(.0, .9, BW, .9), (.0, 2.42, BW, 2.42)], .09), (BW - .2) / 6
-    for i in range(6):
-        st += dick(kasten(.1 + w * i, .95, .1 + w * (i + 1), 2.38), .045) + dick(g_feld(.1 + w * i, .95, .1 + w * (i + 1), 2.38, 3, 6), .022)
-    gitterstoff(K, 'gt_og_holz', (xl, 0, xr, OH), st, flaechen=[(0, 0, BW, .9), (0, 2.42, BW, OH)], rillen=[(x, y0, x, y1) for x in np.arange(.1, BW, .2) for y0, y1 in ((0, .86), (2.46, OH))])
-    wq(b, xl, 0, xr, OH, -.08, 'gt_og_holz')
-    b.quader(xl, .86, -.08, xr, .94, .03, 'holz', ohne='hlr')
+# ---------- Zutaten ----------
+b = K.teil('anbau_klima', 'anbau', platz='fenster', hoehe=-.80, anteil=je(.55, .50, .28, .0), geschosse='og')
+klima(b, .10, 0)
+b.stab((-.36, .30, .03), (-.36, .78, .03), .035, 'pvc')
+b = K.teil('anbau_klima_g', 'anbau', platz='grenze', hoehe=1.75, anteil=je(.14, .16, .10, .12), geschosse='og')
+klima(b, 0, 0)
+b.stab((-.44, .20, .03), (-.44, -.90, .03), .035, 'pvc')
+b = K.teil('anbau_rohr', 'anbau', platz='rand', dehnen=1, anteil=.7)
+b.stab((0, 0, .09), (0, 6., .09), .10, 'pvc')
+for y in (.6, 2.4, 4.2, 5.8):
+    b.quader(-.065, y, 0, .065, y + .05, .15, 'pvc', ohne='h')
+b = K.teil('anbau_zaehler', 'anbau', platz='grenze', hoehe=1.25, anteil=.12, geschosse='eg')
+for x in (-.22, .02):
+    b.quader(x, 0, 0, x + .20, .32, .13, 'metall', ohne='h')
+b.quader(-.24, .34, 0, .24, .62, .16, 'pvc', ohne='h')
+b.stab((-.12, .62, .05), (-.12, 1.9, .05), .035, 'pvc')
+b.stab((.08, .62, .04), (.08, 1.9, .04), .02, 'kabel')
+b = K.teil('lauf_kabel', 'lauf', breite=3.2, ebene=[1], anteil=.55, ab=2, ecke=0, kern=0, vorn=1)          # Kabelbündel an der Fassade
+for i, (y, d) in enumerate(((.10, .022), (.045, .016), (.15, .014))):
+    p = [(3.2 * q / 4, y - .05 * math.sin(math.pi * q / 4) * (1 + i), .05 + .012 * i) for q in range(5)]
+    for u, v in zip(p, p[1:]):
+        b.stab(u, v, d, 'kabel')
+b = K.teil('anbau_topf', 'anbau', platz='mitte', an=['eg_haustuer', 'eg_haustuer_b', 'eg_haustuer_c', 'eg_fenster', 'eg_friseur', 'eg_kaffee', 'eg_blumen'], hoehe=0, anteil=.28)
+b.dreh([(.095, 0), (.13, .20), (.142, .205), (.142, .235), (.12, .235), (.115, .20), (0, .20)], -1.22, .30, 8, 'ton')
+for i in range(11):
+    langblatt(b, -1.22 + .04 * math.sin(i * 2.4), .20, .30 + .04 * math.cos(i * 2.4), i * 2.4, (.44, .56, .36)[i % 3], .06, (.55, .30, .80)[i % 3], 'blatt', 'lang%d' % (i % 3))
+b.dreh([(.12, 0), (.165, .10), (.175, .25), (.16, .30), (.15, .28), (0, .28)], 1.24, .30, 9, 'topfblau')
+strauch(b, 1.24, .52, .30, .20, 38, 'blatt_h', 3, 1.1)
+alltag(ALLE, ['eg_haustuer', 'eg_haustuer_b', 'eg_haustuer_c'], .16, klima_seite=je(.5, .6, .25, .7))
+if HK:          # Bambusgerüst ab dem ersten Obergeschoss, damit die Läden frei bleiben: Stangen mit leichtem Anzug, damit sich die Stöße überlappen, ohne ineinander zu liegen
+    K.farbton('bambus', (.34, .27, .135), rau=.5, schmutz=.45, var=.22)
+    b = K.teil('lauf_geruest', 'lauf', breite=1.6, ebene=list(range(2, 14)), anteil=.06, ab=4, ecke=0, kern=0, vorn=1, bank=0)
+    for x in (.40,):
+        for z in (.30, 1.05):
+            b.stab((x, -3.05, z), (x + .05, .32, z + .05), .072, 'bambus')
+    for y in (-2.0, -1.0, -.02):
+        for z in (.40, 1.15):
+            b.stab((0, y + .02 * (z > 1), z), (1.6, y + .02 * (z > 1), z), .06, 'bambus')
+        b.stab((.30, y - .06, 0), (.30, y - .06, 1.30), .055, 'bambus')
+    b.stab((.02, -2.7, 1.22), (1.58, -.3, 1.22), .052, 'bambus')
+    b.quader(0, -1.94, .44, 1.6, -1.90, 1.10, 'huettenwand', ohne='lr')          # Laufbretter
+if KR:
+    b = K.teil('anbau_gasrohr', 'anbau', platz='grenze', geschosse='alle', hoehe=0, anteil=.10, vorn=0)          # gelbe Gasleitung mit Zähler neben dem Fenster
+    K.farbton('gasgelb', (.50, .33, .05), rau=.5, schmutz=.4, var=.08)
+    b.stab((0, .0, .10), (0, 2.9, .10), .04, 'gasgelb')
+    for y in (.5, 2.3):
+        b.quader(-.04, y, 0, .04, y + .03, .13, 'eisen', ohne='h')
+    b.quader(.05, 1.1, .03, .27, 1.38, .19, 'klima', ohne='h')
+    b.stab((.0, 1.44, .10), (.16, 1.44, .10), .028, 'gasgelb')
 
-    # ---------- Bänder ----------
-    TAN, UE = math.tan(R(27)), .55
-    b = K.teil('sims', 'sims', breite=2.0)   # Traufe: Ziegelgesims mit Zahnlage, Sparren, Rundziegel mit Stirnscheiben
-    b.profil([(0, -.55), (.035, -.55), (.035, -.43), (.085, -.43), (.085, -.31), (.13, -.31), (.13, -.15), (0, -.15)], 0, 2.0, 'gesims')
-    traufe(b, 0, 2.0, UE, TAN, 'dachz', 'stirn', holz='holz_d', brett='holz_d')
-    b = K.teil('band', 'band', breite=2.0)   # Schleppdach zwischen den Geschossen
-    tb, ub, yo = .52, .62, .44
-    b.viereck((0, yo - ub * tb, ub), (2.0, yo - ub * tb, ub), (2.0, yo, 0), (0, yo, 0), 'dachz')
-    o = b._insel()
-    for i in range(10):
-        rinne(b, .1 + i * .2, (yo - ub * tb + .012, ub + .03), (yo + .01, .0), .055, 'dachz', stirn='stirn', insel=o)
-        b.flaeche([(i * .2 - .05, yo - ub * tb + .01, ub + .025), (i * .2, yo - ub * tb - .07, ub + .03), (i * .2 + .05, yo - ub * tb + .01, ub + .025)], 'stirn', [(o + 1.85, .24), (o + 2., 0), (o + 2.15, .24)])
-    wq(b, 0, yo - ub * tb - .05, 2.0, yo - ub * tb + .012, ub + .02, 'dachz')
-    b.viereck((2.0, yo - .1, 0), (0, yo - .1, 0), (0, yo - ub * tb - .05, ub + .02), (2.0, yo - ub * tb - .05, ub + .02), 'holz_d')
-    b.profil([(0, yo - .04), (.1, yo + .02), (.1, yo + .1), (0, yo + .12)], 0, 2.0, 'gesims')
-    b = K.teil('sockel', 'sockel', breite=2.0, boden=1)
-    b.profil([(0, 0), (.04, 0), (.04, .42), (.015, .46), (0, .46)], 0, 2.0, 'stein')
-
-    # Pferdekopfgiebel: an beiden Enden der Schauseite steigt die Brandmauer in Stufen über das Dach, jede Stufe mit Ziegelkappe und aufgebogener Spitze
-    KB, T = 8.0, .32
-    b = K.teil('krone_giebel', 'krone', breite=KB)
-    stufen = [(.78, -1.3, .98), (-1.3, -2.9, 1.85), (-2.9, -4.6, 2.7)]   # vorn z, hinten z, Oberkante
-    for x0 in (0., KB - T):
-        x1 = x0 + T
-        for i, (zv, zh, yo) in enumerate(stufen):
-            yu = -.5 if i == 0 else .04 - zv * TAN - .3
-            sq(b, x1, yu, yo, zh, zv, 'kalk', 1)
-            sq(b, x0, yu, yo, zh, zv, 'kalk', -1)
-            yv = yu if i == 0 else stufen[i - 1][2] - .05
-            wq(b, x0, yv, x1, yo, zv, 'kalk')
-            if i == 0:
-                dq(b, x0, x1, yu, 0, zv, 'kalk', -1)
-            # Kappe: kleines Satteldach längs, vorn hochgebogen
-            m, u, f = (x0 + x1) / 2, .09, .13
-            for sx, xa in ((-1, x0 - u), (1, x1 + u)):
-                p = [(xa, yo - .02, zv + .1), (xa, yo - .02, zh), (m, yo + f, zh), (m, yo + f, zv + .1)]
-                b.viereck(*(p if sx > 0 else p[::-1]), 'dachz')
-                p = [(xa, yo + .08, zv + .42), (xa, yo - .02, zv + .1), (m, yo + f, zv + .1), (m, yo + f + .2, zv + .46)]
-                b.viereck(*(p if sx > 0 else p[::-1]), 'dachz')
-            b.flaeche([(x0 - u, yo + .08, zv + .42), (x1 + u, yo + .08, zv + .42), (m, yo + f + .2, zv + .46)], 'stirn')
-            b.viereck((x0 - u, yo - .02, zv + .1), (x1 + u, yo - .02, zv + .1), (x1 + u, yo + .08, zv + .42), (x0 - u, yo + .08, zv + .42), 'stirn')
-            b.flaeche([(x1 + u, yo - .02, zh), (x0 - u, yo - .02, zh), (m, yo + f, zh)], 'stirn')
-        wq(b, x1, -.2, x0, stufen[-1][2], stufen[-1][1], 'kalk')
-
-    # ---------- Anbauten ----------
-    b = K.teil('anbau_laterne', 'anbau', platz='grenze', hoehe=2.72, anteil=.3, geschosse='eg')   # rote Laterne am eisernen Arm
-    b.stab((0, 0, 0), (0, 0, .5), .025, 'eisen')
-    laterne(b, 0, -.01, .44)
-    schildstoff(K, 'haenge', (.18, -1.25, .62, -.1), lack_schwarz, schild_gold, [(['茶'], .22, .575, .32, True, 0)], schild_gold, rahmen=.022, seite=True, schmutz=.35)
-    b = K.teil('anbau_schild', 'anbau', platz='grenze', hoehe=2.9, anteil=.12, geschosse='eg')   # Holztafel quer zur Gasse
-    schildkasten(b, -.025, -1.25, .18, .025, -.1, .62, 'haenge', quer=True)
-    b.stab((0, 0, 0), (0, 0, .66), .03, 'eisen')
-    for z in (.26, .54):
-        b.stab((0, -.1, z), (0, 0, z), .014, 'eisen')
-    schildstoff(K, 'fahne', (.12, -1.5, .62, -.06), (.035, .06, .2), (.80, .80, .74), [(['米'], .25, .82, .34, True, 0)], seite=True, schmutz=.4, streifen=.2)
-    b = K.teil('anbau_fahne', 'anbau', platz='grenze', hoehe=3.0, anteil=.1, geschosse='eg')   # Stofffahne eines Ladens
-    b.stab((0, 0, 0), (0, 0, .7), .025, 'holz_d')
-    sq(b, 0, -1.5, -.06, .12, .62, 'fahne', beide=True)
-
-    # ---------- Kachelbare Flächen und Regeln ----------
-    kachel(K, 'ziegel', 'grauziegel', 'brick_wall_08', 1.9, hell=.80)
-    kachel(K, 'putz', 'kalkputz', 'white_rough_plaster', 2.0, hell=.80)
-    kachel(K, 'kalk', 'weissputz', 'Plaster003', 2.0, hell=.80)
-    kachel(K, 'dach', 'grauziegeldach', 'clay_roof_tiles_02', 2.5, hell=.5, grau=1., orm=True)
-    grau = ['#8f9294', '#84898b', '#9a9993', '#8b8d87', '#9d9fa0', '#7d8183']
-    weiss = ['#efede6', '#e7e4da', '#f2efe8', '#e0ddd4', '#ebe6da']
-    rot = ['#8c3b2e', '#96443a', '#7f3528']
-    K.regeln = {
-        'feld': [2.7, 3.5], 'geschoss': OH, 'erdgeschoss': EH, 'rand': .3,
-        'wand': {'name': 'ziegel', 'kachel': 'ziegel', 'abplatzen': 0, 'feucht': .5, 'algen': .2, 'flecken': .4, 'gewicht': 4, 'farben': grau},
-        'waende': [{'name': 'putz', 'kachel': 'kalk', 'mauer': 'ziegel', 'abplatzen': .4, 'feucht': .7, 'algen': .25, 'flecken': .55, 'gewicht': 1, 'farben': ['#b9b6ae', '#c9c5ba', '#a8a8a4']},
-                   {'name': 'rot', 'kachel': 'putz', 'mauer': 'ziegel', 'abplatzen': .3, 'feucht': .6, 'algen': .15, 'flecken': .5, 'gewicht': .7, 'farben': rot}],
-        'farben': {'wand': grau, 'akzent': ['#8c1d12', '#7a1c14', '#96281a', '#6a2016', '#27523c', '#8a2216', '#4a2a20']},
-        'dach': {'form': 'fusswalm', 'walm': .5, 'schwung': .35, 'neigung': 27, 'ueberstand': UE, 'kachel': 'dach', 'farbe': '#9a9c9e', 'kamine': 0},   # freistehend: Fußwalmdach mit aufgebogenen Ecken; in der Zeile wird daraus von selbst ein Satteldach
-        'haus': {'breite': [6, 12], 'traufsprung': .7}, 'brandwand': {'art': 'ziegel', 'farbe': '#8b8d8f'},
-        'balkon': 0, 'edel': 0, 'band': .85, 'baender': 'eg', 'dg': 0, 'krone': 0, 'symmetrie': .35, 'tueren': {'abstand': 9, 'mitte': .4, 'wand': 3},
-    }
-    jn = {'wand': {'name': 'kalk', 'kachel': 'kalk', 'mauer': 'ziegel', 'abplatzen': .2, 'feucht': .95, 'algen': .5, 'flecken': .75, 'gewicht': 4, 'farben': weiss},
-          'waende': [{'name': 'alt', 'kachel': 'putz', 'mauer': 'ziegel', 'abplatzen': .35, 'feucht': .9, 'algen': .4, 'flecken': .7, 'gewicht': 1, 'farben': weiss},
-                     {'name': 'ziegel', 'kachel': 'ziegel', 'feucht': .5, 'algen': .2, 'flecken': .4, 'gewicht': .5, 'farben': grau}],
-          'farben': {'wand': weiss, 'akzent': ['#3a2218', '#2c1c16', '#4a2a1c', '#55241a', '#241a16', '#5e3220']},
-          'dach': {'farbe': '#6f7275', 'form': 'sattel', 'schwung': 0}, 'brandwand': {'art': 'kalk', 'farbe': '#e6e3da'}, 'haus': {'breite': [5, 10], 'traufsprung': 1.4}, 'krone': .85, 'band': .4}
-    weg_hutong = {'krone_giebel': None, 'eg_laden_holz': {'gewicht': .6}, 'eg_laden_holz_b': {'gewicht': .6}, 'eg_zier': {'gewicht': .4}, 'og_holz': {'gewicht': .6}}
-    weg_jn = {'eg_tor': None, 'eg_halle': None, 'eg_halle_b': None, 'eg_halle_c': None, 'og_halle': None, 'eg_luke': {'gewicht': 1.5}, 'eg_zier': {'gewicht': 3}, 'og_holz': {'gewicht': 4},
-              'anbau_laterne': {'anteil': .2}, 'anbau_fahne': {'anteil': .2}}
-    # Jiufen: Bergstadt in Taiwan, dunkle Holzfronten der Teehäuser unter Reihen roter Laternen, fleckiger Putz, schwarze Dächer
-    jf = {'wand': {'name': 'putz', 'kachel': 'putz', 'mauer': 'ziegel', 'abplatzen': .2, 'feucht': .9, 'algen': .45, 'flecken': .6, 'gewicht': 3, 'farben': ['#b5b0a4', '#a39e94', '#c4bdae', '#8f8b84', '#b09a86']},
-          'waende': [{'name': 'ziegel', 'kachel': 'ziegel', 'feucht': .6, 'algen': .4, 'flecken': .5, 'gewicht': 1, 'farben': ['#a2685a', '#96604f', '#8b8d87']}],
-          'farben': {'akzent': ['#4a2418', '#3a2218', '#5e2a1c', '#6a1e16', '#2c1c16']}, 'dach': {'farbe': '#4c4d50', 'form': 'sattel', 'schwung': 0}, 'brandwand': {'art': 'putz', 'farbe': '#9c978c'},
-          'haus': {'breite': [4.5, 8], 'traufsprung': 1.6}, 'band': .6, 'krone': 0}
-    weg_jf = {'eg_tor': None, 'eg_halle': None, 'eg_halle_c': None, 'og_halle': None, 'krone_giebel': None, 'eg_zier': None, 'eg_luke': {'gewicht': 1}, 'eg_fenster': {'gewicht': 1.5}, 'eg_halle_b': None,
-              'eg_laden_holz': {'gewicht': 4}, 'eg_laden_holz_b': {'gewicht': 3}, 'og_holz': {'gewicht': 6}, 'anbau_laterne': {'anteil': .75}, 'anbau_schild': {'anteil': .3}, 'anbau_fahne': {'anteil': .2}}
-    schluss(K, {'ostasien_jiangnan': (jn, weg_jn), 'ostasien_jiufen': (jf, weg_jf)}, selbst=({}, weg_hutong))
-
-
-# ====================================================================== Korea alt: Hanok
-def hanok(name):
-    K = Bausatz(name, a[0], a[1])
-    graufoto(K, 'granit', 'Bricks076A', 2.0, .36, schmutz=.6, moos=.25, relief=1., dichte=.8, farbe=(1.05, 1., .93))
-    K.foto('putz', 'Plaster003', 2.0, tint='wand', hell=.9, schmutz=.45, var=.05, streifen=.5, moos=.1, relief=.6, kante=.003, dichte=.6)
-    K.lack('holz', 'Wood051', .8, tint='akzent', hell=.62, schmutz=.5, abrieb=.3, dichte=.8)
-    K.lack('bretter', 'Wood051', .8, tint='akzent', hell=.62, bretter=.19, schmutz=.6, abrieb=.4, dichte=.8)
-    K.foto('holz_r', 'Wood051', .8, hell=.11, farbe=(1.25, 1., .8), schmutz=.4, var=.12, streifen=.2, relief=.5, kante=0, dichte=.6)
-    graufoto(K, 'dachz', 'clay_roof_tiles_02', 2.5, .13, moos=.25)
-    K.farbton('stirn', (.13, .135, .14), rau=.8, schmutz=.5, var=.15, dichte=.6)
-    K.farbton('weiss', (.82, .81, .76), rau=.9, schmutz=.5, var=.06, dichte=.5)
-    K.farbton('onggi', (.13, .065, .035), rau=.28, schmutz=.4, var=.15, dichte=.6)
-    K.farbton('seide_rot', (.58, .04, .05), rau=.6, schmutz=.2, var=.08, dichte=.6)
-    K.farbton('seide_blau', (.04, .10, .38), rau=.6, schmutz=.2, var=.08, dichte=.6)
-    K.eisen('eisen', rost=.4)
-    dunkel = (.20, .12, .07)
-
-    BW, EH, OH, PF = 2.7, 3.0, 2.9, .11
-    xl, xr = -BW / 2, BW / 2
-    voll = lambda H: [(xl + .03, 0), (xr - .03, 0), (xr - .03, H - .03), (xl + .03, H - .03)]
-
-    def rahmen(b, H, riegel, basis=.48):
-        """Holzgerüst eines Felds: halbe Pfosten an den Feldrändern, waagerechte Riegel [(y0, y1)], dahinter weißer Putz, unten der Steinsockel"""
-        wq(b, xl, basis, xr, H, -.05, 'putz')
-        for x0, x1, o in ((xl, xl + PF, 'hlou'), (xr - PF, xr, 'hrou')):
-            b.quader(x0, basis, -.05, x1, H, .035, 'holz', ohne=o)
-        for y0, y1 in riegel:
-            b.quader(xl + PF, y0, -.05, xr - PF, y1, .02, 'holz', ohne='hlr')
-        if basis:
-            b.profil([(0, 0), (.07, 0), (.07, basis - .03), (.04, basis), (0, basis)], xl, xr, 'granit')
-
-    def papier(b, nam, x0, y0, x1, y1, striche, flaechen=(), z=-.03, pfosten=True):
-        """Tür oder Fenster aus Papier hinter Holzgitter, links und rechts ein Pfosten, oben ein Sturz"""
-        gitterstoff(K, nam, (x0, y0, x1, y1), striche, flaechen=flaechen, grund='papier', holz=dunkel, tint=None)
-        wq(b, x0, y0, x1, y1, z, nam)
-        if pfosten:
-            for xa, xb in ((x0 - .075, x0), (x1, x1 + .075)):
-                b.quader(xa, y0, -.05, xb, y1 + .1, .03, 'holz', ohne='hu')
-            b.quader(x0, y1, -.05, x1, y1 + .1, .025, 'holz', ohne='hlr')
-
-    def fluegel(n, w, h, muster, fuss=.0):
-        """n Flügel nebeneinander im Feld w x h; fuss: Anteil der Höhe mit geschlossener Holzfüllung unten"""
-        st, fl = [], []
-        for i in range(n):
-            x0, x1 = w * i / n, w * (i + 1) / n
-            st += dick(kasten(x0, 0, x1, h), .05) + dick(muster(x0 + .01, h * fuss, x1 - .01, h - .01), .02)
-            if fuss:
-                fl.append((x0, 0, x1, h * fuss))
-        return st, fl
-
-    # Feld mit Papiertür: Bandgitter (ttisal), seitlich Putzfelder mit Mittelriegel
-    b = K.teil('eg_kan_tuer', 'eg', art='tuer', loch=voll(EH), voll=1, breite=BW, gewicht=2, boden=1)
-    rahmen(b, EH, [(.48, .6), (2.72, EH)])
-    st, fl = fluegel(2, 1.44, 1.68, lambda *q: g_tti(*q, 6), .16)
-    papier(b, 'gt_tuer', -.72, .6, .72, 2.28, st, fl)
-    for x0, x1 in ((xl + PF, -.795), (.795, xr - PF)):
-        b.quader(x0, 1.36, -.05, x1, 1.46, .015, 'holz', ohne='hlr')
-    b.quader(-.5, 0, .07, .5, .26, .55, 'granit', ohne='hu')   # Trittstein vor der Tür
-
-    # Feld mit Fenster: unten getäfelte Brüstung, darüber zwei Papierflügel mit Quadratgitter
-    b = K.teil('eg_kan_fenster', 'eg', art='fenster', loch=voll(EH), voll=1, breite=BW, gewicht=3, boden=1)
-    rahmen(b, EH, [(.48, .6), (1.0, 1.1), (2.72, EH)])
-    wq(b, xl + PF, .6, xr - PF, 1.0, -.03, 'bretter')
-    st, fl = fluegel(2, 1.5, 1.15, lambda *q: g_feld(*q, 4, 6))
-    papier(b, 'gt_fenster', -.75, 1.1, .75, 2.25, st, fl)
-
-    # Straßenwand: unten Granitquader, darüber Putz mit einem kleinen hohen Gitterfenster
-    b = K.teil('eg_kan_wand', 'eg', art='fenster', loch=voll(EH), voll=1, breite=BW, gewicht=5, boden=1)
-    rahmen(b, EH, [(1.3, 1.42), (2.72, EH)], basis=0)
-    b.quader(xl, 0, 0, xr, 1.3, .1, 'granit', ohne='hlru')
-    st, fl = fluegel(1, .8, .5, lambda *q: g_feld(*q, 5, 3))
-    papier(b, 'gt_luke', -.4, 1.95, .4, 2.45, st, fl)
-
-    # Halle: vier Faltflügel über die ganze Breite
-    b = K.teil('eg_kan_offen', 'eg', art='laden', loch=voll(EH), voll=1, breite=BW, gewicht=1.5, boden=1)
-    rahmen(b, EH, [(.48, .62), (2.4, 2.52), (2.72, EH)])
-    st, fl = fluegel(4, BW - 2 * PF, 1.78, lambda *q: g_bubu(*q, ringe=1), .2)
-    papier(b, 'gt_halle', xl + PF, .62, xr - PF, 2.4, st, fl, pfosten=False)
-
-    # Hoftor: Bohlenflügel mit Eisenbändern und Ringen, darüber ein Feld aus senkrechten Stäben, seitlich Granit
-    b = K.teil('eg_kan_tor', 'eg', art='tuer', loch=voll(EH), voll=1, breite=BW, gewicht=1.5, boden=1)
-    rahmen(b, EH, [(2.72, EH)], basis=0)
-    for x0, x1 in ((xl, -.97), (.97, xr)):
-        b.quader(x0, 0, 0, x1, 1.1, .1, 'granit', ohne='hlru' if x0 < 0 else 'hrlu')
-    for x0, x1 in ((-.97, -.85), (.85, .97)):
-        b.quader(x0, 0, -.05, x1, 2.72, .06, 'holz', ohne='hou')
-    b.quader(-.85, 2.3, -.05, .85, 2.44, .05, 'holz', ohne='hlr')
-    b.quader(-.85, 0, -.14, .85, .14, .08, 'granit', ohne='hlr')
-    wq(b, -.85, .14, .85, 2.3, -.12, 'bretter')
-    wq(b, -.01, .14, .01, 2.3, -.115, 'eisen')
-    for y in (.5, 1.25, 1.95):
-        wq(b, -.85, y, .85, y + .06, -.112, 'eisen')
-    for s in (-1, 1):
-        b.flaeche([(s * .16 + .06 * math.cos(t), 1.12 + .06 * math.sin(t), -.108) for t in np.linspace(0, 2 * math.pi, 7)[:-1]], 'eisen')
-    gitterstoff(K, 'gt_staebe', (-.85, 2.44, .85, 2.72), dick(g_feld(0, 0, 1.7, .28, 14, 1), .035))
-    wq(b, -.85, 2.44, .85, 2.72, -.04, 'gt_staebe')
-
-    # Obergeschoss, wo ein Haus zwei hat: Riegel, Papierfenster
-    b = K.teil('og_kan', 'og', loch=voll(OH), voll=1, breite=BW, gewicht=3, familie='kan')
-    rahmen(b, OH, [(0, .14), (.92, 1.02), (2.62, OH)], basis=0)
-    st, fl = fluegel(2, 1.5, 1.15, lambda *q: g_feld(*q, 4, 6))
-    papier(b, 'gt_og', -.75, 1.02, .75, 2.17, st, fl)
-    b = K.teil('og_kan_b', 'og', loch=voll(OH), voll=1, breite=BW, gewicht=2, familie='kan')
-    rahmen(b, OH, [(0, .14), (.5, .6), (2.62, OH)], basis=0)
-    st, fl = fluegel(4, BW - 2 * PF, 1.7, lambda *q: g_tti(*q, 5), .0)
-    papier(b, 'gt_og_b', xl + PF, .6, xr - PF, 2.3, st, fl, pfosten=False)
-    b.quader(xl + PF, 2.3, -.05, xr - PF, 2.4, .02, 'holz', ohne='hlr')
-
-    # Eckpfosten auf einem Steinfuß
-    b = K.teil('ecke', 'ecke')
-    o = b._insel()   # Pfosten über die ganze Geschosshöhe (die Seite stapelt ihn je Geschoss), vorn und beide Wangen als ein Stück im Bild
-    for (xa, za), (xb, zb), u0, u1 in (((-.12, -.02), (-.12, .06), -.36, -.12), ((-.12, .06), (.12, .06), -.12, .12), ((.12, .06), (.12, -.02), .12, .36)):
-        b.viereck((xa, 0, za), (xb, 0, zb), (xb, 3.0, zb), (xa, 3.0, za), 'holz', [(o + u0, 0), (o + u1, 0), (o + u1, 3.0), (o + u0, 3.0)])
-
-    # Traufe: runde Sparren vor weißem Putz, Rundziegel mit Stirnscheiben, an der Wand die runde Pfette
-    TAN, UE = math.tan(R(27)), .9
-    b = K.teil('sims', 'sims', breite=2.0)
-    traufe(b, 0, 2.0, UE, TAN, 'dachz', 'stirn', holz='holz_r', sparr=.3, rund='holz_r', brett='weiss', hoch=.11)
-    b.profil([(0, -.3)] + [(.11 * math.sin(t), -.19 - .11 * math.cos(t)) for t in np.linspace(.3, math.pi - .3, 5)] + [(0, -.08)], 0, 2.0, 'holz_r')
-    b = K.teil('sockel', 'sockel', breite=2.0, boden=1)
-    b.profil([(0, 0), (.06, 0), (.06, .45), (.03, .48), (0, .48)], 0, 2.0, 'granit')
-
-    # ---------- Anbauten ----------
-    b = K.teil('anbau_laterne', 'anbau', platz='grenze', hoehe=2.62, anteil=.14, geschosse='eg')   # Seidenlaterne, oben rot, unten blau
-    b.stab((0, 0, 0), (0, 0, .5), .025, 'eisen')
-    b.dreh([(.0, -.62), (.09, -.62), (.115, -.36)], 0, .44, 6, 'seide_blau')
-    b.dreh([(.115, -.36), (.09, -.1), (.0, -.1)], 0, .44, 6, 'seide_rot')
-    b.stab((0, -.1, .44), (0, 0, .44), .012, 'eisen')
-    b = K.teil('anbau_kruege', 'anbau', platz='rand', anteil=.4, boden=1)   # Vorratskrüge (Onggi) an der Hauswand
-    for x, z, s in ((-.22, .3, 1.), (.26, .28, .72), (.04, .7, 1.25)):
-        b.dreh([(.11 * s, 0), (.2 * s, .2 * s), (.19 * s, .38 * s), (.12 * s, .48 * s), (.15 * s, .52 * s), (.0, .53 * s)], x, z, 6, 'onggi')
-
-    # ---------- Kachelbare Flächen und Regeln ----------
-    kachel(K, 'putz', 'weissputz', 'Plaster003', 2.0, hell=.80)
-    kachel(K, 'dach', 'grauziegeldach', 'clay_roof_tiles_02', 2.5, hell=.5, grau=1., orm=True)
-    K.regeln = {
-        'feld': [2.4, 3.1], 'geschoss': OH, 'erdgeschoss': EH, 'rand': .25,
-        'wand': {'kachel': 'putz', 'abplatzen': 0, 'feucht': .5, 'algen': .2, 'flecken': .4},
-        'farben': {'wand': ['#efece4', '#e9e5da', '#f2efe8', '#e6dcc6', '#dfd0ae'], 'akzent': ['#5a3a24', '#3e2a1e', '#6b4a30', '#4a3020', '#33241c', '#74523a']},
-        'dach': {'form': 'fusswalm', 'walm': .5, 'neigung': 27, 'ueberstand': UE, 'schwung': .3, 'kachel': 'dach', 'farbe': '#7d7f82', 'kamine': 0},
-        'haus': {'breite': [7, 13], 'traufsprung': .5}, 'balkon': 0, 'edel': 0, 'band': 0, 'dg': 0, 'krone': 0, 'symmetrie': .4, 'tueren': {'abstand': 12, 'mitte': .4, 'wand': 4},
-    }
-    schluss(K)
+# ---------- Dach ----------
+def zylinder(b, r, x0, x1, y, z, mat, n=14):
+    p = [(z + r * math.cos(R(360 * i / n)), y + r * math.sin(R(360 * i / n))) for i in range(n)]
+    b.profil(p + [p[0]], x0, x1, mat)
+    Q(b, [(x1, q[1], q[0]) for q in reversed(p)], mat)
+    Q(b, [(x0, q[1], q[0]) for q in p], mat)
 
 
-BAUSAETZE = {'modern': lambda: modern('ostasien', 'cn'), 'korea': lambda: modern('ostasien_korea', 'kr'), 'hutong': lambda: alt('ostasien_hutong'), 'hanok': lambda: hanok('ostasien_hanok')}
-for _name, _bau in BAUSAETZE.items():
-    if not NUR or _name in NUR:
-        _bau()
+def huette(name, art, w, t, h, wand, dachm, gewicht, geneigt=0., tuer=True):
+    b = K.teil(name, 'dach', art=art, nur='flach', gewicht=gewicht)
+    x, z = w / 2, t / 2
+    vorn(b, -x, 0, x, h, z, wand)
+    Q(b, [(x, 0, -z), (-x, 0, -z), (-x, h + geneigt, -z), (x, h + geneigt, -z)], wand)
+    Q(b, [(x, 0, z), (x, 0, -z), (x, h + geneigt, -z), (x, h, z)], wand)
+    Q(b, [(-x, 0, -z), (-x, 0, z), (-x, h, z), (-x, h + geneigt, -z)], wand)
+    u, d = .22, .07 if geneigt else .14
+    zv, zh = z + u, -z - u
+    s = geneigt / t
+    yv, yh = h - s * u, h + geneigt + s * u
+    Q(b, [(-x - u, yv + d, zv), (x + u, yv + d, zv), (x + u, yh + d, zh), (-x - u, yh + d, zh)], dachm)
+    Q(b, [(x + u, yv, zv), (-x - u, yv, zv), (-x - u, yh, zh), (x + u, yh, zh)], dachm)
+    Q(b, [(-x - u, yv, zv), (x + u, yv, zv), (x + u, yv + d, zv), (-x - u, yv + d, zv)], dachm)
+    Q(b, [(x + u, yh, zh), (-x - u, yh, zh), (-x - u, yh + d, zh), (x + u, yh + d, zh)], dachm)
+    Q(b, [(x + u, yv, zv), (x + u, yh, zh), (x + u, yh + d, zh), (x + u, yv + d, zv)], dachm)
+    Q(b, [(-x - u, yh, zh), (-x - u, yv, zv), (-x - u, yv + d, zv), (-x - u, yh + d, zh)], dachm)
+    if tuer:
+        b.quader(-x + .35, .0, z, -x + 1.25, 2.02, z + .03, 'metall', ohne='hu')
+        vorn(b, -x + .42, .06, -x + 1.18, 1.95, z + .034, 'stahltuer')
+    if w > 3:
+        b.quader(x - 1.9, .85, z, x - .45, 2.0, z + .04, 'alu', ohne='h')
+        for q in range(2):
+            vorn(b, x - 1.84 + q * .69, .91, x - 1.21 + q * .69 - .03, 1.94, z + .045, 'glas', 'huettenglas')
+    return b
+
+
+huette('dach_aufgang', 'aufgang', 2.8, 2.6, 2.4, 'huettenwand', 'beton', 1.0)
+b = K.teil('dach_tank', 'dach', art='tank', nur='flach', gewicht=je(.5, 2.6, .4, .8))          # Edelstahltank auf vier Beinen
+b.dreh([(.02, 0), (.55, .04), (.55, 1.25), (.42, 1.42), (.10, 1.48), (0, 1.50)], 0, 0, 14, 'edelstahl', y0=.75)
+for sx in (-1, 1):
+    for sz in (-1, 1):
+        b.stab((sx * .42, 0, sz * .42), (sx * .42, .8, sz * .42), .05, 'edelstahl')
+for y in (1.15, 1.55):
+    b.dreh([(.553, 0), (.570, .02), (.553, .04)], 0, 0, 14, 'metall', y0=y)
+b.stab((.55, 1.0, 0), (.85, 1.0, 0), .04, 'pvc')
+b.stab((.85, 1.0, 0), (.85, 0, 0), .04, 'pvc')
+if CN:
+    K.farbton('rohrglas', (.018, .020, .034), rau=.18, schmutz=.3, var=.15, dichte=.5)
+    b = K.teil('dach_solar', 'dach', art='tank', nur='flach', gewicht=3.2)          # Solarboiler: Vakuumröhren unter liegendem Tank
+    zylinder(b, .23, -.95, .95, 1.42, -.55, 'edelstahl')
+    for i in range(16):
+        x = -.84 + i * .112
+        b.stab((x, .22, .62), (x, 1.32, -.42), .055, 'rohrglas')
+    b.quader(-.95, .14, .58, .95, .22, .68, 'edelstahl')
+    for x in (-.9, .9):
+        b.stab((x, 0, .62), (x, 1.40, -.50), .035, 'edelstahl')
+        b.stab((x, 0, -.62), (x, 1.40, -.55), .035, 'edelstahl')
+        b.stab((x, .04, .62), (x, .04, -.62), .03, 'edelstahl')
+if TW or HK:
+    huette('dach_huette', 'aufbau', 5.0, 3.6, 2.3, 'well_g', 'well_g', 1.3, .45)
+    huette('dach_huette_r', 'aufbau', 4.2, 3.2, 2.3, 'huettenwand', 'well_r', 1.1, .40)
+if KR:
+    huette('dach_oktap', 'aufbau', 4.4, 3.4, 2.45, 'huettenwand', 'beton', .8)
+    for nm, f_, gw in (('gelb', (.52, .32, .035), 1.6), ('blau', (.05, .16, .36), 1.2)):
+        K.farbton('tank_' + nm, f_, rau=.5, schmutz=.6, var=.1)
+        b = K.teil('dach_tank_' + nm, 'dach', art='tank', nur='flach', gewicht=gw)          # Kunststofftank auf Betonsockel
+        b.quader(-.85, 0, -.85, .85, .30, .85, 'beton', ohne='u')
+        pr = [(.70, 0)] + [(r, y) for i in range(3) for r, y in ((.70, .36 * i + .12), (.74, .36 * i + .17), (.74, .36 * i + .30), (.70, .36 * i + .35))] + [(.70, 1.18), (.52, 1.36), (.22, 1.42), (.22, 1.50), (0, 1.50)]
+        b.dreh(pr, 0, 0, 16, 'tank_' + nm, y0=.30)
+b = K.teil('dach_antenne', 'dach', art='antenne', nur='flach', gewicht=.7, kern=0)
+b.stab((0, 0, 0), (0, 2.4, 0), .035, 'metall')
+for i in range(6):
+    b.stab((-.28 + .02 * i, 2.3, -.4 + i * .15), (.28 - .02 * i, 2.3, -.4 + i * .15), .012, 'metall')
+b.stab((0, 2.3, -.45), (0, 2.3, .4), .018, 'metall')
+
+# ---------- Flächen und Regeln ----------
+fotokachel('beton', 'altbeton', 'concrete_wall_003', 2.6, hell=.60, grau=.5)
+fotokachel('putz', 'stadtputz', 'plastered_wall', 2.8, hell=.76, grau=.6)
+if CN:
+    AKZ = ['#7a2a20', '#2a5a48', '#4a4e54', '#2a4668', '#6a4a2c', '#8a857c']
+    ziegelkachel('fliese', 'streifenfliese', 2.0, 10, 20, (.66, .66, .65), (.42, .42, .40), .005, .05, versatz=0., glatt=.38, wolke=.10, relief=.35)
+    ziegelkachel('mosaik', 'mosaik', 1.2, 24, 24, (.64, .64, .63), (.42, .42, .40), .0045, .09, versatz=0., glatt=.40, wolke=.12, relief=.3)
+    fotokachel('dach', 'flachdach', 'concrete_layers_02', 4.0, hell=.36, grau=.7, orm=True)
+    wand = {'name': 'fliese', 'kachel': 'fliese', 'mauer': 'beton', 'abplatzen': .06, 'feucht': .5, 'algen': .08, 'flecken': .16, 'laufspuren': .8, 'gewicht': 2.4, 'rau': .5, 'farben': ['#e9e5da', '#dcd6c8', '#d9c6b4', '#cfd4d2', '#e2d6bd', '#c9b8a6', '#d6ccc4']}
+    waende = [{'name': 'mosaik', 'kachel': 'mosaik', 'mauer': 'beton', 'abplatzen': .08, 'feucht': .5, 'algen': .1, 'flecken': .18, 'laufspuren': .85, 'gewicht': 1.2, 'farben': ['#d8c8a8', '#ccb8a4', '#c2c8b8', '#d2c0ae', '#b8c0c2']},
+              {'name': 'putz', 'kachel': 'putz', 'mauer': 'beton', 'abplatzen': .08, 'feucht': .55, 'algen': .15, 'flecken': .20, 'laufspuren': .95, 'gewicht': 1.6, 'farben': ['#cdc5b4', '#d8caa8', '#c4b8a4', '#d0b8a0', '#bdbfba', '#d9cfc0']}]
+    dach, haus, balk, extra = {'farbe': '#ffffff', 'farben': ['#ffffff', '#e4e2dc', '#cfc8bf']}, {'breite': [10, 18], 'traufsprung': .9}, .75, {'band': .35}
+elif HK:
+    AKZ = ['#8a8f8c', '#5c6a60', '#7a2a20', '#3f5a52', '#6a6660', '#8a7a4a']
+    ziegelkachel('mosaik', 'mosaik', 1.2, 24, 24, (.64, .64, .63), (.42, .42, .40), .0045, .09, versatz=0., glatt=.40, wolke=.12, relief=.3)
+    fotokachel('dach', 'flachdach', 'concrete_layers_02', 4.0, hell=.36, grau=.7, orm=True)
+    wand = {'name': 'mosaik', 'kachel': 'mosaik', 'mauer': 'beton', 'abplatzen': .08, 'feucht': .6, 'algen': .2, 'flecken': .20, 'laufspuren': 1, 'gewicht': 2.6, 'farben': ['#c9d2c4', '#d8c2b8', '#d8d0b4', '#b8c6ca', '#cfcabc', '#c4b49c', '#d2d4cc']}
+    waende = [{'name': 'putz', 'kachel': 'putz', 'mauer': 'beton', 'abplatzen': .12, 'feucht': .65, 'algen': .25, 'flecken': .25, 'laufspuren': 1, 'gewicht': 1.8, 'farben': ['#bdb9a8', '#c9b698', '#a9b8ae', '#c4a898', '#b4b2ac', '#cfc4a4']}]
+    dach, haus, balk, extra = {'farbe': '#ffffff', 'farben': ['#ffffff', '#e4e2dc', '#c8b0a4']}, {'breite': [5.2, 10], 'traufsprung': 4.5}, 0, {'band': .2}
+elif TW:
+    AKZ = ['#8a2018', '#a09a90', '#5a2a20', '#2a4a44', '#6a6660', '#7a2a1e']
+    ziegelkachel('riemchen', 'riemchen', 1.41, 6, 20, (.60, .60, .59), (.40, .39, .37), .008, .13, versatz=0., glatt=.55, wolke=.10, relief=.45)
+    ziegelkachel('mosaik', 'mosaik', 1.2, 24, 24, (.64, .64, .63), (.42, .42, .40), .0045, .09, versatz=0., glatt=.40, wolke=.12, relief=.3)
+    fotokachel('waschputz', 'waschputz', 'Granite002B', 1.1, hell=.60, grau=.6, n=512)
+    fotokachel('dach', 'flachdach', 'concrete_layers_02', 4.0, hell=.36, grau=.7, orm=True)
+    wand = {'name': 'riemchen', 'kachel': 'riemchen', 'mauer': 'beton', 'abplatzen': .06, 'feucht': .5, 'algen': .2, 'flecken': .20, 'laufspuren': .9, 'gewicht': 2.4, 'rau': .6, 'farben': ['#b08a6a', '#9a7258', '#c2a888', '#8f8478', '#a87564', '#b8a08c', '#a0887a', '#c8b8a0']}
+    waende = [{'name': 'mosaik', 'kachel': 'mosaik', 'mauer': 'beton', 'abplatzen': .08, 'feucht': .55, 'algen': .22, 'flecken': .20, 'laufspuren': 1, 'gewicht': 1.5, 'farben': ['#c8ccc0', '#d6ccb8', '#b4c0bc', '#cdb8a8', '#d8d4c8']},
+              {'name': 'waschputz', 'kachel': 'waschputz', 'mauer': 'beton', 'abplatzen': .06, 'feucht': .6, 'algen': .3, 'flecken': .25, 'laufspuren': 1, 'gewicht': 1.4, 'farben': ['#b4afa4', '#a8a69c', '#c0b8a8', '#a49c90']}]
+    dach, haus, balk, extra = {'farbe': '#ffffff', 'farben': ['#ffffff', '#e4e2dc', '#c8b0a4']}, {'breite': [4.8, 9.6], 'traufsprung': 2.2}, .42, {'band': .15, 'arkade': {'anteil': .78, 'tiefe': 2.8}}
+else:
+    AKZ = ['#3a3834', '#4a3a30', '#2f4438', '#5a5650', '#6a3a2c', '#2c3844']
+    ziegelkachel('backstein', 'rotziegel', 2.0, 10, 30, (.60, .60, .60), (.40, .385, .36), .010, .16, glatt=.82, wolke=.08, relief=.6, streu_ton=(.14, (.46, .45, .45)))
+    ziegelkachel('granit', 'granitplatten', 2.4, 4, 6, (.60, .59, .57), (.26, .25, .24), .006, .05, versatz=.5, glatt=.6, wolke=.06, relief=.25)
+    fotokachel('dach', 'dachhaut', 'clean_asphalt', 4.0, hell=.62, grau=1.)
+    wand = {'name': 'backstein', 'kachel': 'backstein', 'abplatzen': 0, 'feucht': .4, 'algen': .06, 'flecken': .16, 'laufspuren': .5, 'gewicht': 3.2, 'farben': ['#93604f', '#845244', '#9c6a58', '#764a3d', '#8c5f50', '#a0786a', '#856658'], 'eg': 'granit', 'egAnteil': .45}
+    waende = [{'name': 'putz', 'kachel': 'putz', 'mauer': 'beton', 'abplatzen': 0, 'feucht': .3, 'algen': .04, 'flecken': .10, 'laufspuren': .55, 'gewicht': .8, 'farben': ['#d8d2c4', '#cdc8bc', '#dcd0b8', '#c2c2bc', '#e0dcd0'], 'eg': 'granit', 'egAnteil': .5},
+              {'name': 'granitwand', 'kachel': 'granit', 'gewicht': 1.3, 'abplatzen': 0, 'feucht': .3, 'algen': .04, 'flecken': .12, 'laufspuren': .45, 'farben': ['#cfcac0', '#bdb8ae', '#d8d0c4']},
+              {'name': 'granit', 'kachel': 'granit', 'nur': 'eg', 'abplatzen': 0, 'feucht': .35, 'algen': .05, 'flecken': .12, 'laufspuren': .4, 'farben': ['#c9c4ba', '#b5b0a6', '#d2cabd']}]
+    dach, haus, balk, extra = {'farbe': '#7a8f80', 'farben': ['#74897a', '#8a9a8e', '#6a8478', '#9a9c94', '#7f8a86']}, {'breite': [8, 14], 'traufsprung': .9}, 0, {'band': .45}
+K.regeln = {
+    'feld': [2.8, 3.6], 'geschoss': OG, 'erdgeschoss': HE, 'rand': .45, 'wand': wand, 'waende': waende, 'farben': {'wand': wand['farben'], 'akzent': AKZ},
+    'dach': {'form': 'flach', 'neigung': 2, 'ueberstand': 0, 'kachel': 'dach', 'kamine': 2, 'jeQm': je(.024, .026, .018, .024), 'attika': .9, 'rand': '#a09c94', **dach},
+    'haus': haus, 'brandwand': {'farbe': '#a8a49a', 'art': 'putz'}, 'hof': {'fenster': .7}, 'balkon': balk, 'balkonGeschosse': list(range(1, 14)), 'edel': 0, 'dg': 0, 'krone': 0, 'symmetrie': .3,
+    'tueren': {'abstand': 13, 'mitte': .3, 'wand': 3.2}, 'glas': {'spiegel': .22}, **extra}
+kw = dict(wand=L_(wand['farben'][0]), akzent=L_(AKZ[0]), feld=BW, eg=HE, og=OG)
+og = [b.name for b in K.teile if b.rolle == 'og']
+A = ALLE
+schluss(AKZ, [
+    ([[A[0], A[1], A[2], A[3], A[4]], [og[0], og[-1] + '', og[3], og[1], og[2]], [og[3], og[-2], og[0], og[-4] if len(og) > 6 else og[1], og[2]]] if not HK else [[A[0], A[1] + '+anbau_ausleger_grill', A[2], A[3], A[4]], ['og_fenster', 'og_kaefig+anbau_ausleger_nudel', 'og_waesche', 'og_klein+anbau_ausleger_drogerie', 'og_fenster_b'], ['og_waesche_b', 'og_fenster+anbau_ausleger_neon_1', 'og_fenster_b', 'og_kaefig', 'og_fenster+anbau_ausleger_neon_0']], {**kw, 'hoehe': 900, 'blick': .3 if HK else 0.}),
+    ([A[5:11]], {**kw, 'hoehe': 520}), ([A[11:17]], {**kw, 'hoehe': 520}),
+    ([['eg_haustuer', 'eg_fenster', 'eg_haustuer_b', 'eg_rollladen', 'eg_haustuer_c', A[17]], ([og[3]] * 3 + [og[1]] * 3)], {**kw, 'blick': .15})], PNG, grund=.62)

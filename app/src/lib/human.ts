@@ -2,10 +2,13 @@
 // Geschlecht und einen Kopf je Mensch (scripts/blender/people_*.py), der Kopf sitzt nahtlos auf dem Hals. Kleidung malt die Grafikkarte auf die Haut:
 // jede Ecke des Körpers weiß, wie weit sie am Arm (Rot) oder am Bein (Grün) liegt und ob sie zum Rumpf gehört (Blau). So kosten Farben und Schnitte
 // nichts beim Laden. Läufer bekommen aufgezeichnete Bewegungen, Radfahrer werden jedes Bild neu aufs Rad gesetzt. Vorn ist +z, links +x
+import { weltdatei } from './weltquelle.ts';
 import { AnimationClip, AnimationMixer, Bone, BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, Group, ImageBitmapLoader, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, NoColorSpace, Quaternion, QuaternionKeyframeTrack, SRGBColorSpace, Skeleton, SkinnedMesh, Texture, TextureLoader, Vector2, Vector3, Vector4, VectorKeyframeTrack, type Camera, type InterleavedBufferAttribute, type Material, type Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { Bildlader, packtBilder } from './bildlader';
 import { decode, gender, type Look } from './look';
 import { device, guessTier, tierChoice, type Tier } from './worldtier';
+import { einmal, holeJson, nochmal } from './adresse.ts';
 
 /** Maße des Rads in Metern, auf die Rad und Fahrer gemeinsam bauen: Achsen, Tretlager, Kurbel, Sattel und Griff an den Bremshebeln */
 export const FIT = { rear: -.5, front: .53, wheel: .34, bbY: .275, bbZ: -.095, crank: .1725, pedalX: .118, saddleY: .93, saddleZ: -.31, hoodX: .2, hoodY: .962, hoodZ: .462 };
@@ -13,7 +16,9 @@ export const FIT = { rear: -.5, front: .53, wheel: .34, bbY: .275, bbZ: -.095, c
 export const FAR = { out: 62, back: 54 };
 
 /** crank: Winkel der Kurbel, damit die Füße auf den Pedalen bleiben. far: ob gerade das vereinfachte Netz gezeigt wird */
-export type Body = { root: Object3D; update: (dt: number, v: number, crank: number) => void; dispose: () => void; readonly far: boolean };
+export type Body = { root: Object3D; update: (dt: number, v: number, crank: number) => void; dispose: () => void; readonly far: boolean; /** Eine Hand hält etwas (Leine), nur beim Laufen. null: beide Arme schwingen */ halt: (h: Halt | null) => void; /** Mitte der geschlossenen Hand im Raum der Figur nach dem letzten update */ hand: (seite: 1 | -1, out: Vector3) => Vector3 };
+/** seite 1 links, -1 rechts. ziel: wohin die Faust soll, im Raum der Figur. stark 0 bis 1 */
+export type Halt = { seite: 1 | -1; ziel: Vector3; stark: number };
 type G = 'm' | 'f';
 type Index = { body: Record<G, { skin: number[]; neck: number[]; up: number[]; head: number[] }>; people: { id: string; g: G; skin: number[]; hair: boolean; nrm: boolean; top: number; eye: number[] | null }[] };
 /** leg: Beinlänge der Aufnahme. Je Bewegung: v ist ihr Tempo in m/s, d die Drehung jedes Knochens im Raum gegenüber der Ruhelage, hips die Lage des Beckens */
@@ -25,7 +30,7 @@ type Part = { geo: BufferGeometry; joints: string[]; mat: string };
 type Base = { hips: Object3D; rest: Map<string, Rest>; clips: Record<string, AnimationClip>; speed: Record<string, number>; parts: Part[]; curl: Map<string, Vector3> };
 type U = Record<string, { value: unknown }>;
 
-const DIR = import.meta.env.BASE_URL + 'models/people/';
+const DIR = weltdatei('models/people/');
 const X = new Vector3(1, 0, 0), ID = new Quaternion(), ONE = new Matrix4(), tq = new Quaternion(), ta = new Vector3(), tb = new Vector3();
 const SIDES = ['Left', 'Right'], LIMB = ['Shoulder', 'Arm', 'ForeArm', 'Hand', 'UpLeg', 'Leg', 'Foot'], TRUNK = ['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head'];
 /** Welcher Knochen am Ende eines Glieds ansetzt: daraus ergibt sich, wohin das Glied zeigt */
@@ -43,14 +48,22 @@ export function autoTier(): Tier {
 }
 
 let INDEX: Promise<Index> | null = null;
-const index = () => INDEX ??= fetch(DIR + 'people.json').then(r => { if (!r.ok) throw new Error('people.json ' + r.status); return r.json() as Promise<Index>; });
+/* Was nicht lädt, wird vergessen: der nächste Versuch (avatar.ts) fragt dann wirklich noch einmal */ const index = () => INDEX ??= holeJson<Index>(DIR + 'people.json').catch(e => { INDEX = null; throw e; });
 const FILES = new Map<string, Promise<Object3D>>(), TEX = new Map<string, Promise<Texture | null>>();
-const glb = (file: string) => { let p = FILES.get(file); if (!p) FILES.set(file, p = new GLTFLoader().loadAsync(DIR + file).then(g => { g.scene.updateMatrixWorld(true); return g.scene; })); return p; };
+/** In der Welt gepackte Bilder: Ihre Daten liegen nur auf der Grafikkarte dieser einen Welt. Darum gehen sie mit der letzten Figur, die sie trägt, statt wie TEX für die nächste Ansicht liegen zu bleiben */
+const GEPACKT = new Map<string, { p: Promise<Texture | null>; n: number }>(), lader = new Bildlader();
+/** Bild für eine Figur. frei: was sie beim Verschwinden wegräumt */
+function bild(file: string, srgb: boolean, frei: { dispose: () => void }[]): Promise<Texture | null> {
+  if (!packtBilder()) return tex(file, srgb);
+  let e = GEPACKT.get(file); if (!e) { const q = e = { n: 0, p: lader.loadAsync(DIR + file, { farbe: srgb, flipY: false }).then(t => { t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace; t.anisotropy = 4; return t; }).catch(() => { if (GEPACKT.get(file) === q) GEPACKT.delete(file); return null; }) }; GEPACKT.set(file, e); }
+  const q = e; q.n++; let weg = false; frei.push({ dispose() { if (weg) return; weg = true; if (--q.n) return; if (GEPACKT.get(file) === q) GEPACKT.delete(file); void q.p.then(t => t?.dispose()); } }); return q.p;
+}
+const glb = (file: string) => { let p = FILES.get(file); if (!p) FILES.set(file, p = nochmal(() => new GLTFLoader().loadAsync(DIR + file)).then(g => { g.scene.updateMatrixWorld(true); return g.scene; }).catch(e => { FILES.delete(file); throw e; })); return p; };
 /** Bild laden, einmal für alle Figuren. Der Alphakanal trägt Kennungen, darf also nicht in die Farbe gerechnet werden */
 function tex(file: string, srgb: boolean) {
   let p = TEX.get(file); if (p) return p;
   const set = (t: Texture) => { t.flipY = false; t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace; t.anisotropy = 4; t.needsUpdate = true; return t; };
-  p = (typeof createImageBitmap === 'function' ? new ImageBitmapLoader().setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).loadAsync(DIR + file).then(b => set(new Texture(b))) : new TextureLoader().loadAsync(DIR + file).then(set)).catch(() => null);
+  p = (typeof createImageBitmap === 'function' ? new ImageBitmapLoader().setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).loadAsync(DIR + file).then(b => set(new Texture(b))) : new TextureLoader().loadAsync(DIR + file).then(set)).catch(() => { TEX.delete(file); return null; });
   TEX.set(file, p); return p;
 }
 
@@ -59,7 +72,7 @@ function partsOf(scene: Object3D): Part[] {
   const out: Part[] = [];
   scene.traverse(o => {
     const m = o as SkinnedMesh; if (!m.isSkinnedMesh) return;
-    const geo = m.geometry, si = geo.getAttribute('skinIndex') as BufferAttribute | InterleavedBufferAttribute, sw = geo.getAttribute('skinWeight') as BufferAttribute | InterleavedBufferAttribute, used = new Map<number, number>(), joints: string[] = [], idx = new Uint8Array(si.count * 4);
+    const geo = m.geometry, si = geo.getAttribute('skinIndex') as BufferAttribute | InterleavedBufferAttribute, sw = geo.getAttribute('skinWeight') as BufferAttribute | InterleavedBufferAttribute, used = new Map<number, number>(), joints: string[] = [], idx = new Uint8Array(si.count * 4); /* Das Becken ist immer Knochen 0, der Saum des Oberteils richtet sich danach */ const becken = m.skeleton.bones.findIndex(b => b.name === 'Hips'); if (becken >= 0) { used.set(becken, 0); joints.push('Hips'); }
     for (let i = 0; i < si.count; i++) for (let c = 0; c < 4; c++) { if (sw.getComponent(i, c) <= 0) continue; const j = si.getComponent(i, c); let k = used.get(j); if (k === undefined) { k = joints.length; used.set(j, k); joints.push(m.skeleton.bones[j].name); } idx[i * 4 + c] = k; }
     geo.setAttribute('skinIndex', new BufferAttribute(idx, 4)); out.push({ geo, joints, mat: (m.material as Material).name });
   });
@@ -70,7 +83,7 @@ const BASES = new Map<G, Promise<Base | null>>();
 /** Körper und Bewegungen eines Geschlechts, einmal geladen. Klappt es nicht, bleibt es bei der einfachen Figur */
 function base(g: G) {
   let p = BASES.get(g); if (p) return p;
-  p = Promise.all([glb(`body_${g}.glb`), fetch(DIR + `moves_${g}.json`).then(r => r.json() as Promise<Moves>)]).then(([scene, moves]) => {
+  p = Promise.all([glb(`body_${g}.glb`), holeJson<Moves>(DIR + `moves_${g}.json`)]).then(([scene, moves]) => {
     const hips = scene.getObjectByName('Hips'), rest = new Map<string, Rest>(), order: string[] = []; if (!hips || !scene.getObjectByName('LeftToeBase')) return null;
     hips.traverse(o => { if ((o as Mesh).isMesh) return; order.push(o.name); rest.set(o.name, { p: o.position.clone(), q: o.quaternion.clone(), mq: o.getWorldQuaternion(new Quaternion()), dir: new Vector3(0, 1, 0), wp: o.getWorldPosition(new Vector3()), parent: o.parent?.name ?? '', inv: o.matrixWorld.clone().invert() }); });
     for (const s of SIDES) for (const [n, kid] of KIDS) { const a = rest.get(s + n), b = rest.get(s + kid); if (a && b) a.dir = b.wp.clone().sub(a.wp).normalize(); }
@@ -96,18 +109,24 @@ function base(g: G) {
       tracks.push(new VectorKeyframeTrack('Hips.position', c.t, c.hips.map(x => x * k0))); clips[name] = new AnimationClip(name, c.dur, tracks); speed[name] = c.v;
     }
     return { hips, rest, clips, speed, parts: partsOf(scene), curl };
-  }).catch(e => { console.warn('Figur lädt nicht', e); return null; });
+  }).catch(e => { BASES.delete(g); einmal('Figur ' + g, e); return null; });
   BASES.set(g, p); return p;
 }
 const PARTS = new Map<string, Promise<Part[]>>();
-const partsFile = (file: string) => { let p = PARTS.get(file); if (!p) PARTS.set(file, p = glb(file).then(partsOf)); return p; };
+const partsFile = (file: string) => { let p = PARTS.get(file); if (!p) PARTS.set(file, p = glb(file).then(partsOf).catch(e => { PARTS.delete(file); throw e; })); return p; };
 
 /** Knochenbaum einer Figur nachbauen, ohne die Netze */
 function tree(src: Object3D): Object3D { const b = new Bone(); b.name = src.name; b.position.copy(src.position); b.quaternion.copy(src.quaternion); b.scale.copy(src.scale); for (const k of src.children) if (!(k as Mesh).isMesh) b.add(tree(k)); return b; }
 
 // ---------- Kleidung und Haut ----------
 const V_HEAD = 'attribute vec4 color;\nvarying vec4 vZone; varying vec3 vRest;', V_BODY = 'vZone = color; vRest = position;';
-const F_BODY_HEAD = `varying vec4 vZone; varying vec3 vRest;
+// Höhe über dem Boden, gemessen am bewegten Becken: so bleibt der Saum beim Laufen eine gerade Linie und zackt nicht mit den Oberschenkeln
+const V_SAUM = `#ifdef USE_SKINNING
+{ mat4 H = getBoneMatrix(0.); vSaum = dot(H[1].xyz, skinned.xyz - H[3].xyz) / dot(H[1].xyz, H[1].xyz); }
+#else
+vSaum = position.y;
+#endif`;
+const F_BODY_HEAD = `varying vec4 vZone; varying vec3 vRest; varying float vSaum;
 uniform vec3 uTop, uLow, uAccent, uShoe, uSock, uSkin, uNeck, uUp; uniform vec4 uCut, uFit; uniform float uBike;
 float figFab = 0.0;
 // 1 dort, wo x unter der Schwelle t liegt, mit einem genau ein Bildpunkt breiten Übergang: so bleiben Säume aus jeder Entfernung scharf
@@ -119,7 +138,7 @@ const F_BODY = `{
   float arm = vZone.r, leg = vZone.g, torso = step(.5, vZone.b);
   // Halsausschnitt: eine Kugel um den Halsansatz, nach vorn versetzt, damit er vorn tiefer sitzt
   float nd = length(vRest - uNeck - vec3(0., 0., uFit.y)), front = vRest.z - uNeck.z;
-  float top = figEdge(arm, uCut.x) * figEdge(leg, uFit.z) * (1. - figEdge(nd, uFit.x)) * skin;
+  float top = figEdge(arm, uCut.x) * (uFit.z < 0. ? figEdge(-vSaum, uFit.z) * figEdge(leg, .33) : figEdge(leg, uFit.z)) * (1. - figEdge(nd, uFit.x)) * skin;
   float low = figEdge(leg, uCut.y) * (1. - figEdge(leg, .19)) * skin, sockLeg = (1. - figEdge(leg, uCut.z)) * skin;
   vec3 col = diffuseColor.rgb * uSkin;
   col = mix(col, diffuseColor.rgb * uSock, sock); col = mix(col, diffuseColor.rgb * uShoe, shoe); col = mix(col, uSock * .9, sockLeg);
@@ -144,7 +163,7 @@ function clothMat(map: Texture | null, normalMap: Texture | null, u: U) {
   const m = new MeshStandardMaterial({ map, normalMap, roughness: .6, metalness: 0 }); m.normalScale = new Vector2(1, -1);
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, u);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + V_HEAD).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + V_BODY);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vSaum;\n' + V_HEAD).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + V_BODY).replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + V_SAUM);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + F_BODY_HEAD).replace('#include <map_fragment>', '#include <map_fragment>\n' + F_BODY)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .8, figFab);').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, figFab));');
   };
@@ -235,8 +254,8 @@ export async function human(sport: 'bike' | 'run', color: string, ghost: boolean
   const L = look && typeof look === 'object' ? look : decode(look, color), g = gender(L.person), T = tier ?? autoTier(), sfx = T <= 1 ? '.h.webp' : '.webp', fine = T >= 1 && !ghost;
   const [Bs, ix, headParts] = await Promise.all([base(g), index().catch(() => null), partsFile(L.person + '.glb').catch(() => null)]), who = ix?.people.find(p => p.id === L.person), info = ix?.body[g];
   if (!Bs || !who || !info || !headParts) return null;
-  const pics = ghost ? [] : await Promise.all([tex(`body_${g}_c${sfx}`, true), fine ? tex(`body_${g}_n${sfx}`, false) : null, tex(`extra_${g}_c${sfx}`, true), fine ? tex(`extra_${g}_n.webp`, false) : null, tex(`${L.person}_c${sfx}`, true), fine && who.nrm ? tex(`${L.person}_n.webp`, false) : null, who.hair ? tex(`${L.person}_h${sfx}`, true) : null]);
-  const root = new Group(), skel = tree(Bs.hips), own: { dispose: () => void }[] = [], B = new Map<string, Object3D>(), tint = new Color(color), bike = sport === 'bike'; root.add(skel); skel.traverse(o => { B.set(o.name, o); });
+  const own: { dispose: () => void }[] = [], pics = ghost ? [] : await Promise.all([bild(`body_${g}_c${sfx}`, true, own), fine ? bild(`body_${g}_n${sfx}`, false, own) : null, bild(`extra_${g}_c${sfx}`, true, own), fine ? bild(`extra_${g}_n.webp`, false, own) : null, bild(`${L.person}_c${sfx}`, true, own), fine && who.nrm ? bild(`${L.person}_n.webp`, false, own) : null, who.hair ? bild(`${L.person}_h${sfx}`, true, own) : null]);
+  const root = new Group(), skel = tree(Bs.hips), B = new Map<string, Object3D>(), tint = new Color(color), bike = sport === 'bike'; root.add(skel); skel.traverse(o => { B.set(o.name, o); });
 
   // Farben und Schnitt. Ärmel (Rot): 0.25 Schulter, 0.5 Ellbogen, 0.75 Handgelenk. Bein (Grün): 0.2 Taille, 0.35 Hüfte, 0.6 Knie, 0.85 Knöchel
   const tone = TONE[clamp(Math.round(L.tone), 0, 4)], C = (c: string) => new Color(c);
@@ -244,7 +263,7 @@ export async function human(sport: 'bike' | 'run', color: string, ghost: boolean
     uTop: { value: C(L.jersey) }, uLow: { value: C(L.shorts) }, uAccent: { value: C(L.accent) }, uShoe: { value: C(L.shoes) }, uSock: { value: C(bike ? '#f4f6f9' : '#eef0f3') }, uSkin: { value: new Vector3(who.skin[0] / info.skin[0] * tone[0], who.skin[1] / info.skin[1] * tone[1], who.skin[2] / info.skin[2] * tone[2]) },
     uNeck: { value: new Vector3().fromArray(info.neck) }, uUp: { value: new Vector3().fromArray(info.up) }, uBike: { value: bike ? 1 : 0 },
     uCut: { value: new Vector4(bike ? (L.long ? .735 : .405) : L.singlet ? .185 : .375, bike ? .53 : L.tights ? .83 : .49, bike ? .775 : 2, clamp(Math.round(L.pattern), 0, 3)) },
-    uFit: { value: new Vector4(bike ? .074 : L.singlet ? .112 : .086, bike ? .008 : L.singlet ? .03 : .016, bike ? .262 : .29, (Bs.rest.get('LeftArm')?.wp.y ?? 1.4) - .15) },
+    uFit: { value: new Vector4(bike ? .074 : L.singlet ? .112 : .086, bike ? .008 : L.singlet ? .03 : .016, /* Rad: Schwelle am Bein. Laufen: Höhe des Saums in Metern, negativ */ bike ? .262 : g === 'f' ? -.995 : -.967, (Bs.rest.get('LeftArm')?.wp.y ?? 1.4) - .15) },
   }, uh: U = { uTone: { value: new Vector3().fromArray(tone) } }, uhair: U = { uHatAt: { value: new Vector3() }, uHatSize: { value: new Vector3() } };
   const see = { color: tint, transparent: true, opacity: .4, depthWrite: false }, shade = ghost ? new MeshStandardMaterial(see) : null, veil = ghost ? new MeshBasicMaterial({ colorWrite: false, transparent: true }) : null; if (veil) own.push(veil);
   const mats: Record<string, Material> = ghost ? { body: shade!, extra: shade!, head: shade! } : { body: clothMat(pics[0], pics[1], u), extra: clothMat(pics[2], pics[3], u), head: headMat(pics[4], pics[5], uh), hair: hairMat(pics[6], uhair) };
@@ -285,11 +304,22 @@ export async function human(sport: 'bike' | 'run', color: string, ghost: boolean
   if (!bike) {
     const mixer = new AnimationMixer(root), act = Object.fromEntries(['Idle', 'Walk', 'Run'].map(n => [n, mixer.clipAction(Bs.clips[n])])); let w = [1, 0, 0];
     for (const a of Object.values(act)) a.play();
-    return { root, get far() { return far; }, dispose: () => { mixer.stopAllAction(); mixer.uncacheRoot(root); dispose(); }, update(dt0, v) {
+    // Ein Arm kann eine Leine halten: Er wird nach der Bewegung zum Ziel geführt, die Finger schließen sich. Der andere schwingt weiter
+    let griff: Halt | null = null; const inv = new Quaternion(), pw = new Quaternion(), qa = new Quaternion(), qz = new Quaternion(), sh = new Vector3(), el = new Vector3(), zi = new Vector3(), di = new Vector3(), po = new Vector3(), lens = [R('LeftForeArm').p.length(), R('LeftHand').p.length()];
+    const raum = (n: string, out: Vector3) => root.worldToLocal(out.setFromMatrixPosition(B.get(n)!.matrixWorld)), faust = (n: string, out: Vector3) => { raum(n + 'Hand', out); const f = B.get(n + 'Finger2'), d = B.get(n + 'Finger3'); if (f && d) { raum(n + 'Finger2', zi).add(raum(n + 'Finger3', di)).multiplyScalar(.5); out.lerp(zi, .8); di.set(0, -1, 0).applyQuaternion(R(n + 'Hand').mq.clone().invert()).applyQuaternion(B.get(n + 'Hand')!.getWorldQuaternion(pw)).applyQuaternion(inv); out.addScaledVector(di, .028); } return out; };
+    /** Knochen in eine Richtung (Raum der Figur) drehen, von der Bewegung aus um den Anteil k */
+    const richte = (n: string, d: Vector3, k: number) => { const b = B.get(n)!; b.parent!.getWorldQuaternion(pw).premultiply(inv); qz.setFromUnitVectors(R(n).dir, d).multiply(R(n).mq); qa.copy(pw).invert().multiply(qz); b.quaternion.slerp(qa, k); b.updateMatrixWorld(true); };
+    /** Achse, um die sich ein Finger schließt: alle vier um die des Mittelfingers, sonst spreizen sich Ring- und kleiner Finger nach außen */
+    const achsen = new Map<string, Vector3>(), quer = (n: string, i: number, j: string) => { const m = `${n}Finger${i}${j}`; let a = achsen.get(m); if (!a) { const v = Bs.curl.get(`${n}Finger2`), r2 = Bs.rest.get(`${n}Finger2`), r = Bs.rest.get(m); if (!v || !r2 || !r) return Bs.curl.get(m); a = v.clone().applyQuaternion(r2.mq).applyQuaternion(r.mq.clone().invert()); achsen.set(m, a); } return a; };
+    const halten = () => { if (!griff || griff.stark < .002) return; const n = griff.seite > 0 ? 'Left' : 'Right', s = griff.seite, k = Math.min(1, griff.stark); root.updateWorldMatrix(true, false); skel.updateMatrixWorld(true); root.getWorldQuaternion(inv).invert(); raum(n + 'Arm', sh); zi.copy(griff.ziel); zi.addScaledVector(di.subVectors(zi, sh).normalize(), -.075); joint(sh, zi, lens[0], lens[1], po.set(.35 * s, -.45, -1), el); const hx = zi.clone(); richte(n + 'Arm', di.subVectors(el, sh).normalize(), k); raum(n + 'ForeArm', el); richte(n + 'ForeArm', di.subVectors(hx, el).normalize(), k); richte(n + 'Hand', di.set(-.06 * s, -.38, 1).normalize(), k);
+      for (let i = 1; i <= 4; i++) for (const [j, a] of [['', 1.2], ['1', 1.6], ['2', 1]] as const) { const m = `${n}Finger${i}${j}`, b = B.get(m), r = Bs.rest.get(m), ax = quer(n, i, j); if (b && r && ax) b.quaternion.slerp(qa.copy(r.q).multiply(qz.setFromAxisAngle(ax, a)), k); } skel.updateMatrixWorld(true);
+      // Der Daumen legt sich vorn über Zeige- und Mittelfinger
+      const d0 = B.get(n + 'Finger0'), d2 = B.get(n + 'Finger02'); if (d0 && d2 && B.has(n + 'Finger11') && B.has(n + 'Finger21')) { raum(n + 'Finger0', sh); raum(n + 'Finger11', zi).lerp(raum(n + 'Finger21', di), .45); zi.z += .017; zi.sub(sh).normalize(); raum(n + 'Finger02', el).sub(sh).normalize(); d0.parent!.getWorldQuaternion(pw).premultiply(inv); qz.setFromUnitVectors(el, zi); qa.copy(pw).invert().multiply(qz).multiply(pw).multiply(d0.quaternion); d0.quaternion.slerp(qa, k); d0.updateMatrixWorld(true); } };
+    return { root, get far() { return far; }, halt: h => { griff = h; }, hand: (s, out) => { root.updateWorldMatrix(true, false); skel.updateMatrixWorld(true); root.getWorldQuaternion(inv).invert(); return faust(s > 0 ? 'Left' : 'Right', out); }, dispose: () => { mixer.stopAllAction(); mixer.uncacheRoot(root); dispose(); }, update(dt0, v) {
       const dt = due(dt0); if (dt < 0) return;
       const go = v > .25 ? 1 : 0, run = clamp((v - 1.9) / .7, 0, 1), want = [1 - go, go * (1 - run), go * run], k = Math.min(1, dt * 5); w = w.map((x, i) => x + (want[i] - x) * k);
       // Schritte so schnell, wie es zum Tempo passt, damit die Füße nicht rutschen
-      act.Idle.setEffectiveWeight(w[0]); act.Walk.setEffectiveWeight(w[1]); act.Run.setEffectiveWeight(w[2]); act.Walk.timeScale = clamp(v / (Bs.speed.Walk || 1), .55, 1.8); act.Run.timeScale = clamp(v / (Bs.speed.Run || 2.9), .72, 1.6); mixer.update(dt);
+      act.Idle.setEffectiveWeight(w[0]); act.Walk.setEffectiveWeight(w[1]); act.Run.setEffectiveWeight(w[2]); act.Walk.timeScale = clamp(v / (Bs.speed.Walk || 1), .55, 1.8); act.Run.timeScale = clamp(v / (Bs.speed.Run || 2.9), .72, 1.6); mixer.update(dt); halten();
     } };
   }
 
@@ -322,5 +352,5 @@ export async function human(sport: 'bike' | 'run', color: string, ghost: boolean
     }
   };
   pose(0, 0);
-  return { root, get far() { return far; }, dispose, update(dt0, v, crank) { const dt = due(dt0); if (dt < 0) return; sway += (Math.min(1, v / 6) - sway) * Math.min(1, dt * 3); pose(crank, sway); } };
+  return { root, get far() { return far; }, halt: () => { /* beide Hände bleiben am Lenker, die Leine sitzt an der Sattelstütze */ }, hand: (s, out) => out.set(FIT.hoodX * s, FIT.hoodY, FIT.hoodZ), dispose, update(dt0, v, crank) { const dt = due(dt0); if (dt < 0) return; sway += (Math.min(1, v / 6) - sway) * Math.min(1, dt * 3); pose(crank, sway); } };
 }

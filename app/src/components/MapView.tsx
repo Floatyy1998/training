@@ -52,7 +52,17 @@ export default function MapView({ track, pins = [], follow, className = '', inse
   const s = now.current; s.look = look; s.tilt = tilt; s.track = track; s.inset = inset; s.onFly = onFly; s.follow = follow ? { ...follow, t: performance.now() } : null;
   s.sharp = sharp && sharp.track === track ? sharp.sharp : true;
 
-  const overview = (m: Gl, ms: number) => { if (!s.track) return; const b = new LngLatBounds(); s.track.lat.forEach((la, i) => b.extend([s.track!.lon[i], la])); m.fitBounds(b, { padding: { top: 60, bottom: 50, left: 50 + s.inset, right: 60 }, pitch: s.tilt ? 48 : 0, bearing: 0, duration: ms }); };
+  const overview = (m: Gl, ms: number) => { if (!s.track) return; const b = new LngLatBounds(); s.track.lat.forEach((la, i) => b.extend([s.track!.lon[i], la])); m.fitBounds(b, { padding: { top: 60, bottom: 50, left: 50 + s.inset, right: 60 }, pitch: s.tilt ? 48 : 0, bearing: 0, duration: ms }); if (s.tilt) m.once('idle', () => settle(m)); };
+  // fitBounds kennt die Berge nicht: Liegt die Strecke hoch, rutscht sie aus dem Bild. Sobald das Gelände da ist, nach den echten Bildpunkten nachrücken
+  const settle = (m: Gl) => {
+    const t = s.track, w = m.getCanvas().clientWidth, h = m.getCanvas().clientHeight; if (!t || s.follow || s.fly || performance.now() < s.hold || !w || !h) return;
+    const l = 30 + s.inset, r = w - 50, o = 60, u = h - 48, step = Math.max(1, Math.floor(t.lat.length / 160)); if (r - l < 80 || u - o < 80) return;
+    const box = () => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (let i = 0; i < t.lat.length; i += step) { const p = m.project([t.lon[i], t.lat[i]]); x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); } return [x0, x1, y0, y1]; };
+    const drin = ([x0, x1, y0, y1]: number[]) => x0 >= l - 4 && x1 <= r + 4 && y0 >= o - 4 && y1 <= u + 4; if (drin(box())) return;
+    const von = { center: m.getCenter(), zoom: m.getZoom() };
+    for (let k = 0; k < 6; k++) { const [x0, x1, y0, y1] = box(); if (drin([x0, x1, y0, y1])) break; const f = Math.min((r - l) / Math.max(1, x1 - x0), (u - o) / Math.max(1, y1 - y0)); m.panBy([(x0 + x1) / 2 - (l + r) / 2, (y0 + y1) / 2 - (o + u) / 2], { duration: 0 }); if (f < 1) m.jumpTo({ zoom: m.getZoom() + Math.max(-1.5, Math.log2(f) - .04) }); }
+    const nach = { center: m.getCenter(), zoom: m.getZoom() }; m.jumpTo(von); m.easeTo({ ...nach, duration: 500 });
+  };
   const stopFly = () => { if (!s.fly) return; s.fly = null; s.cam = null; s.shown = -1; setFlying(false); s.onFly?.(null); if (map.current) overview(map.current, 1600); };
 
   useEffect(() => {
