@@ -502,8 +502,12 @@ export class HeartRate extends Device {
   options(all = false): RequestDeviceOptions { return all ? { acceptAllDevices: true, optionalServices: [HRS] } : { filters: [{ services: [HRS] }] }; }
   protected async setup(g: BluetoothRemoteGATTServer) {
     const hrs = await g.getPrimaryService(HRS).catch((e: Error) => { throw e.name === 'NotFoundError' ? new Unsupported('Dieses Gerät sendet keinen Puls. Bei einer Uhr muss zuerst eine App laufen, die den Puls per Bluetooth sendet.') : e; });
-    await this.sub(hrs, 0x2A37, d => { const h = heartRate(d); if (h > 25) this.put('hr', h); });
+    await this.sub(hrs, 0x2A37, d => { const h = heartRate(d); if (h > 25) { this.put('hr', h); this.shown(); } });
   }
+  /** Die Anzeige soll jeden Messwert zeigen, und auch merken, wenn keiner mehr kommt */
+  private shown() { this.emit(); clearTimeout(this.quiet); this.quiet = window.setTimeout(() => this.emit(), FRESH + 100); }
+  private quiet = 0;
+  protected lost() { clearTimeout(this.quiet); }
   get bpm() { return this.get('hr'); }
 }
 
