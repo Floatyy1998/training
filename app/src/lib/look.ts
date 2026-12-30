@@ -43,6 +43,14 @@ export function decode(s: string | null | undefined, profileColor: string, seed 
   return { person: p.id, tone: +m[2], pattern: +m[3], long: !!(f & 1), glasses: !!(f & 2), singlet: !!(f & 4), tights: !!(f & 8), cap: !!(f & 16), jersey, shorts, shoes, head, accent };
 }
 
+/** Aussehen eines Sportlers, so wie es überall gezeigt wird. Wer nichts gewählt hat, bekommt aus seiner Kennung immer denselben Menschen, in der Welt wie in der Vorschau */
+export const lookVon = (p: { uid: string; color: string; look?: string | null }): string => lookOk(p.look) ? p.look : encode(defaultLook(p.color, p.uid));
+
+const GAST = 'figur.gast';
+/** Ohne Konto liegt die Wahl nur auf diesem Gerät */
+export function gastLook(): string | null { try { const s = localStorage.getItem(GAST); return lookOk(s) ? s : null; } catch { return null; } }
+export function merkeGastLook(s: string) { try { localStorage.setItem(GAST, s); return true; } catch { return false; } }
+
 /** Prüft einen gespeicherten Text, ohne ihn zu lesen: für Daten aus der Datenbank */
 export const lookOk = (s: unknown): s is string => typeof s === 'string' && s.length <= LOOK_MAX && FORM.test(s) && PEOPLE.some(p => p.id === s.slice(2, 5));
 export const gender = (id: PersonId) => PEOPLE.find(p => p.id === id)!.g;

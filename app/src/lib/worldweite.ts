@@ -1,7 +1,7 @@
 // Berge am Horizont: ein einziges grobes Netz von 5 bis 70 km rings um die Strecke. Die fernen Kacheln reichen nur gut 10 km weit,
 // der Fuji steht vom Kawaguchi-See aus aber 18 km entfernt. Gerechnet wird im Faden der Kacheln (weiteBauen), hier steht alles dazu, auch das Material.
 // Wo eine ferne Kachel liegt, zeichnet das Netz nichts: eine kleine Maske sagt ihm, welche schon da sind.
-import { BufferAttribute, BufferGeometry, CanvasTexture, DataTexture, Mesh, NearestFilter, RedFormat, RepeatWrapping, SRGBColorSpace, type Material } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, CanvasTexture, DataTexture, Frustum, Matrix4, Mesh, NearestFilter, RedFormat, RepeatWrapping, SRGBColorSpace, Vector3, type Material } from 'three';
 import { rausch } from './worldfels.ts';
 import type { Tier } from './worldtier';
 
@@ -50,17 +50,29 @@ async function farben(h: Hilfe, z: number, [u0, v0, u1, v1]: readonly [number, n
   return (u: number, v: number) => { const fx = Math.max(0, Math.min(B - 1.01, (u * M - x0) * S - .5)), fy = Math.max(0, Math.min(H - 1.01, (v * M - y0) * S - .5)), a = Math.floor(fx), b = Math.floor(fy), s = fx - a, t = fy - b, i = (b * B + a) * 4; for (let c = 0; c < 3; c++) aus[c] = (d[i + c] * (1 - s) + d[i + 4 + c] * s) * (1 - t) + (d[i + B * 4 + c] * (1 - s) + d[i + B * 4 + 4 + c] * s) * t; return aus; };
 }
 
+/** Kern K: Das Netz liegt rund um die Strecke, die Kamera sieht nur ein Viertel davon. Dreiecke nach Himmelsrichtung um x, z sortiert und die Liste zweimal hintereinander: So ist jeder Bogen ein zusammenhängendes Stück, auch über die Naht. ab: erster Eintrag je Richtung */
+export const BOGEN = 24;
+export function bogenweise(pos: ArrayLike<number>, idx: ArrayLike<number>, x: number, z: number, n = BOGEN): { idx: Uint16Array | Uint32Array; ab: number[]; boxen: Box3[] } {
+  const t = idx.length / 3, wo = new Uint8Array(t), zahl = new Array<number>(n).fill(0), boxen = Array.from({ length: n }, () => new Box3()), v = new Vector3();
+  for (let i = 0; i < t; i++) { let a = 0, b = 0; for (let k = 0; k < 3; k++) { const p = idx[i * 3 + k] * 3; a += pos[p] - x; b += pos[p + 2] - z; } const w = Math.min(n - 1, Math.floor((Math.atan2(b, a) / (2 * Math.PI) + .5) * n)); wo[i] = w; zahl[w]++; for (let k = 0; k < 3; k++) boxen[w].expandByPoint(v.fromArray(pos, idx[i * 3 + k] * 3)); }
+  const ab = [0]; for (const q of zahl) ab.push(ab[ab.length - 1] + q * 3); const aus = new (pos.length / 3 < 65536 ? Uint16Array : Uint32Array)(idx.length * 2), hin = ab.slice(); for (let i = 0; i < t; i++) { const o = hin[wo[i]]; hin[wo[i]] += 3; for (let k = 0; k < 3; k++) aus[o + k] = idx[i * 3 + k]; } aus.copyWithin(idx.length, 0, idx.length); return { idx: aus, ab, boxen };
+}
+/** Kürzester Bogen über alle sichtbaren Richtungen: Anfang und Zahl der Einträge */
+export function bogen(da: boolean[], ab: number[]): [number, number] {
+  const n = da.length, alle = ab[n]; let lang = 0, ende = 0; for (let i = 0, l = 0; i < n * 2; i++) { l = da[i % n] ? 0 : l + 1; if (l > lang) { lang = l; ende = i + 1; } } if (lang >= n) return [0, 0]; if (!lang) return [0, alle];
+  const a = ende % n, m = n - lang, e = a + m; return [ab[a], (e > n ? alle + ab[e - n] : ab[e]) - ab[a]];
+}
 export type Weite = { mesh: Mesh; x: number; z: number; /** Neu sagen, welche fernen Kacheln liegen: Schlüssel far/11/x/y */ decke: (da: (x: number, y: number) => boolean) => void; free: () => void };
 /** Netz aus dem Faden. mat baut das Bodenmaterial zur Farbe, dasselbe wie für die fernen Kacheln */
 export function weiteNetz(d: WeiteNetz, mat: (bild: CanvasTexture) => Material): Weite {
   const c = new OffscreenCanvas(d.bild.width, d.bild.height); c.getContext('2d')!.drawImage(d.bild, 0, 0); d.bild.close(); const bild = new CanvasTexture(c as unknown as HTMLCanvasElement); bild.colorSpace = SRGBColorSpace; bild.wrapS = RepeatWrapping; bild.flipY = false; bild.anisotropy = 4;
   const feld = new Uint8Array(MASKE * MASKE), maske = new DataTexture(feld, MASKE, MASKE, RedFormat); maske.minFilter = maske.magFilter = NearestFilter; maske.needsUpdate = true;
-  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(d.pos, 3)); g.setAttribute('normal', new BufferAttribute(d.norm, 4, true)); g.setAttribute('uv', new BufferAttribute(d.uv, 2)); g.setAttribute('kachel', new BufferAttribute(d.kachel, 2)); g.setIndex(new BufferAttribute(d.idx, 1)); g.computeBoundingSphere();
+  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(d.pos, 3)); g.setAttribute('normal', new BufferAttribute(d.norm, 4, true)); g.setAttribute('uv', new BufferAttribute(d.uv, 2)); g.setAttribute('kachel', new BufferAttribute(d.kachel, 2)); const BO = bogenweise(d.pos, d.idx, d.x, d.z); g.setIndex(new BufferAttribute(BO.idx, 1)); g.setDrawRange(0, d.idx.length); g.computeBoundingSphere();
   const m = mat(bild), alt = m.onBeforeCompile.bind(m), key = m.customProgramCacheKey.bind(m); m.name = 'weite';
   m.onBeforeCompile = (sh, gl) => { alt(sh, gl); sh.uniforms.uDecke = { value: maske }; sh.vertexShader = 'attribute vec2 kachel; varying vec2 vKachel;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvKachel = kachel;');
     // Unter einer fernen Kachel nichts zeichnen, bis auf einen schmalen Streifen an ihrem Rand
     sh.fragmentShader = 'uniform sampler2D uDecke; varying vec2 vKachel;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n{ vec2 k = fract(vKachel); if (k.x > 0.012 && k.x < 0.988 && k.y > 0.012 && k.y < 0.988 && texture2D(uDecke, (floor(vKachel) + 0.5) / ${MASKE}.0).r > 0.5) discard; }`); };
   m.customProgramCacheKey = () => key() + '-weite';
-  const mesh = new Mesh(g, m); mesh.name = 'Horizont'; mesh.frustumCulled = false;
+  const mesh = new Mesh(g, m); mesh.name = 'Horizont'; mesh.frustumCulled = false; const kegel = new Frustum(), m4 = new Matrix4(); mesh.onBeforeRender = (_r, _s, cam) => { kegel.setFromProjectionMatrix(m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(mesh.matrixWorld)); const [a, n] = bogen(BO.boxen.map(b => !b.isEmpty() && kegel.intersectsBox(b)), BO.ab); g.setDrawRange(a, n); };
   return { mesh, x: d.x, z: d.z, decke: da => { let neu = false; for (let y = 0; y < MASKE; y++) for (let x = 0; x < MASKE; x++) { const v = da(d.kx + x, d.ky + y) ? 255 : 0, i = y * MASKE + x; if (feld[i] !== v) { feld[i] = v; neu = true; } } if (neu) maske.needsUpdate = true; }, free: () => { g.dispose(); m.dispose(); bild.dispose(); maske.dispose(); } };
 }

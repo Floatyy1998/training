@@ -1,4 +1,5 @@
 // Pflanzen der 3D-Welt: fertige Modelle (Quaternius, CC0), einmal geladen und dann vielfach in die Landschaft gesetzt
+import { klima } from './klima.ts';
 import { weltdatei } from './weltquelle.ts';
 import { BackSide, Box3, BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Matrix3, Mesh, MeshDepthMaterial, MeshLambertMaterial, MeshStandardMaterial, NoColorSpace, RepeatWrapping, RGBADepthPacking, ShaderChunk, SRGBColorSpace, TextureLoader, Vector2, Vector3, Vector4, type Material, type Object3D, type PerspectiveCamera, type Points, type Texture } from 'three';
 import type { Tier } from './worldtier';
@@ -76,14 +77,16 @@ export const ARTEN: readonly Art[] = [
   art('kirschgruen', 'Kirschbaum', 'kirschgruen', 'baum', 8.5, 4.3), art('ficus', 'Lorbeerfeige', 'ficus', 'baum', 11.3, 6), art('agave', 'Agave', 'wueste', 'busch', 1.07, 1.3), art('feigenkaktus', 'Feigenkaktus', 'wueste', 'busch', .93, 1), art('pestwurz', 'Pestwurz', 'feucht', 'boden', .42, .9),
   art('baumfarn', 'Baumfarn', 'baumfarn', 'busch', 5.4, 2.2), art('ichu', 'Ichu', 'wueste', 'boden', .76, .9), art('fynbos', 'Fynbos', 'fynbos', 'busch', 1.88, 1.35), art('restio', 'Kapried', 'fynbos', 'boden', 1.26, 1.25),
   art('jacaranda', 'Jacaranda', 'jacaranda', 'baum', 13, 6.6), art('jacblau', 'Jacaranda in Blüte', 'jacblau', 'baum', 13, 6.6), art('tipa', 'Tipa', 'tipa', 'baum', 17.3, 8.4), art('araukarie', 'Araukarie', 'araukarie', 'baum', 18.2, 5.2),
+  art('moso', 'Mōsō-Bambus', 'moso', 'baum', 17.5, 4.8), art('yoshino', 'Yoshino-Kirsche', 'yoshino', 'baum', 8.7, 7.2), art('yoshinob', 'Yoshino-Kirsche in Blüte', 'yoshinob', 'baum', 8.7, 7.2), // Japan: nur über worldhain.ts gesetzt
 ];
 /** Wie stark eine Art in trockenen Gegenden vergilbt: gegossene und immergrüne Bäume bleiben grün. Fehlt eine Art, gilt 1 */
-const DURST: Record<string, number> = { dattelpalme: .35, kokospalme: .2, banane: .2, ficus: .2, tropenbaum: .3, olive: .4, zypresse: .4, pinie: .4, eukalyptus: .45, akazie: .6, kaktus: .2, agave: .15, feigenkaktus: .15, baumfarn: .2, ichu: .1, trockengras: .3, hecke: .5, fynbos: .2, restio: .1, jacaranda: .5, jacblau: .05, tipa: .5, araukarie: .3 };
+const DURST: Record<string, number> = { dattelpalme: .35, kokospalme: .2, banane: .2, ficus: .2, tropenbaum: .3, olive: .4, zypresse: .4, pinie: .4, eukalyptus: .45, akazie: .6, kaktus: .2, agave: .15, feigenkaktus: .15, baumfarn: .2, ichu: .1, trockengras: .3, hecke: .5, fynbos: .2, restio: .1, jacaranda: .5, jacblau: .05, tipa: .5, araukarie: .3, /* Japan: Blüten vergilben nicht */ kirsche: 0, yoshinob: 0 };
+/** Japan: Pakete voller heller Blüten. Bei ihnen ist das durchscheinende Licht weiß statt gelbgrün und der Schatten in der Krone grau statt blau */ const BLUETEN = new Set(['kirsche', 'yoshinob']);
 /** Nummer einer Art aus ihrem Schlüssel: ART.eiche */
 export const ART = Object.fromEntries(ARTEN.map((a, i) => [a.key, i])) as Record<string, number>;
 
 /** Arten, die einander vertreten können, wenn das Gerät nicht alle laden soll: gleiche Gestalt aus der Ferne */
-const GESTALT: Record<string, string> = Object.fromEntries(Object.entries({ laub: 'eiche buche linde platane birke ginkgo tropenbaum eukalyptus tipa', klein: 'olive ficus akazie ahorn polylepis kirsche kirschgruen jacaranda', bluete: 'jacblau', kegel: 'fichte tanne laerche', schirm: 'kiefer pinie schwarzkiefer araukarie', saeule: 'pappel zypresse', palme: 'kokospalme dattelpalme', bambus: 'bambus' }).flatMap(([g, l]) => l.split(' ').map(k => [k, g])));
+const GESTALT: Record<string, string> = Object.fromEntries(Object.entries({ laub: 'eiche buche linde platane birke ginkgo tropenbaum eukalyptus tipa', klein: 'olive ficus akazie ahorn polylepis kirsche kirschgruen jacaranda', bluete: 'jacblau', kegel: 'fichte tanne laerche', schirm: 'kiefer pinie schwarzkiefer araukarie', saeule: 'pappel zypresse', palme: 'kokospalme dattelpalme', bambus: 'bambus', /* Japan: */ moso: 'moso', yoshino: 'yoshino', yoshinob: 'yoshinob' }).flatMap(([g, l]) => l.split(' ').map(k => [k, g])));
 
 /** Budget je Grafikstufe. Entfernungen in Metern bei 1080 Bildpunkten Höhe und 55 Grad Bildwinkel; sie wachsen mit der Bildhöhe mit.
  *  near: bis hier das volle Netz, mid: bis hier das mittlere, far: bis hier das Bild, small: Sichtweite von Kleinem (Farn, Blumen; Büsche das Dreifache).
@@ -91,9 +94,10 @@ const GESTALT: Record<string, string> = Object.fromEntries(Object.entries({ laub
  *  wind: 0 aus, 1 einfach (Stamm und Zweige wiegen), 2 voll (dazu flattern die Blätter). shadows: 0 Pflanzen werfen keine, 1 nur die nahen, 2 nahe und mittlere. soft: Blattränder über die Kantenglättung weich (braucht Abtastungen im Zielbild).
  *  arten: so viele Baumarten lädt ein Ort. Sind es mehr, stehen die selteneren als ihre nächste Verwandte da; das hält die Datenmenge je Ort klein */
 export type FloraBudget = { near: number; mid: number; far: number; small: number; maxNear: number; maxMid: number; maxFar: number; maxSmall: number; half: boolean; normals: boolean; wind: 0 | 1 | 2; shadows: 0 | 1 | 2; soft: boolean; arten: number };
+/* Japan: so viele mittlere Netze mehr im Mōsō-Hain, je Grafikstufe */ const MOSOMID: Record<number, number> = { 0: 14, 1: 72, 2: 120, 3: 160 };
 export const FLORA_TIERS: Record<Tier, FloraBudget> = {
-  0: { near: 0, mid: 36, far: 700, small: 16, maxNear: 0, maxMid: 22, maxFar: 1500, maxSmall: 160, half: true, normals: false, wind: 0, shadows: 0, soft: false, arten: 2 },
-  1: { near: 9, mid: 50, far: 1000, small: 30, maxNear: 4, maxMid: 70, maxFar: 3200, maxSmall: 600, half: false, normals: false, wind: 1, shadows: 0, soft: false, arten: 4 },
+  0: { near: 0, mid: 36, far: 900, small: 16, maxNear: 0, maxMid: 22, maxFar: 2600, maxSmall: 160, half: true, normals: false, wind: 0, shadows: 0, soft: false, arten: 2 },
+  1: { near: 9, mid: 50, far: 1700, small: 30, maxNear: 4, maxMid: 70, maxFar: 7000, maxSmall: 600, half: false, normals: false, wind: 1, shadows: 0, soft: false, arten: 4 },
   2: { near: 17, mid: 56, far: 1600, small: 50, maxNear: 10, maxMid: 150, maxFar: 6000, maxSmall: 1800, half: false, normals: true, wind: 2, shadows: 2, soft: true, arten: 5 },
   3: { near: 26, mid: 64, far: 2400, small: 85, maxNear: 24, maxMid: 340, maxFar: 10000, maxSmall: 4500, half: false, normals: true, wind: 2, shadows: 2, soft: true, arten: 5 },
 };
@@ -250,10 +254,16 @@ const CUT = (uv: string, soft: boolean, edge = false) => soft ? `{ float ts = de
 #endif
   ${edge ? 'ts += kante(); ' : ''}diffuseColor.a = clamp((diffuseColor.a - ts) / fw + .5, 0., 1.); if (diffuseColor.a < .02) discard; }` : `if (diffuseColor.a < deck(${uv})${edge ? ' + kante()' : ''}) discard; diffuseColor.a = 1.;`;
 /** Licht auf Laub: weich um die Krone herum, dazu Sonne durch die Blätter (gelbgrün, am stärksten im Gegenlicht). Kein Spiegelbild des Himmels, nur ein matter Schimmer der Wachsschicht */
-const LEAF = `uniform float uShade; float leafAo = 1., durch = 1.;
+const LEAF = `
+#ifdef ROSA
+#define DURCHFARBE vec3(1.05, .94, .93)
+#else
+#define DURCHFARBE vec3(1.6, 1.5, .6)
+#endif
+uniform float uShade; float leafAo = 1., durch = 1.;
 void RE_Direct_Leaf(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
   float nl = dot(geometryNormal, directLight.direction), against = max(dot(-geometryViewDir, directLight.direction), 0.), lit = max(nl * .82 + .2, 0.) * 1.16, thru = max(.34 - nl * .68, 0.) * (.75 + 2.6 * against * against) * (.35 + 1.1 * leafAo) * durch, ao = mix(1., leafAo, uShade);
-  reflectedLight.directDiffuse += directLight.color * ao * RECIPROCAL_PI * (material.diffuseColor * lit + material.diffuseColor * vec3(1.6, 1.5, .6) * thru);
+  reflectedLight.directDiffuse += directLight.color * ao * RECIPROCAL_PI * (material.diffuseColor * lit + material.diffuseColor * DURCHFARBE * thru);
 #ifdef GLOSS
   float h = max(dot(normalize(directLight.direction + geometryViewDir), geometryNormal), 0.); reflectedLight.directDiffuse += directLight.color * ao * max(nl, 0.) * pow(h, 14.) * GLOSS;
 #endif
@@ -264,11 +274,11 @@ void RE_Direct_Leaf(const in IncidentLight directLight, const in vec3 geometryPo
 /** Laubfarben sind auf Fotos geeicht; in der Welt dämpfen Himmel, Schatten und Nachbearbeitung noch einmal, das gleicht dieser Faktor aus */
 const LAUBHELL = '1.3';
 /** Umgebungslicht: im Inneren der Krone dunkler, aber grün, weil das Licht dort schon von Blättern kommt */
-const LEAF_END = '#include <lights_fragment_end>\n  { vec3 sky = reflectedLight.indirectDiffuse / max(material.diffuseColor, vec3(.004)), own = mix(vec3(dot(material.diffuseColor, vec3(.3, .6, .1))), material.diffuseColor, .35); reflectedLight.indirectDiffuse *= mix(own * 2.6 + .06, vec3(1.), leafAo); reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * vec3(.95, 1.02, 1.85) + sky * (.004 + .024 * leafAo); }';
+const LEAF_END = '#include <lights_fragment_end>\n#ifdef ROSA\n  reflectedLight.indirectDiffuse *= mix(vec3(.72, .64, .62), vec3(1.1, 1., .92), leafAo);\n#else\n  { vec3 sky = reflectedLight.indirectDiffuse / max(material.diffuseColor, vec3(.004)), own = mix(vec3(dot(material.diffuseColor, vec3(.3, .6, .1))), material.diffuseColor, .35); reflectedLight.indirectDiffuse *= mix(own * 2.6 + .06, vec3(1.), leafAo); reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * vec3(.95, 1.02, 1.85) + sky * (.004 + .024 * leafAo); }\n#endif';
 /** Baut Wind, weiche Übergänge und das besondere Licht von Blättern in ein fertiges Material ein. lit: mit Licht (nicht für Schattenkarten), leaf: Blattwerk */
-function living<T extends Material>(mat: T, level: number, windy: 0 | 1 | 2, leaf: { deck: number[]; pix: Vector2; luft: number; glanz?: number } | null, lit: boolean, soft = false, range = uni().RANGE[level]): T {
+function living<T extends Material>(mat: T, level: number, windy: 0 | 1 | 2, leaf: { deck: number[]; pix: Vector2; luft: number; glanz?: number; rosa?: boolean } | null, lit: boolean, soft = false, range = uni().RANGE[level]): T {
   const { EYE, GUST, SHADE, NORMAL_BEGIN, LIGHTS } = uni();
-  mat.defines = { ...mat.defines, WIND: windy, ...(leaf && lit && (level === NEAR || level === BUSHNEAR) ? { GLOSS: (leaf.glanz ?? .09).toFixed(3) } : {}), ...(level === NEAR || level === BUSHNEAR ? { REIS_AUS: '' } : level === MID || level === BUSH ? { REIS_EIN: '' } : {}), ...(leaf && lit ? { KANTE: level === MID ? '.22' : '.5', SCHARF: soft ? '-.4' : '-.5' } : {}), ...(leaf?.luft && lit && soft && (level === MID || level === BUSH) ? { LUFT: leaf.luft.toFixed(2) } : {}) }; if (soft && leaf && lit) mat.alphaToCoverage = true;
+  mat.defines = { ...mat.defines, WIND: windy, ...(leaf?.rosa ? { ROSA: '' } : {}), ...(leaf && lit && (level === NEAR || level === BUSHNEAR) ? { GLOSS: (leaf.glanz ?? .09).toFixed(3) } : {}), ...(level === NEAR || level === BUSHNEAR ? { REIS_AUS: '' } : level === MID || level === BUSH ? { REIS_EIN: '' } : {}), ...(leaf && lit ? { KANTE: level === MID ? '.22' : '.5', SCHARF: soft ? '-.4' : '-.5' } : {}), ...(leaf?.luft && lit && soft && (level === MID || level === BUSH) ? { LUFT: leaf.luft.toFixed(2) } : {}) }; if (soft && leaf && lit) mat.alphaToCoverage = true;
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, { uTime: CLOCK, uEye: EYE, uRange: range, uGust: GUST, uShade: SHADE }, leaf ? { uDeck: { value: level === MID ? leaf.deck.map(x => x * .8) : leaf.deck }, uPix: { value: leaf.pix } } : {}); // eine Karte je Reis liegt oft schräg zum Blick und wirkt dünner als die Zweige der nahen Stufe: das gleicht die Schwelle aus
     sh.vertexShader = 'attribute vec4 wind; attribute vec4 ton; uniform float uTime; uniform float uGust; uniform vec3 uEye; uniform vec4 uRange; varying vec2 vFade; varying float vShade; varying vec3 vTon;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -288,7 +298,7 @@ function living<T extends Material>(mat: T, level: number, windy: 0 | 1 | 2, lea
   if (1. - vFade.x > ton.z) da = 0.; vFade.x = 1.;
 #endif
   // Ton je Karte: heller oder dunkler, frischer oder gelblicher
-  { float k = 1. + (ton.x * 2. - 1.) * ${leaf ? '.16' : '.52'}, g = ton.y - .5; vTon = k * ${leaf ? 'vec3(1. + g * .2, 1. + g * .06, 1. - g * .25)' : 'vec3(1. + g * .6, 1. - g * .06, 1. - g * .8)'}; }
+  { float k = 1. + (ton.x * 2. - 1.) * ${leaf ? '.16' : '.52'}, g = ton.y - .5; vTon = k * ${leaf?.rosa ? 'vec3(1. + g * .02, .98 - g * .1, .975 - g * .05)' : leaf ? 'vec3(1. + g * .2, 1. + g * .06, 1. - g * .25)' : 'vec3(1. + g * .6, 1. - g * .06, 1. - g * .8)'}; }
 #if WIND > 0
   // Böen kommen und gehen. Der Stamm wiegt langsam in Windrichtung, Äste nicken, Blätter flattern
   vec3 sway = wind.xyz * ${SWING.toFixed(1)}; float ph = org.x * .37 + org.z * .23, gust = uGust * (.55 + .45 * sin(uTime * .31 + ph * .17)), w1 = sin(uTime * 1.1 + ph) * .65 + sin(uTime * 2.3 + ph * 1.9) * .35;
@@ -311,10 +321,13 @@ function living<T extends Material>(mat: T, level: number, windy: 0 | 1 | 2, lea
 #else
   diffuseColor.rgb *= vTon * ${LAUBHELL};
 #endif
+#if defined(ROSA) && defined(REIS_EIN)
+  { float hell = smoothstep(.07, .2, diffuseColor.g); diffuseColor.rgb = mix(diffuseColor.rgb, pow(diffuseColor.rgb, vec3(.5)) * vec3(.98, 1., 1.), hell); } // im Astbild liegt viel Schatten, eine einzelne Karte wirkte sonst grau neben den Zweigen der nahen Stufe
+#endif
 ` : ''));
     else if (lit) f = f.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n  diffuseColor.rgb *= vTon * (.52 + .48 * vShade);');
     // Blätter: die Richtung ist schon nach außen gebogen und gilt für beide Seiten
-    if (leaf && lit) f = f.replace('#include <normal_fragment_begin>', NORMAL_BEGIN).replace('#include <lights_lambert_pars_fragment>', '#include <lights_lambert_pars_fragment>\n' + LEAF).replace('#include <lights_fragment_begin>', 'leafAo = vShade;\n#ifdef GEFAESS\n  if (vShade > .97) durch = 0.;\n#endif\n' + LIGHTS).replace('#include <lights_fragment_end>', LEAF_END);
+    if (leaf && lit) f = f.replace('#include <normal_fragment_begin>', NORMAL_BEGIN).replace('#include <lights_lambert_pars_fragment>', '#include <lights_lambert_pars_fragment>\n' + LEAF).replace('#include <lights_fragment_begin>', 'leafAo = vShade;\n#ifdef ROSA\n  leafAo = .45 + .55 * vShade; /* weiße Blüten werfen einander viel Licht zu, das Innere der Krone bleibt hell */\n#endif\n#ifdef GEFAESS\n  if (vShade > .97) durch = 0.;\n#endif\n' + LIGHTS).replace('#include <lights_fragment_end>', LEAF_END);
     sh.fragmentShader = f;
   };
   mat.customProgramCacheKey = () => `flora${windy}${+!!leaf}${+lit}${+soft}`;
@@ -322,9 +335,9 @@ function living<T extends Material>(mat: T, level: number, windy: 0 | 1 | 2, lea
 }
 
 /** Fernbild: ein Rechteck je Baum, das sich zur Kamera dreht. Vier Ansichten im Abstand von 45 Grad, die vier Gegenseiten sind gespiegelt. Zwischen zwei Ansichten wird weich gewechselt */
-function billboard<T extends Material>(mat: T, nor: Texture | null, leaf: { deck: number[]; pix: Vector2 }, soft: boolean, korn: number, ton: [number, number, number]): T {
+function billboard<T extends Material>(mat: T, nor: Texture | null, leaf: { deck: number[]; pix: Vector2; rosa?: boolean }, soft: boolean, korn: number, ton: [number, number, number]): T {
   const { EYE, SHADE, RANGE, LIGHTS } = uni(); if (soft) mat.alphaToCoverage = true;
-  mat.defines = { ...mat.defines, FERN_RELIEF: nor ? 1 : 0, SCHARF: '-.5', KORN: korn.toFixed(2) };
+  mat.defines = { ...mat.defines, FERN_RELIEF: nor ? 1 : 0, SCHARF: '-.5', KORN: korn.toFixed(2), ...(leaf.rosa ? { ROSA: '' } : {}) };
   // Wo das Bild größer gezeigt wird, als es gemalt ist, zerlegt ein feines Muster den Rand und die Fläche in Laubbüschel; sonst sieht man runde Kleckse. In der Verkleinerung ist es aus und kann nicht flimmern
   const RAU = 'uniform vec2 uPix; uniform vec3 uFern;\nfloat rauh(vec2 i) { return fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453); }\nfloat rau(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(rauh(i), rauh(i + vec2(1., 0.)), f.x), mix(rauh(i + vec2(0., 1.)), rauh(i + 1.), f.x), f.y); }\n';
   mat.onBeforeCompile = sh => {
@@ -340,7 +353,7 @@ vec3 ansicht(float k, vec2 q) { k = mod(k, 8.); float m = step(4., k); q.x = mix
       .replace('#include <begin_vertex>', 'vec3 transformed = aSpot.xyz + vRightA * (position.x * aDim.x) + vec3(0., position.y * aDim.y, 0.);');
     sh.fragmentShader = 'varying vec4 vImp; varying vec4 vTurn; varying float vView; varying vec2 vQuad; varying vec3 vRightA; varying vec2 vFade; varying vec3 vTint; uniform sampler2D tNor;\n' + RAU + IGN + DECK.replace('uniform vec2 uPix;', '') + sh.fragmentShader
       .replace('#include <clipping_planes_fragment>', FADE + '\n  bool zwei = vView > ign(gl_FragCoord.yx + 17.); vec2 imp = zwei ? vImp.zw : vImp.xy; vec2 turn = zwei ? vTurn.zw : vTurn.xy; vec2 gx = dFdx(vImp.xy) * .7, gy = dFdy(vImp.xy) * .7;')
-      .replace('#include <map_fragment>', 'diffuseColor *= textureGrad(map, imp, gx, gy); vec3 cl = diffuseColor.rgb; float laubig = smoothstep(.25, .6, (cl.g - cl.b) / max(cl.g, .002)) * smoothstep(-.16, -.02, (cl.g - cl.r) / max(cl.g, .002)); float viol = smoothstep(0., .2, (cl.b - cl.g) / max(cl.b, .002)) * step(cl.r, cl.b); cl.b = mix(cl.b * 1.8, cl.g * .42, .7); diffuseColor.rgb = mix(diffuseColor.rgb * mix(vec3(1.15), vTint * uFern * 1.15, viol), cl * vTint * vec3(.83, .82, 1.) * uFern * ' + LAUBHELL + ', laubig);\n  { float gross = smoothstep(1.1, .5, length(gx * uPix) / .7) * KORN * laubig, q = rau(imp * uPix * 1.3) - .5, q2 = rau(imp * uPix * .7 + 9.) - .5; diffuseColor.a += gross * (q * .7 + q2 * .5) * smoothstep(0., .25, diffuseColor.a) * smoothstep(1., .75, diffuseColor.a); diffuseColor.rgb *= 1. + gross * (q + q2) * .4; }') // Laub an die Netze angleichen, Rinde behält ihren Ton
+      .replace('#include <map_fragment>', 'diffuseColor *= textureGrad(map, imp, gx, gy); vec3 cl = diffuseColor.rgb; float laubig = smoothstep(.25, .6, (cl.g - cl.b) / max(cl.g, .002)) * smoothstep(-.16, -.02, (cl.g - cl.r) / max(cl.g, .002)); float viol = smoothstep(0., .2, (cl.b - cl.g) / max(cl.b, .002)) * step(cl.r, cl.b);\n#ifdef ROSA\n  laubig = 0.; float hell = smoothstep(.06, .2, cl.g); diffuseColor.rgb = mix(diffuseColor.rgb * 2.4, pow(diffuseColor.rgb, vec3(.72)) * vTint.g * uFern * ' + LAUBHELL + ', hell); /* wie beim Astbild: der eingemalte Schatten wird gemildert */\n#else\n  cl.b = mix(cl.b * 1.8, cl.g * .42, .7); diffuseColor.rgb = mix(diffuseColor.rgb * mix(vec3(1.15), vTint * uFern * 1.15, viol), cl * vTint * vec3(.83, .82, 1.) * uFern * ' + LAUBHELL + ', laubig);\n#endif\n  { float gross = smoothstep(1.1, .5, length(gx * uPix) / .7) * KORN * laubig, q = rau(imp * uPix * 1.3) - .5, q2 = rau(imp * uPix * .7 + 9.) - .5; diffuseColor.a += gross * (q * .7 + q2 * .5) * smoothstep(0., .25, diffuseColor.a) * smoothstep(1., .75, diffuseColor.a); diffuseColor.rgb *= 1. + gross * (q + q2) * .4; }') // Laub an die Netze angleichen, Rinde behält ihren Ton
       .replace('#include <alphatest_fragment>', CUT('vImp.xy', soft))
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 #if FERN_RELIEF > 0
@@ -404,9 +417,27 @@ function crowded(sp: Float32Array, rund: Float32Array[]): Stand {
 const hash2 = (x: number, z: number) => ((Math.imul(Math.round(x * 4), 73856093) ^ Math.imul(Math.round(z * 4), 19349663)) >>> 0);
 /** Der Wald: nimmt Plätze entgegen, lädt Pakete nach Bedarf und zeichnet jede Pflanze in der Stufe, die zu Entfernung und Grafikstufe passt.
  *  half: Bilder in halber Größe laden (Vorgabe: was die Stufe sagt). Es darf nur einen Wald je Seite geben: Kamera, Sonne und Entfernungen teilen sich alle Pflanzen */
-type Wunsch = { tier: Tier; half?: boolean; /** Übersetzt die Programme aller Materialien einer Gruppe im Hintergrund und meldet, wenn sie fertig sind. Neue Pakete und feinere Stufen erscheinen erst dann, so stockt kein Bild. Ohne diese Angabe übersetzt die Grafikkarte beim ersten Zeichnen. schatten: was nur in die Schattenkarte kommt, dort zeichnet three immer ohne Nebel, also auch so übersetzen */ bereit?: (g: Object3D, schatten?: Object3D) => Promise<unknown>; /** nur für die Werkstatt: alles in dieser Stufe zeigen (0 nah, 1 mittel, 3 fern) */ only?: 0 | 1 | 3 };
-/** Immer leer: alle Pakete sind umgestellt. Steht nur noch da, weil world.worker.ts danach fragt */
-export const OFFEN: ReadonlySet<string> = new Set<string>();
+/** Etwas, das man von der Strecke aus sehen soll (Blickziel aus worldmark.ts): Mitte, Fuß y, Höhe h, Halbmesser r */
+export type Sichtziel = { x: number; y: number; z: number; h: number; r: number };
+/** Die Strecke, wie sie World.tsx führt */ export type Sichtweg = { n: number; step: number; x: ArrayLike<number>; y: ArrayLike<number>; z: ArrayLike<number> };
+/** Blicke auf Wahrzeichen: alle 30 m ein Auge auf der Strecke und das auffälligste Ziel, das in Laufrichtung vor ihm liegt (höchstens 75 Grad daneben, bis zum Vierzigfachen der Höhe, nie weiter als 900 m). Je Blick x, y, z des Auges, x, y, z des Ziels auf 45 Prozent seiner Höhe, Abstand, Halbmesser */
+export function blicke(Z: readonly Sichtziel[], W: Sichtweg): Float32Array {
+  const o: number[] = [], alle = Math.max(1, Math.round(30 / W.step)), da = Z.filter(q => q.h >= 6 && q.r < 150); if (!da.length) return new Float32Array(0);
+  for (let i = 0; i < W.n; i += alle) { const k = Math.min(W.n - 1, i + Math.max(1, Math.round(8 / W.step))), l = Math.max(0, k - Math.max(1, Math.round(16 / W.step))), dx = W.x[k] - W.x[l], dz = W.z[k] - W.z[l], L = Math.hypot(dx, dz) || 1; let b: Sichtziel | null = null, w = 0, D = 0;
+    for (const q of da) { const ex = q.x - W.x[i], ez = q.z - W.z[i], d = Math.hypot(ex, ez); if (d > Math.min(900, q.h * 40) || d < q.r + 6 || (ex * dx + ez * dz) / d / L < .26) continue; const v = q.h / (d + 30); if (v > w) { w = v; b = q; D = d; } }
+    if (b) o.push(W.x[i], W.y[i] + 2, W.z[i], b.x, b.y + b.h * .45, b.z, D, b.r); }
+  return new Float32Array(o);
+}
+/** Bäume, die in einem dieser Blicke stehen und über die Sichtlinie ragen, fallen weg. So bleibt eine schmale Schneise von wenigen Metern, keine Lichtung. Sträucher und alles, was unter der Linie bleibt, stehen weiter */
+export function sichtfrei(spots: Float32Array, B: Float32Array): Float32Array {
+  if (!B.length || !spots.length) return spots; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < spots.length; i += SPOT) { x0 = Math.min(x0, spots[i]); x1 = Math.max(x1, spots[i]); z0 = Math.min(z0, spots[i + 2]); z1 = Math.max(z1, spots[i + 2]); }
+  const nah: number[] = []; for (let k = 0; k < B.length; k += 8) if (Math.max(B[k], B[k + 3]) > x0 - 20 && Math.min(B[k], B[k + 3]) < x1 + 20 && Math.max(B[k + 2], B[k + 5]) > z0 - 20 && Math.min(B[k + 2], B[k + 5]) < z1 + 20) nah.push(k); if (!nah.length) return spots;
+  const out = new Float32Array(spots.length); let n = 0; for (let i = 0; i < spots.length; i += SPOT) { const A = ARTEN[spots[i + 3]]; let weg = false; if (A?.art === 'baum') { const g = spots[i + 4] % 100, kopf = spots[i + 1] + A.h * g, krone = A.r * g * .8;
+      for (const k of nah) { const D = B[k + 6]; /* Straßenbäume in der Stadt: weiter weg steht ohnehin ein Haus davor */ if (spots[i + 4] >= 100 && D > 350) continue; const ex = (B[k + 3] - B[k]) / D, ez = (B[k + 5] - B[k + 2]) / D, px = spots[i] - B[k], pz = spots[i + 2] - B[k + 2], t = px * ex + pz * ez; if (t < -krone || t > D - B[k + 7] * .5) continue; const q = Math.max(0, t / D); if (Math.abs(px * ez - pz * ex) < krone + .8 + Math.min(B[k + 7] * .5, 7) * q && kopf > B[k + 1] + (B[k + 4] - B[k + 1]) * q) { weg = true; break; } } }
+    if (!weg) { out.set(spots.subarray(i, i + SPOT), n); n += SPOT; } }
+  return n === spots.length ? spots : out.slice(0, n);
+}
+type Wunsch = { tier: Tier; /** Wahrzeichen und die Strecke: Bäume, die von der Strecke aus davorstünden, fallen weg (sichtfrei). Die Höhe der Ziele steht oft erst fest, wenn ihr Gelände da ist; darum eine Funktion */ sicht?: { ziele: () => readonly Sichtziel[]; weg: Sichtweg }; half?: boolean; /** Übersetzt die Programme aller Materialien einer Gruppe im Hintergrund und meldet, wenn sie fertig sind. Neue Pakete und feinere Stufen erscheinen erst dann, so stockt kein Bild. Ohne diese Angabe übersetzt die Grafikkarte beim ersten Zeichnen. schatten: was nur in die Schattenkarte kommt, dort zeichnet three immer ohne Nebel, also auch so übersetzen */ bereit?: (g: Object3D, schatten?: Object3D) => Promise<unknown>; /** nur für die Werkstatt: alles in dieser Stufe zeigen (0 nah, 1 mittel, 3 fern) */ only?: 0 | 1 | 3 };
 export function forest(o: Wunsch): Forest {
   let tier = o.tier, B = FLORA_TIERS[tier], dirty = true, dead = false, scale = 1, loading = 0;
   const { EYE, GUST, SHADE, RANGE } = uni(); const light = () => { SHADE.value = B.shadows ? .6 : .9; }; light();
@@ -414,7 +445,7 @@ export function forest(o: Wunsch): Forest {
   const stats = { near: 0, mid: 0, far: 0, small: 0, triangles: 0, calls: 0, packs: [] as string[], bytes: 0, memory: 0 };
   const quad = (() => { const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([-.5, 0, 0, .5, 0, 0, .5, 1, 0, -.5, 1, 0]), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2)); g.setIndex([0, 1, 2, 0, 2, 3]); return g; })();
 
-  const cut = (P: PackRt, k: string) => { const d = [...((P.tex[k]?.t.userData.deck as number[] | undefined) ?? P.info.deck?.[k] ?? [.5])]; while (d.length < 8) d.push(d[d.length - 1]); const i = P.tex[k]?.t.image as { width: number; height: number } | undefined; return { deck: d, pix: new Vector2(i?.width ?? 1024, i?.height ?? 1024), luft: LUFTIG[P.info.paket] ?? 0, glanz: GLANZ[P.info.paket] ?? .09 }; };
+  const cut = (P: PackRt, k: string) => { const d = [...((P.tex[k]?.t.userData.deck as number[] | undefined) ?? P.info.deck?.[k] ?? [.5])]; while (d.length < 8) d.push(d[d.length - 1]); const i = P.tex[k]?.t.image as { width: number; height: number } | undefined; return { deck: d, pix: new Vector2(i?.width ?? 1024, i?.height ?? 1024), luft: LUFTIG[P.info.paket] ?? 0, glanz: GLANZ[P.info.paket] ?? .09, rosa: BLUETEN.has(P.info.paket) }; };
   // Materialien eines Pakets für die jetzige Stufe. Laub rechnet überall einfach (Lambert) mit eigenem Durchlicht, Rinde auf starken Geräten mit Relief
   const material = (P: PackRt, name: string, level: number, mats = P.mats): Material => {
     const key = name + level; let m = mats.get(key); if (m) return m; const leaf = !name.startsWith('rinde');
@@ -509,14 +540,14 @@ export function forest(o: Wunsch): Forest {
   /** Nachbarn neu zählen, wo Kacheln dazugekommen sind; auch in den angrenzenden, sonst hielte sich jeder Baum an der Kachelgrenze für einen Waldrand */
   const nahe = (k: string) => { const f = feld.get(k)!; return [...feld].filter(([, g]) => g[0] < f[2] + UMKREIS && g[2] > f[0] - UMKREIS && g[1] < f[3] + UMKREIS && g[3] > f[1] - UMKREIS).map(([n]) => n); };
   const ordnen = () => { for (const k of stale) { const sp = chunks.get(k); if (sp) crowd.set(k, crowded(sp, nahe(k).map(n => chunks.get(n)!))); } stale.clear(); };
-  function sort() {
+  function sort() { let moso = 0; // Japan:
     const N = B.near * scale, M = B.mid * scale, F = B.far * Math.max(1, scale), S = B.small * scale, trees: number[] = [], smalls: number[] = [], bushes: number[] = [], kind = new Map<number, [PackRt, [number[], number[], number[]], boolean, boolean, number] | null>();
     const who = (a: number) => { let k = kind.get(a); if (k === undefined) { const e = steht.get(a) ?? a, A = ARTEN[e], P = A ? packs.get(A.paket) : undefined, v = P?.byArt.get(e); k = P && v?.length ? [P, P.form.get(e)!, P.plants[v[0]].small, (P.plants[v[0]].info.weit ?? 1) > 1, e === a ? 1 : Math.min(1.3, Math.max(.6, ARTEN[a].h / A.h))] : null; kind.set(a, k); } return k; };
-    for (const sp of chunks.values()) for (let i = 0; i < sp.length; i += SPOT) { const k = who(sp[i + 3]); if (!k) continue; const d = Math.hypot(sp[i] - eye.x, sp[i + 2] - eye.z); if (k[2]) { const e = k[3] ? d / 3 : d; if (e < S) smalls.push(e); if (k[3] && d < N) bushes.push(d); } else if (d < F) trees.push(d); }
+    for (const sp of chunks.values()) for (let i = 0; i < sp.length; i += SPOT) { const k = who(sp[i + 3]); if (!k) continue; const d = Math.hypot(sp[i] - eye.x, sp[i + 2] - eye.z); if (k[2]) { const e = k[3] ? d / 3 : d; if (e < S) smalls.push(e); if (k[3] && d < N) bushes.push(d); } else if (d < F) { trees.push(d); if (d < M && sp[i + 3] === ART.moso) moso++; /* Japan: */ } }
     ordnen(); trees.sort((a, b) => a - b); smalls.sort((a, b) => a - b); bushes.sort((a, b) => a - b);
     const nearOk = N > 0 && [...packs.values()].some(P => P.near === 2);
-    const tN = o.only !== undefined ? (o.only === 0 && nearOk ? 1e7 : 0) : nearOk ? limit(trees, 0, N, B.maxNear) : 0; let i0 = 0; while (i0 < trees.length && trees[i0] < tN) i0++;
-    const tM = o.only !== undefined ? (o.only === 3 ? 0 : 2e7) : Math.max(tN, limit(trees, i0, M, B.maxMid)); let i1 = i0; while (i1 < trees.length && trees[i1] < tM) i1++;
+    const tN = o.only !== undefined ? (o.only === 0 && nearOk ? 1e7 : 0) : nearOk ? limit(trees, 0, N, /* Japan: im Hain hängt das Laub über 8 m hoch, dort lohnen die feinen Netze zu je 25.000 Dreiecken erst ab Stufe 2 */ moso > 20 && tier < 2 ? 0 : B.maxNear) : 0; let i0 = 0; while (i0 < trees.length && trees[i0] < tN) i0++;
+    const tM = o.only !== undefined ? (o.only === 3 ? 0 : 2e7) : Math.max(tN, limit(trees, i0, M, B.maxMid + /* Japan: im Hain stehen die Halme so dicht, dass sonst schon nach 12 m Bilder kämen */ (moso > 20 ? MOSOMID[tier] ?? 0 : 0))); let i1 = i0; while (i1 < trees.length && trees[i1] < tM) i1++;
     const tF = o.only !== undefined ? 4e7 : Math.max(tM, limit(trees, i1, F, B.maxFar)), tS = limit(smalls, 0, S, B.maxSmall), tB = o.only !== undefined ? tN : nearOk ? limit(bushes, 0, N * .7, B.maxNear * 2) : 0, bN = Math.max(2, tN * .12), bM = Math.max(4, tM * .08), bB = Math.max(1.5, tB * .15), tL = Math.min(tS * 3, Math.max(tB + 6, 47 * Math.min(1.3, scale))), bL = 5;
     RANGE[NEAR].value.set(-2, -1, tN - bN, tN); RANGE[MID].value.set(tN > 0 ? tN - bN : -2, tN > 0 ? tN : -1, tM - bM, tM); RANGE[FAR].value.set(tM - bM, tM, tF * .9, tF); RANGE[SMALL].value.set(-2, -1, tS * .6, tS); RANGE[BUSHNEAR].value.set(-2, -1, tB - bB, tB); RANGE[BUSH].value.set(tB > 0 ? tB - bB : -2, tB > 0 ? tB : -1, tL - bL, tL); RANGE[BUSHFAR].value.set(tL - bL, tL, tS * 3 * .75, tS * 3);
     for (const P of packs.values()) for (const l of [MID, BUSH]) { P.range[l].value.copy(RANGE[l].value); if (P.near !== 2) { P.range[l].value.x = -2; P.range[l].value.y = -1; } }
@@ -565,17 +596,21 @@ export function forest(o: Wunsch): Forest {
     for (const c of n) if (c) { stats.calls++; stats.triangles += c * 10; }
   }
 
-  return {
+  /** Blicke auf Wahrzeichen, neu gerechnet, wenn eines dazukommt oder seine Höhe findet */ const ganz = new Map<string, Float32Array>(); let sichten: Float32Array | null = null, stand = NaN, takt = 0;
+  const schau = (): boolean => { if (!o.sicht) return false; const Z = o.sicht.ziele(); let s = Z.length; for (const q of Z) s += q.y * 3 + q.x + q.z; if (s === stand) return false; stand = s; sichten = blicke(Z, o.sicht.weg); return true; };
+  const F: Forest = {
     group, stats, get busy() { return loading > 0; },
-    put(key, spots) {
+    put(key, roh) {
+      if (o.sicht) { ganz.set(key, roh); if (!sichten) schau(); } const spots = sichten ? sichtfrei(roh, sichten) : roh;
       chunks.set(key, spots); let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (let i = 0; i < spots.length; i += SPOT) { a = Math.min(a, spots[i]); b = Math.min(b, spots[i + 2]); c = Math.max(c, spots[i]); d = Math.max(d, spots[i + 2]); }
       feld.set(key, [a, b, c, d]); for (const n of nahe(key)) stale.add(n); stale.add(key); dirty = true; waehle(spots);
     },
-    drop(key) { crowd.delete(key); feld.delete(key); stale.delete(key); if (chunks.delete(key)) dirty = true; },
+    drop(key) { ganz.delete(key); crowd.delete(key); feld.delete(key); stale.delete(key); if (chunks.delete(key)) dirty = true; },
     update(cam, viewHeight) {
       cam.getWorldPosition(EYE.value); eye.copy(EYE.value); group.worldToLocal(eye);
       cam.getWorldDirection(blick); const flach = Math.hypot(blick.x, blick.z); vor = Math.atan2(blick.x, blick.z); halb = o.only !== undefined || flach < .8 ? 9 : Math.atan(Math.tan(cam.fov * Math.PI / 360) * cam.aspect / flach) + .2; const dreh = Math.abs(vor - vor0); if (Math.min(dreh, Math.PI * 2 - dreh) > .1 && halb0 < 2 || Math.abs(halb - halb0) > .05) dirty = true;
       const k = Math.min(1.35, Math.max(.55, viewHeight / 1080 * Math.tan(27.5 * Math.PI / 180) / Math.tan(cam.fov * Math.PI / 360))); if (Math.abs(k - scale) > .04) { scale = k; dirty = true; }
+      if (o.sicht && ++takt % 45 === 0 && schau()) for (const [key, roh] of [...ganz]) if ((sichtfrei(roh, sichten!).length) !== chunks.get(key)?.length) F.put(key, roh);
       if (!dirty && eye.distanceToSquared(last) < Math.max(1, B.mid * .02) ** 2) return; dirty = false; last.copy(eye); vor0 = vor; halb0 = halb; sv = Math.sin(vor); cv = Math.cos(vor); sh = Math.sin(halb); ch = Math.cos(halb); sort();
     },
     set(s) {
@@ -586,6 +621,7 @@ export function forest(o: Wunsch): Forest {
     preload(arten) { const need = new Set<PackId>(); for (const a of arten) if (ARTEN[a]) need.add(ARTEN[a].paket); return Promise.all([...need].map(load)).then(() => undefined); },
     dispose() { dead = true; for (const m of kreise) if (m) { (m.material as MeshLambertMaterial).map?.dispose(); (m.material as Material).dispose(); m.geometry.dispose(); m.dispose(); } for (const P of packs.values()) { for (const m of [...P.mats.values(), ...P.depth.values()]) m.dispose(); for (const g of P.plants) { for (const s of g.slots) for (const m of s?.meshes ?? []) m.dispose(); for (const ps of g.parts) for (const p of ps ?? []) p.geo.dispose(); } P.farMesh?.geometry.dispose(); } for (const p of pics.values()) void p.then(t => t.dispose()).catch(() => { }); group.clear(); quad.dispose(); packs.clear(); chunks.clear(); pics.clear(); crowd.clear(); },
   };
+  return F;
 }
 
 // ---------- Was wo wächst: Daten für das Verteilen im Hintergrund (ohne three, nur Zahlen) ----------
@@ -634,13 +670,15 @@ const BASE: Base[] = [
   /* 14 Japan, alte Viertel */ { wood: 'tanne 2.5, bambus 2.5, ahorn 2.5, schwarzkiefer 1.5, kirsche 1, buche 1', town: 'kirsche 3, schwarzkiefer 2.5, ahorn 2.5, bambus 1.2, ginkgo .6', shrubs: 'hecke 2, busch 2', ground: 'farn 2.5, grasbusch 1, blume .7', trees: [450, 8, 80, 16] },
   /* 15 Paris */ { wood: 'eiche 3, buche 2.5, birke 1, kiefer .5', town: 'platane 5, linde 2.5, buche 1, pappel .5', shrubs: 'hecke 2.5, busch 1.5', ground: TEMPERATE_GROUND, trees: [300, 5, 70, 26] },
   /* 16 Osteuropa */ { wood: 'kiefer 3.5, birke 3.5, fichte 3, eiche 1.5, linde 1, pappel 1', town: 'linde 3, pappel 2.5, birke 2, platane .5, fichte .5', shrubs: 'busch 2.5', ground: TEMPERATE_GROUND, trees: [380, 6, 60, 24] },
-  /* 17 Südostasien */ { wood: 'tropenbaum 5, kokospalme 2.5, banane 2', town: 'kokospalme 3, tropenbaum 2.5, banane 1.5', shrubs: 'busch 2, banane 1', ground: 'farn 3, grasbusch 2', trees: [550, 14, 85, 28] },
+  /* 17 Südostasien */ { wood: 'tropenbaum 5, kokospalme 2.5, banane 2', town: 'tropenbaum 3, kokospalme 2.5, ficus 1.6, banane .5', shrubs: 'busch 2, banane 1', ground: 'farn 3, grasbusch 2', trees: [550, 14, 85, 28] },
   /* 18 Südasien */ { wood: 'tropenbaum 3, kokospalme 2, akazie 1.5, eukalyptus 1.5, bambus 1, dattelpalme .7', town: 'ficus 3, tropenbaum 1, kokospalme 1.5, eukalyptus .7, akazie 1, dattelpalme .5', shrubs: 'busch 2, wuestenbusch .7', ground: 'grasbusch 2, trockengras 1.5', trees: [220, 8, 55, 20], dry: .25 },
   /* 19 Afrika */ { wood: 'akazie 5, eukalyptus 1, tropenbaum 1, dattelpalme .3', town: 'akazie 2, eukalyptus 2, tropenbaum 1.5, kokospalme 1, banane 1, zypresse .5', shrubs: 'busch 1.5, wuestenbusch 1.5', ground: 'trockengras 3, grasbusch 1.5', trees: [70, 5, 35, 14], dry: .4 },
   /* 20 Anden */ { wood: 'eukalyptus 3, polylepis 2, kiefer .6', town: 'eukalyptus 2.5, polylepis 1, kiefer .5, zypresse .6', shrubs: 'busch 1.4, wuestenbusch 1, agave .8, feigenkaktus .6, kaktus .2', ground: 'trockengras 4, grasbusch 1', trees: [55, 2, 25, 8], dry: .45 },
   /* 21 Himalaya */ { wood: 'kiefer 3, tanne 2.5, fichte 1.5, eiche 1.5, birke 1, laerche .7, bambus .5', town: 'pappel 2, kiefer 1.5, birke .5', shrubs: 'busch 1.5, alpenrose 1.2', ground: 'grasbusch 2, blume 1.5, farn .7', trees: [280, 4, 30, 10], dry: .1 },
 ];
 const shares = (s: string): Share[] => s.split(',').map(p => p.trim().split(' ')).filter(p => ART[p[0]] !== undefined).map(p => [ART[p[0]], +p[1]]);
+/** Die Küste im Südosten Australiens, höchstens rund 8 km landeinwärts */
+export function seeheide(lat: number, lon: number): boolean { const K = [[-28, 153.55], [-30.5, 153], [-33, 151.72], [-34, 151.2], [-35.5, 150.4], [-37.5, 149.9]]; for (let i = 1; i < K.length; i++) if (lat <= K[i - 1][0] && lat > K[i][0]) { const t = (lat - K[i - 1][0]) / (K[i][0] - K[i - 1][0]); return lon > K[i - 1][1] + (K[i][1] - K[i - 1][1]) * t - .09 && lon < 154; } return false; }
 /** Darf diese Art hier wachsen? Nach Breite, Länge, Höhe über dem Meer und Trockenheit. Tropisches endet spätestens bei 2500 m, Palmen und Bananen viel tiefer; in den Anden stehen Eukalyptus, Queñua, Agaven, flache Feigenkakteen und Ichu-Gras.
  *  Säulenkakteen gibt es nur in der Sonora, im trockenen Mexiko und im trockenen Süden der Anden. Gilt für die Landschaft und für Straßenbäume, geprüft an einer Liste von Orten in tests/flora.test.ts */
 export function darf(key: string, o: { lat: number; lon?: number; high: number; arid?: boolean }): boolean {
@@ -662,7 +700,7 @@ export function darf(key: string, o: { lat: number; lon?: number; high: number; 
     case 'baumfarn': return a < 24 && h < 2500 && !o.arid;
     case 'blume': return a > 24 && !(lon > 100 && lon < 150 && o.lat < 40 && o.lat > 0);
     case 'ichu': return west && o.lat < 12 && h > 2500;
-    case 'fynbos': case 'restio': return o.lat < -32 && o.lat > -35 && lon > 17.8 && lon < 26 && h < 2000;
+    case 'fynbos': case 'restio': return seeheide(o.lat, lon) && h < 200 || o.lat < -32 && o.lat > -35 && lon > 17.8 && lon < 26 && h < 2000;
     case 'laerche': return a > 25;
     case 'buche': return h < 1500;
     case 'eiche': return h < (a < 30 ? 3000 : 1900);
@@ -676,8 +714,10 @@ export function darf(key: string, o: { lat: number; lon?: number; high: number; 
 }
 /** Blüht die Jacaranda hier gerade? Sie blüht rund sechs Wochen: auf der Südhalbkugel Mitte Oktober bis Anfang Dezember, in Mexiko Februar bis April, am Mittelmeer und in Kalifornien Mitte Mai bis Ende Juni. Das ist überall Sommer oder Trockenzeit und passt zur übrigen Welt, die Sommer zeigt */
 export function jacarandaBlueht(lat: number, wann = new Date()): boolean { const t = wann.getMonth() + wann.getDate() / 31; return lat < 0 ? t > 9.4 && t < 11.25 : lat < 25 ? t > 1.3 && t < 3.7 : t > 4.4 && t < 6; }
-/** Dieselbe Art in Blüte, wenn es die Zeit dafür ist */
-export const bluete = (n: number, lat: number) => n === ART.jacaranda && jacarandaBlueht(lat) ? ART.jacblau : n;
+/** Japan: Blühen die Kirschen hier gerade? Auf 35 Grad Breite in Meereshöhe vom 20. März bis 15. April, je Grad weiter vom Äquator zwei Tage später, je 100 m höher zweieinhalb. Auf der Südhalbkugel ein halbes Jahr versetzt */
+export function kirscheBlueht(lat: number, high = 0, wann = new Date()): boolean { const tag = (Date.UTC(2001, wann.getMonth(), wann.getDate()) - Date.UTC(2001, 0, 1)) / 864e5 - (lat < 0 ? 183 : 0) - Math.max(-20, Math.min(60, (Math.abs(lat) - 35) * 2 + Math.max(0, high) / 40)), t = (tag % 365 + 365) % 365; return t >= 78 && t < 105; }
+/** Dieselbe Art in Blüte, wenn es die Zeit dafür ist. Eine Kirsche, die gerade nicht blüht, steht im grünen Laub: Herbstfärbung und kahle Bäume gibt es nicht */
+export const bluete = (n: number, lat: number, high = 0) => n === ART.jacaranda && jacarandaBlueht(lat) ? ART.jacblau : n === ART.kirsche && !kirscheBlueht(lat, high) ? ART.kirschgruen : n;
 const CONIFER = new Set(['fichte', 'tanne', 'laerche', 'kiefer', 'birke', 'latsche', 'schwarzkiefer', 'polylepis', 'araukarie']);
 /** Sträucher, die auch über der Baumgrenze wachsen */
 const ALPIN = new Set(['alpenrose']);
@@ -690,25 +730,62 @@ export function baumgroesse(key: string, lat: number, high: number): number {
 /** Welche Pflanzen an einem Ort wachsen. style: Nummer aus worldstyle.ts (styleOf). high: Höhe über dem Meer. arid: der Boden ist laut Luftbild trocken.
  *  Regeln obendrauf: keine Bäume über der Baumgrenze (kurz darunter nur noch Nadelbäume, Birken und Latschen), keine Bäume in echter Wüste außer Palmen und Akazien bei Häusern,
  *  dazu für jede Art die Grenzen aus darf() und eigene Mischungen für Hochländer (Anden, Tibet, Äthiopien, Südwesten der USA) */
-/** Jahreszeit je Gegend. Ein Ort zeigt nur eine: Wiese, Büsche und Licht der Welt sind heute überall die des Sommers, darum stehen Kirschen und Fächerahorne grün. Kirschblüte gibt es nur, wo hier 'fruehling' steht, und das nur zusammen mit hellem Frühlingsgras in dieser Gegend. Rotes Herbstlaub gibt es gar nicht */
-export const JAHRESZEIT: Record<number, 'fruehling'> = {};
 /** Bergregenwald der Anden (Machu Picchu): geschlossen bis zum Boden, viele Höhen. Büsche und Baumfarne stehen zwischen den Bäumen, damit am Hang kein nackter Stamm zu sehen ist */
+/** Trockene Gegenden, die weder als Wüste gemalt sind (Stil 10) noch im Luftbild gelb aussehen: grüne Felder, Orte am Fluss, Parks. Nach dem Klima (klima.ts) statt nach dem Stil, denn eine Bauweise reicht oft vom Regenwald bis in die Wüste.
+ *  shrubs, ground: ohne Angabe Dornbüsche und trockenes Gras. null: hier gilt die Mischung der Gegend, etwa in feuchten oder hohen Lagen */
+type Karg = { wood: string; town: string; shrubs?: string; ground?: string; trees: [number, number, number, number]; dry: number; bushes?: [number, number]; small?: [number, number] };
+const TROCKENGRAS = 'trockengras 4, grasbusch .6';
+function karg(style: number, K: number, o: { lat: number; lon: number; high: number }): Karg | null {
+  const { lat, lon, high: h } = o, a = Math.abs(lat), W = K === 3, S = K === 4, west = lon < -30, macchia = 'busch 2, wuestenbusch 2'; if (K < 3 || K > 5) return null;
+  // Ganz Australien: Eukalyptus und Akazien (Mulga), im Süden um Perth und Adelaide lichter Wald über Buschland
+  if (style === 8 && lat < -10 && lon > 110 && lon < 155) return W ? { wood: 'akazie 3, eukalyptus 2', town: 'eukalyptus 3, ficus 1, akazie 1', shrubs: 'wuestenbusch 1', trees: [30, 1.2, 25, 12], dry: .5, bushes: [30, 14] } : S ? { wood: 'eukalyptus 4, akazie 2', town: 'eukalyptus 3, platane 1, ficus 1', shrubs: 'wuestenbusch 2, busch .6', trees: [80, 3, 40, 16], dry: .45, bushes: [50, 20] } : { wood: 'eukalyptus 6, akazie .7', town: 'eukalyptus 3, platane 1.5, ficus 1, jacaranda .8', shrubs: macchia, trees: [190, 5, 50, 20], dry: .3, bushes: [110, 45] };
+  // Nordamerika. Kalifornien: immergrüne Eichen auf gelben Hügeln, an der Küste Monterey-Kiefern und -Zypressen. Weiter innen Prärie und Beifußsteppe mit Wacholder (steht als Zypresse da) und Pappeln an den Flüssen. Höher oben gilt der Bergwald
+  if (style === 8 && west) { if (K === 5) return a > 42 || h > 1500 ? null : { wood: 'eiche 3.5, kiefer 1.8, zypresse 1, eukalyptus .9', town: 'platane 2, eukalyptus 1.2, kiefer 1, ficus 1, dattelpalme .8, eiche .8', shrubs: macchia, trees: [150, 4, 48, 22], dry: .35, bushes: [90, 45] }; if (h > 1900) return null; return W ? { wood: 'akazie 2, zypresse .5', town: 'dattelpalme 2, platane 1, pappel 1, eukalyptus .7', trees: [8, .3, 18, 8], dry: .6 } : { wood: 'kiefer 2.5, zypresse 1.5, pappel 1', town: 'pappel 2, platane 2, linde .7, kiefer 1, eiche 1', shrubs: 'wuestenbusch 3, busch .6', trees: [70, .8, 35, 18], dry: .45 }; }
+  // Mittelmeerländer: Hochebenen Spaniens und Anatoliens. Am Meer passt die Mischung der Gegend
+  if (style === 1) return K === 5 && !(lon > 28 && h > 700) ? null : lon > 28 && h > 700 ? { wood: 'kiefer 2, eiche 1.5, pappel 1.2, zypresse .5', town: 'pappel 2, platane 1.5, kiefer 1', trees: [80, 1.2, 35, 15], dry: .45 } : { wood: 'pinie 2, eiche 2.5, olive 1.5, zypresse .4', town: 'platane 2.5, pinie 2, zypresse 1.2, olive 1.2, dattelpalme .3', shrubs: 'busch 1, wuestenbusch 2', trees: [110, 3.5, 45, 18], dry: .4 };
+  // Wüstenstil am Mittelmeer (Tunis, Algier, Libanon, Israel, Tanger): Kiefern, Ölbäume, Zypressen, Feigenkakteen
+  if (style === 10) return K === 5 && !west && h < 1700 ? { wood: 'pinie 3, eukalyptus 1.5, olive 2, zypresse 1, eiche .7', town: 'ficus 2, dattelpalme 1.5, pinie 1, eukalyptus 1, olive 1, zypresse .7', shrubs: 'busch 1.5, wuestenbusch 2, feigenkaktus .8, agave .4', trees: [130, 3.5, 35, 14], dry: .4, bushes: [60, 26], small: [1.5, 3.5] } : null;
+  // Südrussland, Kasachstan, Usbekistan: Steppe mit gepflanzten Pappeln, zur Wüste hin fast baumlos. Im Tian Shan darüber Fichten
+  if (style === 16 || style === 11 && lat > 0) return h > (W ? 3600 : 1800) ? null : W ? { wood: 'pappel 1', town: 'pappel 3, platane 1', shrubs: 'wuestenbusch 1', trees: [10, .1, 22, 9], dry: .5 } : { wood: a > 48 ? 'birke 2, kiefer 1.5, pappel 1.5' : 'pappel 2, eiche 1, kiefer .7', town: 'pappel 3, linde 1, platane 1' + (a > 48 ? ', birke 1' : ''), shrubs: 'busch 1, wuestenbusch 2', trees: S ? [90, .6, 38, 18] : [110, 2, 40, 18], dry: .4 };
+  // Nordwesten Chinas, Mongolei. Um Peking bleibt es bei der Mischung des Nordens
+  if (style === 12) return lon > 112 || h > 2300 ? null : W ? { wood: 'pappel 1', town: 'pappel 3, kiefer .5', shrubs: 'wuestenbusch 1', trees: [8, .1, 20, 8], dry: .5 } : { wood: 'pappel 2, kiefer 1.5, eiche .6', town: 'pappel 3, kiefer 1, platane .7', shrubs: 'wuestenbusch 2, busch .8', trees: [60, .8, 34, 15], dry: .45 };
+  // Nordwesten Indiens und Pakistan: Dornwald aus Akazien, in Orten Feigen und Niem (steht als Akazie da). Hochland Afghanistans: Pappeln und einzelne Kiefern
+  if (style === 18) return h > 1500 && a > 28 ? { wood: 'kiefer 1.5, pappel 1.5, zypresse 1', town: 'pappel 3, platane 1', shrubs: 'wuestenbusch 2, busch .5', trees: [25, .4, 22, 9], dry: .5 } : W ? { wood: 'akazie 1', town: 'akazie 2, ficus 2, dattelpalme 1', shrubs: 'wuestenbusch 1', trees: [10, .5, 25, 10], dry: .55 } : { wood: 'akazie 4, eukalyptus 1, ficus .6', town: 'ficus 2.5, akazie 2, eukalyptus .7, dattelpalme .4', shrubs: 'wuestenbusch 2, busch 1', trees: [70, 3.5, 45, 18], dry: .42 };
+  // Afrika: Sahel und Kalahari mit lichten Akazien, Namib fast leer
+  if (style === 19) return K === 5 ? null : W ? { wood: 'akazie 1', town: 'akazie 2, dattelpalme 1.5, ficus 1, eukalyptus .5', shrubs: 'wuestenbusch 1', trees: [6, .3, 18, 7], dry: .6 } : { wood: 'akazie 5, eukalyptus .3', town: 'akazie 3, eukalyptus 1, ficus 1', shrubs: 'wuestenbusch 2, busch .7', trees: [50, 3.5, 32, 13], dry: .5 };
+  // Trockene Inseln und Küsten der Karibik (Aruba, Guajira): Divi-Divi und Kakteen
+  if (style === 9) return { wood: 'akazie 1', town: 'kokospalme 2, akazie 1, ficus 1', shrubs: 'wuestenbusch 2, kaktus 1, feigenkaktus .7', trees: [20, 1.2, 26, 11], dry: .5 };
+  // Amerika von Mexiko bis Feuerland
+  if (style === 13) {
+    // Mittelchile: Espinal und Hartlaubwald. Litre, Boldo und Quillay stehen als Ölbaum und Lorbeerfeige da, der Espino als Schirmakazie, dazu Gruppen von gepflanztem Eukalyptus und Monterey-Kiefern. Dichtes Buschwerk, im Sommer gelbes Gras
+    if (lat < -29 && lat > -37.6 && lon < -69.8) return h > 1700 ? { wood: 'olive 1', town: 'pappel 1, olive 1', shrubs: 'wuestenbusch 1', trees: [20, .6, 14, 5], dry: .5 } : { wood: 'olive 3, akazie 2.4, eukalyptus 1.5, ficus .9, pinie .6', town: 'olive 2.4, akazie 1.8, eukalyptus 1.5, platane .9, pinie .5, jacaranda .4, dattelpalme .15', shrubs: 'wuestenbusch 2.4, busch 2, feigenkaktus .25', trees: W || S ? [70, 8, 45, 20] : [170, 24, 55, 20], dry: .45, bushes: [170, 120], small: [1.5, 5] };
+    if (K === 5 && !(lat < -37.6 && lon > -70.4)) return lat > 14 || lat < -37.6 ? null : { wood: 'eukalyptus 2, akazie 2, olive 1', town: 'platane 2, eukalyptus 1, ficus 1, pappel 1', shrubs: macchia, trees: [90, 3, 40, 18], dry: .4 };
+    if (lat < -36) return h > 1500 ? null : { wood: 'pappel 2, kiefer .7', town: 'pappel 3, kiefer 1, platane .7', shrubs: 'wuestenbusch 1', trees: W ? [10, .1, 18, 8] : [30, .3, 24, 11], dry: .5 }; // Patagonische Steppe
+    if (h > 2300) return null; if (W) return { wood: 'akazie 1', town: 'ficus 3, dattelpalme 1.5, eukalyptus 1, tipa 1', shrubs: 'wuestenbusch 2, kaktus .5', trees: [6, .15, 26, 11], dry: .45 }; // Küste Perus, Atacama, Sonora
+    return { wood: 'akazie 4, eukalyptus .4', town: 'ficus 2, akazie 1.5, eukalyptus 1, dattelpalme .7, jacaranda .7', shrubs: 'wuestenbusch 2, busch 1, feigenkaktus .7, kaktus .6, agave .4', trees: [60, 3, 36, 16], dry: .45 }; // Mexikos Trockenland, Caatinga, Chaco
+  }
+  return null;
+}
 const BERGWALD = 'tropenbaum 4, ficus 1.6, bambus .45, baumfarn 1.6, busch 2.6, eukalyptus .25';
 export function floraMix(style: number, o: { lat: number; lon?: number; high: number; arid?: boolean }): FloraMix {
+  /** Klima der Gegend, siehe klima.ts */ const K = klima(o.lat, o.lon ?? 0); if (o.lon !== undefined && style === 10) { const h = o.high;
+    // Braune Felder machen aus jedem Luftbild eine »Wüste«. Wo das Klima keine ist, gilt die Mischung des Erdteils, nur vergilbt: Prärie statt Dattelpalmen in Kansas, Eukalyptus in Australien, Savanne in Sambia
+    if (o.lat < -10 && o.lon > 110) return floraMix(8, { ...o, arid: true }); if (o.lon < -30 && o.lat > 30 && K !== 3 && !(K === 4 && o.lat < 34) && h < 1500) return floraMix(8, { ...o, arid: true }); if (o.lat < 12 && o.lon > -18 && o.lon < 52 && K < 3 && h < 1700) return floraMix(19, { ...o, arid: o.arid && K !== 1 }); }
   const b = BASE[style] ?? BASE[11], a = Math.abs(o.lat), line = treeLine(o.lat), near = o.high > line - 350, above = o.high > line, lon = o.lon ?? 0;
   const ort = { lat: o.lat, lon, high: o.high, arid: o.arid || style === 10 }, west = lon < -30, unten = ['banane', 'kaktus', 'hecke', 'schilf', 'farn', 'pestwurz', 'agave', 'feigenkaktus'];
-  const ok = ([n]: Share) => { const k = ARTEN[n].key; if (!darf(k, ort)) return false; if (k === 'polylepis') return o.high < line + 900; if (k === 'gruenerle') return o.high > line - 900 && !above; if (k === 'alpenrose') return o.high > line - 900 && o.high < line + 350;
+  const ok = ([n]: Share) => { const k = ARTEN[n].key; if (!darf(k, ort) || k === 'kokospalme' && o.lon !== undefined && K !== 1 && K !== 2 && a > 17) return false; if (k === 'polylepis') return o.high < line + 900; if (k === 'gruenerle') return o.high > line - 900 && !above; if (k === 'alpenrose') return o.high > line - 900 && o.high < line + 350;
     const zaeh = (k === 'eukalyptus' && west || k === 'pappel' && style === 21) && o.high < line + 300; // in den Anden und in Tibet pflanzt man diese beiden bis an die Baumgrenze
     if (above && !ALPIN.has(k) && !zaeh) return ARTEN[n].art !== 'baum' && !unten.includes(k); if (near && ARTEN[n].art === 'baum' && !CONIFER.has(k) && !zaeh) return false; return k !== 'latsche' || o.high > line - 700; };
-  const pick = (s: string) => shares(s).filter(ok).map(([n, w]) => [n === ART.kirsche && JAHRESZEIT[style] !== 'fruehling' ? ART.kirschgruen : bluete(n, o.lat), w] as Share);
+  const pick = (s: string) => shares(s).filter(ok).map(([n, w]) => [bluete(n, o.lat, o.high), w] as Share);
   let wood = pick(b.wood), town = pick(b.town), shrubs = pick(b.shrubs), ground = pick(b.ground), trees = [...b.trees] as FloraMix['trees'], dry = b.dry ?? 0, bushes: [number, number] = [70, 8], small: [number, number] = [3, 6];
   // Bergwald in gemäßigten Breiten: je höher, desto mehr Nadelbäume
   if (!above && o.high > 900 && a > 30 && wood.some(([n]) => ARTEN[n].key === 'fichte')) wood = wood.map(([n, w]) => [n, w * (ARTEN[n].key === 'fichte' || ARTEN[n].key === 'laerche' ? 1 + (o.high - 900) / 300 : 1)] as Share);
   // Hochland von Äthiopien, Eritrea und Jemen: Eukalyptus, Wacholder (steht als Zypresse da), Schirmakazien, Feigenkakteen
   const aethiopien = o.lat > 3 && o.lat < 17 && lon > 34 && lon < 46 && o.high > 1700, hawaii = style === 8 && a < 24 && lon < -150;
   // Afrika: am Äquator Regenwald statt Savanne; im Hochland Eukalyptus und Bananen
-  if (style === 19 && a < 7 && o.high < 1300 && !o.arid) { wood = pick('tropenbaum 5, banane 2, kokospalme 1, akazie .5'); trees = [480, 10, 70, 22]; dry = .05; ground = pick('farn 3, grasbusch 2'); }
+  if (style === 19 && (K === 1 || a < 7 && K < 3) && o.high < 1300 && !o.arid) { wood = pick('tropenbaum 5, banane 2, kokospalme 1, akazie .5'); trees = [480, 10, 70, 22]; dry = .05; ground = pick('farn 3, grasbusch 2'); }
   else if (style === 19 && o.high > 1500) { wood = pick('eukalyptus 3, akazie 2, zypresse 1, banane 1.5'); trees = [160, 6, 45, 18]; dry = .2; }
+  /* Miombo-Wald, Hochveld und die feuchte Küste im Süden: dichter als die Savanne */ else if (style === 19 && K === 0) { wood = pick('akazie 2.5, tropenbaum 2.5, eukalyptus 1.5'); trees = [140, 5, 40, 16]; dry = .28; ground = pick('trockengras 1.5, grasbusch 2, farn .5'); }
   if (aethiopien) { wood = pick('eukalyptus 3, akazie 1.5, zypresse 1'); town = pick('eukalyptus 3, zypresse 1, ficus 1, akazie 1'); shrubs = pick('busch 1.5, wuestenbusch 1, feigenkaktus .6, agave .3'); ground = pick('trockengras 2, grasbusch 2'); trees = [160, 5, 40, 16]; dry = .3; }
   else if (style === 10 && west && o.high > 1500) { wood = pick('kiefer 3, zypresse 1'); town = pick('pappel 2, kiefer 2, platane 1'); trees = [60, 1.2, 22, 10]; } // Hochebenen im Südwesten der USA
   else if (style === 10 && a > 27 && a < 30 && lon < -13 && !west) { shrubs = pick('feigenkaktus 2, wuestenbusch 2, agave 1'); town = pick('dattelpalme 4, ficus 1, kiefer .3'); if (o.high > 700) { wood = pick('kiefer 1'); trees = [120, 3, 25, 8]; } } // Kanaren
@@ -722,7 +799,8 @@ export function floraMix(style: number, o: { lat: number; lon?: number; high: nu
   else if (style === 12 && a < 34 && o.high < 2300) { wood = pick('schwarzkiefer 2.5, kiefer 1.5, eiche 2, bambus 2.5, ahorn 1, tropenbaum 1, tanne .5'); town = pick('platane 2.5, ginkgo 1.5, tropenbaum 1.5, bambus .8, schwarzkiefer .7, eiche .7'); }
   else if (style === 12 && a >= 34) { wood = pick('kiefer 3, eiche 2.5, ahorn 1, pappel .8' + (o.high > 800 ? ', birke 1.5, laerche .7' : '')); town = pick('pappel 2, platane 2, ginkgo 2, schwarzkiefer 1, zypresse .5'); }
   // Anden: an der feuchten Ostseite bis 2500 m Bergregenwald (Machu Picchu), nahe am Äquator grün statt gelb
-  /* westlich von Ollantaytambo reicht er bis an die Baumgrenze, das Tal davor ist trocken */ if (style === 20 && !o.arid && a < 14) { if (o.high < (o.lat > -13.4 && o.lat < -12.5 && lon > -73.3 && lon < -72.4 ? 3400 : 2500)) { wood = pick(BERGWALD); shrubs = pick('busch 3, baumfarn 1.5'); ground = pick('farn 3, grasbusch 2'); trees = [620, 60, 55, 18]; bushes = [160, 90]; dry = .03; } else if (a < 9) { ground = pick('grasbusch 3, trockengras 1.5, blume .5'); trees = [120, 4, 35, 14]; dry = .12; } }
+  /* westlich von Ollantaytambo reicht er bis an die Baumgrenze, das Tal davor ist trocken */ if (style === 20 && !o.arid && a < 14) { if (o.high < (o.lat > -13.4 && o.lat < -12.5 && lon > -73.3 && lon < -72.4 ? 3400 : 2500)) { wood = pick(BERGWALD); /* Im Freien keine Baumfarne: einzeln auf den Terrassen von Machu Picchu sehen sie wie Palmen aus. Im Wald stehen sie weiter */ town = pick('tropenbaum 2, ficus 1, polylepis 1, busch 1'); shrubs = pick('busch 3'); ground = pick('farn 3, grasbusch 2'); trees = [620, 60, 55, 18]; bushes = [160, 90]; dry = .03;
+    /* Ruinenstadt Machu Picchu und ihre Terrassen: gemähtes Gras, nur hier und da ein Baum. Den Wald ringsum kennt die Karte als Wald */ if (o.lat > -13.178 && o.lat < -13.15 && lon > -72.56 && lon < -72.53) { trees = [620, 2, 6, 2]; bushes = [160, 6]; } } else if (a < 9) { ground = pick('grasbusch 3, trockengras 1.5, blume .5'); trees = [120, 4, 35, 14]; dry = .12; } }
   // Hochland von Tibet, Ladakh und die trockene Nordseite des Himalaya: kahl, nur gepflanzte Pappeln in den Tälern
   if (style === 21 && o.high > 2700 && o.lat > 28.6 + Math.max(0, 83 - lon) * .55 && (o.high > 3400 || lon < 83)) { wood = pick('pappel 1'); town = pick('pappel 1'); shrubs = pick('wuestenbusch 2, busch .6'); ground = pick('trockengras 3, grasbusch 1'); trees = [12, .1, 16, 6]; dry = .5; }
   // Lateinamerika: im Hochland Eukalyptus und Kiefern, südlich der Tropen Platanen und Pappeln
@@ -736,19 +814,41 @@ export function floraMix(style: number, o: { lat: number; lon?: number; high: nu
   // Mexiko im Hochland, Lissabon und Andalusien, Pretoria und das Hochland im Süden Afrikas, Sydney und Brisbane: Jacarandas an Straßen und auf Plätzen
   if (style === 13 && o.lat > 14 && o.high > 1200) town = pick('jacaranda 3, ficus 2, eukalyptus 1, dattelpalme .5');
   if (style === 1 && lon < -3 && lon > -9.8 && o.lat < 39.2) town = [...town, ...pick(o.lat > 38.5 && lon < -8.9 ? 'jacaranda 2.5' : 'jacaranda 1')];
+  // Rom: Schirmkiefern prägen Kaiserforen, Palatin, Circus Maximus und die Parks, dazwischen Steineichen, Zypressen und Lorbeer. Platanen stehen nur am Tiber (alleen.ts)
+  if (style === 1 && o.lat > 41.84 && o.lat < 41.95 && lon > 12.42 && lon < 12.56) { town = pick('pinie 7, zypresse 1.3, eiche 1, olive .7, platane .5'); wood = pick('pinie 5, eiche 2, zypresse 1.2, olive .6'); }
+  // Madrid2: Anfang. Retiro (die Kacheln 14/8024/6177 und 6178): Die Karte zeichnet den Rasen unter den Bäumen als 456 einzelne Beete, zusammen 42 Hektar. Als Wiese bekämen sie 7 Bäume je Hektar, in Wirklichkeit stehen im Park 19.000 auf 118 Hektar.
+  // Rosskastanien stehen als Linde da, Atlaszedern und Aleppokiefern als Pinie. Dazwischen geschnittene Hecken, gegossener Rasen
+  const retiro = style === 1 && o.lat > 40.4 && o.lat < 40.426 && lon > -3.69 && lon < -3.675;
+  if (retiro) { town = pick('platane 3, linde 3.4, pinie 1.7, zypresse 1.1'); wood = town; shrubs = pick('hecke 5, busch 1.6'); ground = pick('grasbusch 1, blume 1.4'); small = [.9, .7]; trees = [170, 62, 55, 20]; bushes = [70, 46]; dry = .08; }
+  // Madrid2: Ende
   if (style === 19 && o.lat < -14 && o.high > 900) town = pick('jacaranda ' + (o.lat < -24.5 && lon > 27 ? 5 : 2) + ', eukalyptus 1.5, akazie 1');
+  // Feuchte Küste Indiens (Mumbai, Goa, Kerala) und Sri Lanka: Regenbäume, Feigen und Palmen, dicht und das ganze Jahr grün
+  if (style === 18 && K === 1 && !o.arid) { wood = pick('tropenbaum 4, ficus 1.6, kokospalme 2, bambus .6, banane .5'); town = pick('ficus 2.5, tropenbaum 2.5, kokospalme 2.2, banane .4'); shrubs = pick('busch 2.5, banane .5'); ground = pick('grasbusch 2.5, farn 1.5'); trees = [430, 14, 75, 32]; dry = .06; }
+  // Heidelberg, Hang am Philosophenweg: aufgelassene Weingärten mit Obstbäumen, Hecken und jungem Wald. Die Karte nennt sie Kleingärten, also Wiese
+  if (style === 0 && o.lat > 49.405 && o.lat < 49.432 && lon > 8.68 && lon < 8.735) { wood = pick('buche 5, eiche 2.5, ahorn .5, kiefer .8, birke .6, linde .6'); town = pick('linde 2, eiche 1.5, kirschgruen 2, buche 1.2'); shrubs = pick('busch 3, hecke 1.5'); trees = [440, 42, 60, 26]; bushes = [90, 70]; }
   // Australien: Eukalyptuswald. Neuseeland: Südbuchen (stehen als Buche da) und gepflanzte Kiefern, keine Fichten und Eichen
-  if (style === 8 && o.lat < -10 && lon > 110 && lon < 155 && !o.arid) { wood = pick('eukalyptus 6, akazie .5'); town = pick('eukalyptus 2.5, platane 2, ficus 1.5' + (o.lat < -26 && o.lat > -34.6 && lon > 150 ? ', jacaranda 1.5' : '')); shrubs = pick('busch 2, wuestenbusch .5'); trees = [260, 7, 55, 22]; dry = .15; }
+  if (style === 8 && o.lat < -10 && lon > 110 && lon < 155) { wood = pick('eukalyptus 6, akazie .5'); town = pick('eukalyptus 2.5, platane 2, ficus 1.5' + (o.lat < -26 && o.lat > -34.6 && lon > 150 ? ', jacaranda 1.5' : '')); shrubs = pick('busch 2, wuestenbusch .5'); trees = [260, 7, 55, 22]; dry = .15; /* tropischer Norden: lichte Savanne */ if (K === 2) { wood = pick('eukalyptus 6, akazie 1, tropenbaum .5'); town = pick('eukalyptus 2, ficus 2, tropenbaum 1.5, kokospalme 1'); ground = pick('trockengras 2, grasbusch 1.5'); trees = [120, 6, 45, 18]; dry = .32; } }
+  // Klippen zwischen Brisbane und Melbourne: niedrige Küstenheide. Banksien und Westringia stehen als Fynbos und Ölbaum da, Lomandra als Kapried
+  if (style === 8 && seeheide(o.lat, lon) && o.high < 130) { wood = pick('eukalyptus 3, olive 2.5, ficus .5'); town = pick('eukalyptus 1.5, olive 1.5, ficus 1.8, platane .4'); shrubs = pick('fynbos 5, busch 1'); ground = pick('restio 2.5, grasbusch 1.5'); bushes = [130, 105]; dry = .1; }
   if (style === 8 && o.lat < -33 && lon > 165) { wood = pick('buche 4, kiefer 1.2'); town = pick('platane 2, eiche 1.5, linde 1'); }
+  // Feuchtes und Kaltes am Rand der Mittelmeerländer: Nordspanien, Apennin und Balkan tragen Eichen und Buchen, keine Ölbäume
+  if (style === 1 && !o.arid && (K === 0 && (lon < 0 && o.lat > 42.3 || o.high > 600 || lon > 19.5 && o.lat > 42) || K === 6 && o.high > 400)) { wood = pick(K === 6 || o.high > 900 ? 'buche 3, eiche 2, kiefer 1.5, fichte .8' : 'eiche 3.5, buche 1.5, kiefer 1, pinie .5' + (lon < -5 ? ', eukalyptus 1.5' : '')); town = pick('platane 2.5, linde 1.5, eiche 1, pappel .7'); shrubs = pick('busch 3, hecke 1'); ground = pick(TEMPERATE_GROUND); trees = [260, 6, 55, 22]; dry = .08; }
+  // Süden Chiles und Westpatagonien: Südbuchen (stehen als Buche da) statt Pappeln und Palmen
+  if (style === 13 && o.lat < -39 && lon < -70.4 && K !== 3 && K !== 4 && !(o.lat > -40.2 && o.high > 700)) { wood = pick('buche 6, kiefer .5'); town = pick('buche 1.5, linde 1, platane 1, kiefer 1'); trees = [280, 5, 45, 16]; dry = .05; }
+  // Gebirge in Afghanistan, Pakistan und den trockenen Anden mit kaltem Winter
+  if (K === 6 && style === 18) { wood = pick('kiefer 2, pappel 1, eiche .7'); town = pick('pappel 3, platane 1'); shrubs = pick('wuestenbusch 1.5, busch 1'); ground = pick('trockengras 2, grasbusch 1'); trees = [60, .6, 25, 10]; dry = .35; }
+  else if (K === 6 && style === 13 && o.lat < -29 && o.lat > -39) { wood = pick('pappel 1, kiefer .5'); town = pick('pappel 2'); shrubs = pick('wuestenbusch 1'); ground = pick(TROCKENGRAS); trees = [15, .2, 14, 5]; dry = .5; }
+  /** Trockene Gegend nach dem Klima, auch wo das Luftbild grün ist */ const kg = o.lon === undefined || aethiopien || retiro ? null : karg(style, K, { lat: o.lat, lon, high: o.high });
+  if (kg) { wood = pick(kg.wood); town = pick(kg.town); shrubs = pick(kg.shrubs ?? 'wuestenbusch 1'); ground = pick(kg.ground ?? TROCKENGRAS); trees = [...kg.trees]; bushes = kg.bushes ?? (K === 3 ? [8, 9] : [30, 14]); small = kg.small ?? (K === 3 ? [.6, 1.4] : [1.5, 3.5]); dry = kg.dry; if (o.arid && style !== 10) { dry = Math.max(dry, .55); trees = trees.map(t => t * .7) as FloraMix['trees']; } }
   // Trockener Boden außerhalb der Wüstengegenden: lichter, vergilbt, dazu Akazie und Eukalyptus
-  if (o.arid && style !== 10) { wood = [...wood.map(([n, w]) => [n, w * .5] as Share), ...pick('akazie 2, eukalyptus 1.5')]; trees = [trees[0] * .2, trees[1] * .3, trees[2] * .6, trees[3] * .6]; dry = Math.max(dry, .6); shrubs = [...shrubs, ...pick('wuestenbusch 3, kaktus .7, feigenkaktus .4')]; ground = pick('trockengras 3, grasbusch .5'); bushes = [25, 12]; small = [1.5, 3]; }
+  if (o.arid && style !== 10 && !kg) { /* Wo der Winter kalt ist, wachsen auch auf braunem Boden weder Akazien noch Kakteen */ const mild = a < 34 || K === 5; wood = [...wood.map(([n, w]) => [n, w * .5] as Share), ...pick(mild ? 'akazie 2, eukalyptus 1.5' : 'pappel 1')]; trees = [trees[0] * .2, trees[1] * .3, trees[2] * .6, trees[3] * .6]; dry = Math.max(dry, .6); shrubs = [...shrubs, ...pick(mild ? 'wuestenbusch 3, kaktus .7, feigenkaktus .4' : 'wuestenbusch 2')]; ground = pick('trockengras 3, grasbusch .5'); bushes = [25, 12]; small = [1.5, 3]; }
   // Hochland der Anden ab 3600 m: niedrige, graugrüne Tola-Sträucher (stehen als Wüstenbusch da), keine sattgrünen Büsche
   if (style === 20 && o.high > 3600) shrubs = pick('wuestenbusch 1');
   // Städte im Hochland der Anden: kaum Bäume an der Straße und nie Nadelbäume. Auf den Plätzen Palmen und Queñua, ganz oben nur noch Queñua
-  if (style === 20 && o.high > 2500) { town = pick(o.high < 3100 ? 'dattelpalme 2.5, polylepis 1, jacaranda 1.5, araukarie .7, eukalyptus .4' : o.high < 3450 ? 'polylepis 2.5, araukarie .7, dattelpalme .6, eukalyptus .4' : 'polylepis 3, eukalyptus .3'); trees = [trees[0], trees[1], trees[2], Math.min(trees[3], 2)]; }
+  if (style === 20 && o.high > 2500 && !(dry < .05)) { town = pick(o.high < 3100 ? 'dattelpalme 2.5, polylepis 1, jacaranda 1.5, araukarie .7, eukalyptus .4' : o.high < 3450 ? 'polylepis 2.5, araukarie .7, dattelpalme .6, eukalyptus .4' : 'polylepis 3, eukalyptus .3'); trees = [trees[0], trees[1], trees[2], Math.min(trees[3], 2)]; }
   // Kapland: Fynbos aus feinlaubigen Sträuchern und Kapried, Bäume nur gepflanzt in der Stadt und vereinzelt am Hang
   const kap = o.lat < -32 && o.lat > -35 && lon > 17.8 && lon < 20.5; if (kap) { shrubs = pick('fynbos 6, wuestenbusch .4'); ground = pick('restio 4, grasbusch .7, trockengras .4'); wood = pick('pinie 2, eukalyptus 1, busch 2'); town = pick('pinie 2, eukalyptus 2, zypresse .5, olive .5'); trees = [90, .8, 45, 18]; bushes = [240, 230]; small = [6, 12]; dry = .1; }
-  if (style === 10 && !aethiopien) { bushes = [0, 9]; small = [0, 1.2]; }
+  if (style === 10 && !aethiopien && !kg) { bushes = [0, 9]; small = [0, 1.2]; }
   if (near && !above) { const k = Math.max(.15, (line - o.high) / 350); trees = [trees[0] * k, trees[1] * k, trees[2] * k, trees[3] * k]; }
   if (above) { const p = wood.filter(([n]) => ARTEN[n].key === 'polylepis'); wood = p; town = town.filter(([n]) => ARTEN[n].art === 'baum'); trees = p.length ? [14, .4, 5, 2] : town.length ? [0, 0, 8, 0] : [0, 0, 0, 0]; bushes = o.high < line + (style === 20 ? 700 : 250) ? [0, a > 30 ? 220 : 30] : [0, 0]; small = o.high < line + 900 ? [0, 5] : [0, 0];
     // Kampfzone in gemäßigten Breiten: einzelne Fichten von 1,5 bis 3 m, nach oben immer weniger. Darüber nur noch Zwergsträucher in Flecken (der Bauplatz stutzt sie auf 0,4 bis 0,8 m)
@@ -756,9 +856,9 @@ export function floraMix(style: number, o: { lat: number; lon?: number; high: nu
   // Dicht an der Baumgrenze passt manchmal keine Art der Gegend mehr: im Norden stehen dort noch Kiefern und Birken, in den Tropen nur Büsche
   if (!wood.length && trees[0]) { if (a > 30) wood = pick('kiefer 2, birke 1'); else trees = town.length ? [0, 0, trees[2], 0] : [0, 0, 0, 0]; }
   // Schilf braucht ruhiges Wasser. Im Gebirge sind Ufer meist Kies und Fels an reißenden Bächen, dort steht es nirgends
-  const trocken = style === 10 || !!o.arid, brook = pick(style === 20 && o.high > 3600 ? 'grasbusch 2, wuestenbusch .4' : a > 35 ? BACH : trocken || o.high > 2600 ? 'busch 1, grasbusch 1' : 'busch 2, farn 2, grasbusch 1.5'), wild = style === 4 || style === 21 || /* Bergseen in Norwegen liegen in blankem Fels */ style === 6 && o.high > 120 || /* am Titicacasee steht Totora-Schilf, an den reißenden Flüssen tiefer in den Tälern keines */ style === 20 && (o.high > 3900 || o.high < 3600) || a > 35 && o.high > 650;
+  const trocken = style === 10 || !!o.arid || !!kg, brook = pick(style === 20 && o.high > 3600 ? 'grasbusch 2, wuestenbusch .4' : a > 35 ? BACH : trocken || o.high > 2600 ? 'busch 1, grasbusch 1' : 'busch 2, farn 2, grasbusch 1.5'), wild = style === 4 || style === 21 || /* Bergseen in Norwegen liegen in blankem Fels */ style === 6 && o.high > 120 || /* am Titicacasee steht Totora-Schilf, an den reißenden Flüssen tiefer in den Tälern keines */ style === 20 && (o.high > 3900 || o.high < 3600) || a > 35 && o.high > 650;
   // Ichu-Gras steht im Hochland der Anden, so weit man sieht, erst ab 4950 m wird es kahl. Trockene Steppen anderswo sind lichter bewachsen
-  const tufts = kap ? 2.5 : style === 20 && o.high > 2900 && o.high < 4950 ? 5 : style === 21 && dry >= .5 ? 1.2 : o.arid && style !== 10 && o.high < 4950 ? 1 : 0;
+  const tufts = kap ? 2.5 : style === 20 && o.high > 2900 && o.high < 4950 ? 5 : style === 21 && dry >= .5 ? 1.2 : (o.arid && style !== 10 || kg && style !== 1 && K !== 5) && o.high < 4950 ? 1 : 0;
   const tuft = kap ? ART.restio : style === 20 && o.high > 2500 ? ART.ichu : ART.trockengras; if (style === 20 && o.high > 2500) ground = ground.map(([n, w]) => [n === ART.trockengras ? tuft : n, w] as Share);
-  return { wood, town, shrubs, ground, shore: wild ? brook : pick(b.shore ?? SHORE), brook, trees, bushes, small, tufts, tuft, dry, line };
+  return { wood, town, shrubs, ground, shore: /* Madrid2: gemauerter Teich, kein Schilf */ retiro ? [] : wild ? brook : pick(b.shore ?? SHORE), brook, trees, bushes, small, tufts, tuft, dry, line };
 }

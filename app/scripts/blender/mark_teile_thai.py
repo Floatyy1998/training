@@ -294,7 +294,7 @@ def ringspitze(z0, z1, r0, n, mat=None):
 
 def chedi(N, x, y, z0, h, r, st, mat='gold', tore=True):
     """Goldener Chedi in Glockenform: Ringsockel, drei Wülste, Glocke, quadratische Harmika mit Säulenkranz, Ringspitze; r: Radius am untersten Ring. Vier Torvorbauten"""
-    n = (40, 24, 12)[st]
+    n = (40, 20, 12)[st]
     q = lambda a, t: (r * a, z0 + h * t)
     unten = [q(1., -.05), q(1., .035), q(.95, .04), q(.95, .075), q(.90, .08), q(.90, .110)]
     for a, t in ((.86, .115), (.81, .150), (.765, .185)):  # drei runde Wülste
@@ -312,7 +312,7 @@ def chedi(N, x, y, z0, h, r, st, mat='gold', tore=True):
             w = 2 * math.pi * (k + .5) / 16
             N.dreh([(.13, zk), (.13, zk + h * .032)], mat, n=5, mitte=(x + math.cos(w) * a * .80, y + math.sin(w) * a * .80), zu=False)
     N.dreh([(a * .55, zk), (a * .55, zk + h * .033)], mat, n=n // 2, mitte=(x, y), zu=False)
-    N.dreh([(a * .5, zk + h * .031)] + ringspitze(zk + h * .032, z0 + h, a * .98, (19, 10, 4)[st]), mat, n=(24, 14, 8)[st], mitte=(x, y), zu=False)
+    N.dreh([(a * .5, zk + h * .031)] + ringspitze(zk + h * .032, z0 + h, a * .98, (19, 8, 4)[st]), mat, n=(24, 10, 8)[st], mitte=(x, y), zu=False)
     for k in range(4 if tore else 0):  # Torvorbauten mit Giebel und kleinem Chedi darauf
         nx, ny = ((0, -1), (1, 0), (0, 1), (-1, 0))[k]
         G = Gestellt(N, x + nx * r * .74, y + ny * r * .74, k * 90.)  # vorn = -y

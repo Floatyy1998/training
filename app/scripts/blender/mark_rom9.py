@@ -417,7 +417,7 @@ def altare(lib, aus):
     for st in (0, 1, 2):
         M.stufe(st, bau(st), quelle=urbild if st == 0 else None, kaefig=(.25, .8, 1.8)[st])
     w = welt(LAT, LON, NORD)
-    M.fertig(LAT, LON, NORD, wikidata='Q506234', name_lokal='Altare della Patria', sicht=3000.,
+    M.fertig(LAT, LON, NORD, wikidata='Q506234', name_lokal='Altare della Patria', sicht=3000., front=343.2, licht=[2.8, 2.65, 2.3],
              grund=[w(*p) for p in ((-24.5, -86), (24.5, -86), (24.5, -60), (66, -60), (66, 60), (57, 70), (-57, 70), (-66, 60), (-66, -60), (-24.5, -60))],
              eigen=[[w(*p) for p in ((-24.5, -86), (24.5, -86), (24.5, -74), (38, -74), (38, -60), (67, -60), (67, 72), (-67, 72), (-67, -60), (-38, -60), (-38, -74), (-24.5, -74))]])
 

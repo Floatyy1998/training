@@ -1,0 +1,68 @@
+{
+ "ccby": [
+  {
+   "title": "Dog",
+   "author": "Yury Misiyuk (Tim0)",
+   "link": "https://sketchfab.com/3d-models/dog-a89b49b3d9c647a8805d8d5287f47f48",
+   "licence": "CC BY 4.0",
+   "licenceLink": "https://creativecommons.org/licenses/by/4.0/deed.de"
+  }
+ ],
+ "fonts": {
+  "ofl": [
+   "Amiri",
+   "Anton",
+   "Aref Ruqaa",
+   "Be Vietnam Pro",
+   "Black Han Sans",
+   "Cairo",
+   "Changa",
+   "Dela Gothic One",
+   "Do Hyeon",
+   "El Messiri",
+   "IM Fell English SC",
+   "Inter",
+   "Kaisei Decol",
+   "Lalezar",
+   "Lemonada",
+   "Limelight",
+   "Lobster",
+   "LXGW WenKai TC",
+   "M PLUS 1p",
+   "Ma Shan Zheng",
+   "Nanum Brush Script",
+   "Noto Sans",
+   "Noto Sans Arabic",
+   "Noto Sans CJK",
+   "Noto Sans Devanagari",
+   "Noto Sans JP",
+   "Noto Sans KR",
+   "Noto Sans Math",
+   "Noto Sans SC",
+   "Noto Sans TC",
+   "Noto Sans Thai",
+   "Noto Serif KR",
+   "Noto Serif SC",
+   "Noto Serif TC",
+   "Noto Serif Tibetan",
+   "Pacifico",
+   "Playfair Display SC",
+   "Poppins",
+   "Potta One",
+   "Rakkas",
+   "Reem Kufi",
+   "Rye",
+   "Sofia Sans",
+   "Sofia Sans Condensed",
+   "Uncial Antiqua",
+   "Yuji Syuku",
+   "Yusei Magic"
+  ],
+  "apache": [
+   "Kosugi Maru"
+  ],
+  "bitstream": [
+   "Bfont (in Blender eingebaut, abgeleitet von Bitstream Vera Sans)"
+  ]
+ }
+}

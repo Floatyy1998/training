@@ -179,7 +179,7 @@ def tuermchen(B, x, y):
     else:
         pr = [(r + .1, -.6), (r + .1, 37.2), (r + .45, 37.5), (r, 38.1), (r, 42.4), (r + .2, 43.), (0, 49.4)] if st == 1 else [(r, -.6), (r, 43.), (0, 49.4)]
     i = next(k for k, p in enumerate(pr) if p[1] >= 42.9)
-    n = (10, 7, 4)[st]
+    n = (8, 7, 4)[st]
     N.dreh(pr[:i + 1], 'quader', n=n, mitte=(x, y), zu=False)
     N.dreh(pr[i:], 'helm', n=n, mitte=(x, y), zu=False)
     if st == 0:
@@ -294,26 +294,26 @@ def turm(B):
             zinnen(B, P, u0, u1, 37.7)
         giebel(B, P, m2, 2.2, 37.7, 42.4, 45.4, 4.2)
     # Steiles Schieferdach, oben abgeplattet, mit goldener Krone
-    g, h = [(-7.6, C - 5.5), (7.6, C - 5.5), (7.6, C + 5.5), (-7.6, C + 5.5)], [(-2.2, C - 1.7), (2.2, C - 1.7), (2.2, C + 1.7), (-2.2, C + 1.7)]
+    g, h = [(-7.6, C - 5.5), (7.6, C - 5.5), (7.6, C + 5.5), (-7.6, C + 5.5)], [(-2.0, C - 1.05), (2.0, C - 1.05), (2.0, C + 1.05), (-2.0, C + 1.05)]
     B.q([(*p, 37.9) for p in g], 'schiefer')
     for i in range(4):
-        N.schraeg([(*g[i], 37.9), (*g[(i + 1) % 4], 37.9), (*h[(i + 1) % 4], 48.6), (*h[i], 48.6)], 'schiefer')
-    N.quader(-2.45, C - 1.95, 48.5, 2.45, C + 1.95, 49.2, 'blei')
-    e = [(sx * 2.0, C + sy * 1.5) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        N.schraeg([(*g[i], 37.9), (*g[(i + 1) % 4], 37.9), (*h[(i + 1) % 4], 50.6), (*h[i], 50.6)], 'schiefer')
+    N.quader(-2.25, C - 1.3, 50.5, 2.25, C + 1.3, 51.1, 'blei')
+    e = [(sx * 1.8, C + sy * .95) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
     if st == 2:
-        return N.dreh([(1.9, 49.2), (0, 53.4)], 'gold', n=4, mitte=(0, C), zu=False)
+        return N.dreh([(1.5, 51.1), (0, 55.4)], 'gold', n=4, mitte=(0, C), zu=False)
     for i in range(4):
         a, b = e[i], e[(i + 1) % 4]
         k = max(2, round(math.dist(a, b) / .55))
         for t in range(k):                                       # Zackenkranz
             p, q = [(a[0] + (b[0] - a[0]) * x / k, a[1] + (b[1] - a[1]) * x / k) for x in (t, t + 1)]
             o = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
-            B.q([(*p, 49.2), (*q, 49.2), (*q, 49.75), (*o, 50.5), (*p, 49.75)], 'gold')
-            B.q([(*q, 49.2), (*p, 49.2), (*p, 49.75), (*o, 50.5), (*q, 49.75)], 'gold')
-        N.dreh([(.14, 49.2), (.14, 50.6), (.3, 50.8), (.08, 51.1), (0, 51.7)], 'gold', n=5 if st == 0 else 3, mitte=a, zu=False)
+            B.q([(*p, 51.1), (*q, 51.1), (*q, 51.6), (*o, 52.25), (*p, 51.6)], 'gold')
+            B.q([(*q, 51.1), (*p, 51.1), (*p, 51.6), (*o, 52.25), (*q, 51.6)], 'gold')
+        N.dreh([(.14, 51.1), (.14, 52.3), (.28, 52.5), (.08, 52.8), (0, 53.3)], 'gold', n=5 if st == 0 else 3, mitte=a, zu=False)
         d = math.atan2(C - a[1], -a[0])
-        B.stab((*a, 50.2), (0, C, 52.3), .14, .14, 'gold', (-math.sin(d), math.cos(d), 0.))
-    N.dreh([(.12, 50.), (.12, 52.4), (.34, 52.6), (.1, 52.9), (.08, 53.4), (.22, 53.6), (0, 54.1)], 'gold', n=5 if st == 0 else 3, mitte=(0, C), zu=False)
+        B.stab((*a, 51.9), (0, C, 53.9), .14, .14, 'gold', (-math.sin(d), math.cos(d), 0.))
+    N.dreh([(.12, 51.1), (.12, 53.9), (.34, 54.1), (.1, 54.4), (.08, 55.), (.22, 55.2), (0, 55.7)], 'gold', n=5 if st == 0 else 3, mitte=(0, C), zu=False)
 
 
 def laufgang(B):
@@ -394,7 +394,7 @@ def kette(B, x, a, e, so, su, n, haenger):
             if z > 1.9:
                 if st == 0:                                      # Lasche unter dem Gurt
                     B.stab((x, y, z - .3), (x, y, z - 1.5 if z > 3.6 else 1.3), .3, .7, 'weiss')
-                    B.N.dreh([(.085, .9), (.085, z - .4)], 'weiss', n=5, mitte=(x, y), zu=False)
+                    B.N.dreh([(.085, .9), (.085, z - .4)], 'weiss', n=4, mitte=(x, y), zu=False)
                 else:
                     B.q([(x, y - .1, .9), (x, y + .1, .9), (x, y + .1, z), (x, y - .1, z)], 'weiss')
                     B.q([(x, y + .1, .9), (x, y - .1, .9), (x, y - .1, z), (x, y + .1, z)], 'weiss')
@@ -408,7 +408,7 @@ def ketten(B):
         y, z = SCHEIBE
         # Bolzen: weiße Scheibe, roter Kern, darunter der blaue Sockel mit dem Stadtwappen
         for s in (-1, 1) if st < 2 else ():
-            n = 20 if st == 0 else 8
+            n = 14 if st == 0 else 8
             for r, v0, v1, mat in ((1.35, .4, .62, 'weiss'), (.78, .62, .8, 'rot')):
                 k = [(y + r * math.cos(math.tau * i / n) * s, z + r * math.sin(math.tau * i / n)) for i in range(n)]
                 B.q([(x + s * v1, *p) for p in k], mat)
@@ -550,23 +550,23 @@ def bruecke(lib, aus):
     M.foto('quader', 'eu_quader', 4.2, einfarbig=True, **granit)
     M.foto('bruch', 'sandstone_blocks_05', 3., einfarbig=True, **{**granit, 'hell': .27})
     M.foto('stein', 'eu_glatt', 4.8, einfarbig=True, **{**granit, 'hell': .47, 'farbe': (1.12, 1., .82), 'schmutz': .45})
-    M.foto('helm', 'eu_quader', 2.4, einfarbig=True, **{**granit, 'hell': .30})
+    M.foto('helm', 'eu_quader', 2.4, einfarbig=True, **{**granit, 'hell': .19, 'farbe': (1.10, 1., .80)})
     M.foto('algen', 'eu_quader', 4.2, einfarbig=True, **{**granit, 'hell': .10, 'farbe': (1., 1.05, .62)})
     M.foto('pflaster', 'eu_quader', 3., einfarbig=True, **{**granit, 'hell': .24, 'farbe': (1.05, 1., .9), 'streifen': 0, 'dichte': .25})
     M.foto('schiefer', 'roof_slates_02', 2.2, einfarbig=True, hell=.17, farbe=(1.0, 1.04, .90), schmutz=.3, var=.14, streifen=.35, patina=.05, kante=0, dreck=(.06, .06, .05))
     lack = dict(einfarbig=True, schmutz=.25, var=.05, streifen=.12, patina=0, kante=0, dreck=(.05, .05, .045))
     tk = (.42, 1.13, 1.45)
-    M.farbton('tuerkis', (.075, .285, .395), rau=.5, schmutz=.25, var=.06, streifen=.12, kante=0, dichte=.45)
+    M.farbton('tuerkis', (.135, .45, .58), rau=.5, schmutz=.15, var=.06, streifen=.12, kante=0, dichte=.45)
     M.farbton('rippe', (.035, .135, .185), rau=.6, schmutz=.3, var=.08, streifen=.15, kante=0, dichte=.3)
     M.farbton('blau', (.030, .115, .285), rau=.5, schmutz=.25, var=.06, streifen=.1, kante=0, dichte=.5)
-    M.farbton('weiss', (.66, .66, .63), rau=.55, schmutz=.3, var=.05, streifen=.2, kante=0, dichte=.45)
+    M.farbton('weiss', (.86, .86, .83), rau=.55, schmutz=.1, var=.05, streifen=.1, kante=0, dichte=.45)
     M.farbton('creme', (.47, .44, .36), rau=.6, schmutz=.35, var=.08, streifen=.2, kante=0, dichte=.3)
     M.farbton('blech', (.30, .32, .32), rau=.6, schmutz=.3, var=.1, streifen=.2, kante=0, dichte=.25)
     M.farbton('rot', (.52, .035, .020), rau=.5, schmutz=.2, var=.05, streifen=.1, kante=0, dichte=.6)
     M.farbton('gold', (.76, .46, .075), rau=.35, schmutz=.2, var=.08, streifen=.1, kante=0, dichte=.6)
     M.farbton('glas', (.030, .034, .036), rau=.35, schmutz=.2, var=.25, streifen=.1, kante=0, dichte=.8)
     M.farbton('lampe', (.70, .66, .52), rau=.4, schmutz=.1, var=.05, streifen=0, kante=0, dichte=.5)
-    M.farbton('schatten', (.17, .14, .10), rau=.9, schmutz=.3, var=.12, streifen=.1, kante=0, dichte=.6)
+    M.farbton('schatten', (.24, .20, .145), rau=.9, schmutz=.3, var=.12, streifen=.1, kante=0, dichte=.6)
     M.farbton('blei', (.055, .058, .062), rau=.6, schmutz=.3, var=.1, streifen=.2, kante=0, dichte=.4)
     M.farbton('dunkel', (.040, .045, .050), rau=.9, schmutz=.3, var=.12, streifen=.1, kante=0, dichte=.2)
     # Durchbrochene Flächen: u längs, v quer; Teilung, Stabbreite und Rand in Einheiten der Höhe

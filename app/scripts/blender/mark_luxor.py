@@ -12,6 +12,7 @@ from typ_aegypten import STEIN, Relief, ringe  # noqa: E402
 
 R = math.radians
 KURS = 1.02  # Höhe einer Steinlage
+LICHT = [1.55, 1.34, 1.02]  # heller Sandboden davor wirft warmes Licht in die Schattenseiten; ohne das färbt der blaue Himmel sie grau
 
 
 def material(M, hell=.31, ton=(1.33, 1., .73)):
@@ -230,7 +231,7 @@ def luxor(lib, aus):
     for st in (0, 1, 2):
         M.stufe(st, [bau(st)], quelle=[fein], kaefig=(.12, .4, 1.4)[st])
     w = welt(LAT, LON, NORD)
-    M.fertig(LAT, LON, NORD, wikidata='Q214508', name_lokal='معبد الأقصر', sicht=1800, grund=[w(*p) for p in ((-33.5, -9.), (33.5, -9.), (33.5, 1.5), (-33.5, 1.5))], enge=[{'a': [0., -9.], 'b': [0., 1.], 'frei': 2.6}])
+    M.fertig(LAT, LON, NORD, licht=LICHT, wikidata='Q214508', name_lokal='معبد الأقصر', sicht=1800, grund=[w(*p) for p in ((-33.5, -9.), (33.5, -9.), (33.5, 1.5), (-33.5, 1.5))], enge=[{'a': [0., -9.], 'b': [0., 1.], 'frei': 2.6}])
 
 
 # ---------- Tor des Ptolemaios III. und Chons-Tempel ----------
@@ -284,7 +285,7 @@ def chons(lib, aus):
     for st in (0, 1, 2):
         M.stufe(st, [bau(st)], quelle=[fein], kaefig=(.10, .35, 1.2)[st])
     w = welt(LAT, LON, NORD)
-    M.fertig(LAT, LON, NORD, wikidata='Q2705385', name_lokal='باب العمارة', sicht=1500,
+    M.fertig(LAT, LON, NORD, licht=LICHT, wikidata='Q2705385', name_lokal='باب العمارة', sicht=1500,
              grund=[w(*p) for p in ((-42., -6.), (55., -4.), (55., 9.), (19., 8.), (18., 47.), (18., 117.), (-14., 119.), (-17., 50.), (-7., 6.), (-42., 6.))], enge=[{'a': [0., -5.], 'b': [0., 5.], 'frei': 2.8, 'hoch': 14.6}])
 
 
@@ -350,7 +351,7 @@ def saal(lib, aus):
     for st in (0, 1, 2):
         M.stufe(st, [bau(st)], quelle=[fein], kaefig=(.10, .35, 1.2)[st])
     w = welt(LAT, LON, NORD)
-    M.fertig(LAT, LON, NORD, wikidata='Q1258601', name_lokal='بهو الأعمدة الكبير', sicht=1500, grund=[w(*p) for p in ((-42.5, -54.), (41., -54.), (41., 52.5), (-42.5, 54.))])
+    M.fertig(LAT, LON, NORD, licht=LICHT, wikidata='Q1258601', name_lokal='بهو الأعمدة الكبير', sicht=1500, grund=[w(*p) for p in ((-42.5, -54.), (41., -54.), (41., 52.5), (-42.5, 54.))])
 
 
 def pylon1(lib, aus):
@@ -369,7 +370,7 @@ def pylon1(lib, aus):
     for st in (0, 1, 2):
         M.stufe(st, [bau(st)], kaefig=(.12, .4, 1.4)[st])
     w = welt(LAT, LON, NORD)
-    M.fertig(LAT, LON, NORD, name_lokal='الصرح الأول', sicht=2200, grund=[w(*p) for p in ((-57., -15.5), (57., -15.5), (57., 1.), (-57., 1.))], enge=[{'a': [0., -15.], 'b': [0., 0.], 'frei': 3.7}])
+    M.fertig(LAT, LON, NORD, licht=LICHT, name_lokal='الصرح الأول', sicht=2200, grund=[w(*p) for p in ((-57., -15.5), (57., -15.5), (57., 1.), (-57., 1.))], enge=[{'a': [0., -15.], 'b': [0., 0.], 'frei': 3.7}])
 
 
 ALLE = {'luxor': luxor, 'chons': chons, 'saal': saal, 'pylon1': pylon1}

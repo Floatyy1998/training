@@ -7,13 +7,14 @@ import { stapelbild } from './bildlader';
 import { BERG_GLSL } from './worldbergboden.ts'; // Berg:
 import { zahlenFrei } from './worldfrei';
 import type { Tier } from './worldtier';
+import { bodenschichten } from './worldstadtboden.ts';
 import { rohbild } from './ersatzbild.ts';
 
 /** Reihenfolge der Schichten in den Texturstapeln */
 export const LAYERS = ['gras', 'wald', 'erde', 'schotter', 'fels', 'sand', 'schnee', 'asphalt'] as const;
 export type SoilOptions = { /** Hochland der Anden: der Boden trägt in der Ferne Ichu-Gras (hochgras.ts) */ ichu?: boolean; /** Schneegrenze in Metern (Höhe y der Welt). Ohne Schnee: 99999 */ snowLine?: number; /** Breite des fleckigen Übergangs in Metern */ band?: number; /** Wie städtisch die Gegend ist (0 bis 1): graue ebene Flächen sind dann Asphalt statt Schotter */ city?: number; /** Südhalbkugel: dort hält sich Schnee an Südhängen */ south?: boolean; /** So hoch reicht das nahe Gelände höchstens (Meter). Liegt die Schneegrenze weit darüber, bleibt das Schneefoto ungeladen */ hoch?: number };
 export type SoilUniforms = { uSoilC: { value: DataArrayTexture | null }; uSoilR: { value: DataArrayTexture | null }; uSoilAvg: { value: Vector3[] }; /** x Schneegrenze, y Breite des Übergangs, z Stadt, w Halbkugel (1 Nord, -1 Süd) */ uSoilA: { value: Vector4 }; /** x Fotos an (1) oder aus (0), y Stärke des Reliefs, z und w: Reichweite der feinen und der groben Struktur in Metern */ uSoilB: { value: Vector4 };
-  /** Wo dichtes Gras steht, ist der Boden darunter dunkler: x und z des Blickpunkts, Radius, Stärke (0 = aus). Jedes Bild aus `shade` der Wiese übernehmen */ uSoilG: { value: Vector4 }; /** 1: Hochland mit Ichu-Gras (hochgras.ts), 0: aus */ uSoilT: { value: number } };
+  /** Wo dichtes Gras steht, ist der Boden darunter dunkler: x und z des Blickpunkts, Radius, Stärke (0 = aus). Jedes Bild aus `shade` der Wiese übernehmen */ uSoilG: { value: Vector4 }; /** 1: Hochland mit Ichu-Gras (hochgras.ts), 0: aus */ uSoilT: { value: number }; /** Kern: 1 auf dem Streifen Boden gleich neben Wegen und Straßen (Wegboden): dort liegt Erde, kein Bruchstein */ uSoilW: { value: number } };
 /** Der Boden einer Welt: geladene Fotos, gemeinsame Werte für alle Bodenmaterialien und die Grafikstufe.
  *  Stufe 0: ein Blick ins Foto je Bildpunkt, kein Relief. 1: feine und grobe Struktur, kein Relief. 2: alles, Fotos mit 512 Pixeln. 3: alles mit 1024 Pixeln */
 export type Ground = { /** Stufe, die gerade gilt. Nach `set` erst, wenn die Fotos dafür geladen sind */ tier: Tier; U: SoilUniforms;
@@ -27,13 +28,13 @@ const lin = (v: number) => v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055
 const PIXELS = [256, 512, 512, 1024], RANGE = [[0, 34, 34], [0, 45, 150], [1.1, 50, 170], [1.15, 55, 190]];
 /** Lädt die Bodenbilder für die Stufe und stapelt sie zu Texturen (Farbe, ab Stufe 2 auch Relief mit Höhe) */
 export async function groundLook(gl: WebGLRenderer, tier: Tier, o: SoilOptions = {}, base = weltdatei('world/boden/')): Promise<Ground> {
-  // Schnee und Asphalt stehen hinten und werden nur geladen, wo es sie gibt (Asphalt malt der Boden nur, wenn `city` über 0 liegt)
-  const n = o.city ? LAYERS.length : (o.snowLine ?? 99999) - (o.band ?? 300) * 3 > (o.hoch ?? 9000) ? 6 : 7, ani = Math.min(8, gl.capabilities.getMaxAnisotropy()), avg = LAYERS.map(() => new Vector3(.2, .2, .2)), watched = new Set<Material>();
-  const U: SoilUniforms = { uSoilC: { value: null }, uSoilR: { value: null }, uSoilAvg: { value: avg }, uSoilA: { value: new Vector4(o.snowLine ?? 99999, o.band ?? 300, o.city ?? 0, o.south ? -1 : 1) }, uSoilB: { value: new Vector4(1, 0, 34, 34) }, uSoilG: { value: new Vector4(0, 0, 18, 0) }, uSoilT: { value: o.ichu ? 1 : 0 } };
+  // Schnee wird nur geladen, wo es ihn gibt. Asphalt immer und immer als letzte Schicht, siehe bodenschichten
+  const da = bodenschichten((o.snowLine ?? 99999) - (o.band ?? 300) * 3 <= (o.hoch ?? 9000)), n = da.length, ani = Math.min(8, gl.capabilities.getMaxAnisotropy()), avg = LAYERS.map(() => new Vector3(.2, .2, .2)), watched = new Set<Material>();
+  const U: SoilUniforms = { uSoilC: { value: null }, uSoilR: { value: null }, uSoilAvg: { value: avg }, uSoilA: { value: new Vector4(o.snowLine ?? 99999, o.band ?? 300, o.city ?? 0, o.south ? -1 : 1) }, uSoilB: { value: new Vector4(1, 0, 34, 34) }, uSoilG: { value: new Vector4(0, 0, 18, 0) }, uSoilT: { value: o.ichu ? 1 : 0 }, uSoilW: { value: 0 } };
   const stack = async (suffix: string, S: number, color: boolean) => {
-    const cv = new OffscreenCanvas(S, S), g = cv.getContext('2d', { willReadFrequently: true })!, data = new Uint8Array(S * S * 4 * n), maps = await Promise.all(LAYERS.slice(0, n).map(name => rohbild(base + name + suffix + '.webp', { colorSpaceConversion: 'none' })));
+    const cv = new OffscreenCanvas(S, S), g = cv.getContext('2d', { willReadFrequently: true })!, data = new Uint8Array(S * S * 4 * n), maps = await Promise.all(da.map(i => rohbild(base + LAYERS[i] + suffix + '.webp', { colorSpaceConversion: 'none' })));
     maps.forEach((bm, i) => { g.clearRect(0, 0, S, S); g.drawImage(bm, 0, 0, S, S); bm.close(); const px = g.getImageData(0, 0, S, S).data; data.set(px, i * S * S * 4);
-      if (color) { let r = 0, gg = 0, b = 0, c = 0; for (let k = 0; k < px.length; k += 4 * 37) { r += lin(px[k] / 255); gg += lin(px[k + 1] / 255); b += lin(px[k + 2] / 255); c++; } avg[i].set(r / c, gg / c, b / c); } });
+      if (color) { let r = 0, gg = 0, b = 0, c = 0; for (let k = 0; k < px.length; k += 4 * 37) { r += lin(px[k] / 255); gg += lin(px[k + 1] / 255); b += lin(px[k + 2] / 255); c++; } avg[da[i]].set(r / c, gg / c, b / c); } });
     const fest = color && S > 256 ? await stapelbild(data, S, n) : null; if (fest) { fest.wrapS = fest.wrapT = RepeatWrapping; fest.anisotropy = ani; fest.colorSpace = SRGBColorSpace; return fest as unknown as DataArrayTexture; }
     const t = new DataArrayTexture(data, S, S, n); t.format = RGBAFormat; t.type = UnsignedByteType; t.wrapS = t.wrapT = RepeatWrapping; t.generateMipmaps = true; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.anisotropy = S > 256 ? ani : Math.min(2, ani); if (color) t.colorSpace = SRGBColorSpace; t.needsUpdate = true; return zahlenFrei(t);
   };
@@ -95,7 +96,7 @@ export const SOIL_GLSL = /* glsl */`
 #define SOIL_LEVEL 3
 #endif
 struct Soil { vec3 albedo; vec3 normal; float rough; float snow; };
-uniform vec4 uSoilA; uniform vec4 uSoilB; uniform vec4 uSoilG; uniform float uSoilT;
+uniform vec4 uSoilA; uniform vec4 uSoilB; uniform vec4 uSoilG; uniform float uSoilT; uniform float uSoilW;
 float soilHash(ivec2 p) { uint h = uint(p.x) * 0x9E3779B1u ^ uint(p.y) * 0x85EBCA77u; h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15; return float(h & 0xFFFFu) / 65535.0; }
 float soilNoise(vec2 p) { vec2 f = floor(p), t = p - f; t = t * t * (3.0 - 2.0 * t); ivec2 i = ivec2(f); return mix(mix(soilHash(i), soilHash(i + ivec2(1, 0)), t.x), mix(soilHash(i + ivec2(0, 1)), soilHash(i + ivec2(1, 1)), t.x), t.y); }
 // Schnee: über der Grenze geschlossen, um sie herum in Flecken, an Sonnenhängen später, auf steilem Fels gar nicht
@@ -156,23 +157,22 @@ float soilSparkle(vec3 wp, vec3 n, vec3 v, vec3 l, float dist) {
   return pow(max(dot(reflect(-l, m), v), 0.0), 24.0) * 7.0 * fade;
 }
 ${BERG_GLSL}
-Soil soil(vec3 c, vec3 wp, vec3 wn, float dist) {
+// Schatten unter Bäumen sind in scharfen Luftbildern blaugrün, denn sie bekommen nur Licht vom Himmel. Ein einziger ist oft breiter als das, was man vor sich sieht: Der Boden lag dann als dunkelblauer Kies da wie Wasser am Hang.
+// Wasser kommt hier nie an (das zeichnet der Aufrufer nach der Karte). Also Waldboden und Gras, und wo Stadt ist und das Bild kein Grün zeigt, grauer Belag
+vec3 soilSchatten(vec3 c) {
+  float l = dot(c, vec3(0.3, 0.59, 0.11)), bg = c.b / max(c.g, 0.0001), kalt = smoothstep(0.52, 0.72, bg) * smoothstep(1.0, 1.28, c.b / max(c.r, 0.0001)) * (1.0 - smoothstep(0.10, 0.22, l)); if (kalt < 0.004) return c;
+  float hell = mix(1.0, pow(0.125 / clamp(l, 0.012, 0.125), 0.65), smoothstep(0.95, 1.05, bg)); return mix(c, mix(vec3(0.70, 1.25, 0.40), vec3(1.02, 1.0, 0.93), uSoilA.z * smoothstep(0.85, 1.0, bg)) * l * hell, kalt); }
+Soil soilTal(vec3 c, vec3 wp, vec3 wn, float dist) {
+#ifndef SOIL_PLAIN
+  c = soilSchatten(c);
+#endif
   Soil S; float up = wn.y, lum = dot(c, vec3(0.3, 0.59, 0.11)), hi = max(c.r, max(c.g, c.b)), lo = min(c.r, min(c.g, c.b)), sat = (hi - lo) / max(hi, 0.001);
   float steep = 1.0 - smoothstep(0.60, 0.80, up), green = smoothstep(0.9, 1.02, c.g / max(c.r, 0.001)) * smoothstep(1.05, 1.3, c.g / max(c.b, 0.001)), white = smoothstep(0.5, 0.72, lum) * (1.0 - smoothstep(0.12, 0.32, sat)), rest = 1.0 - steep, wG = green * rest;
-#ifdef BERG
-  float schneefleck = 0.0; bergGrund(c, wp, wn, up, wn.z, dist, lum, steep, green, white, rest, wG, schneefleck); // Berg:
-#endif
   // Schnee aus der Rechnung, und wo das Luftbild nahe der Grenze schon Weiß zeigt (Gletscher, Firnfelder)
   float snow = max(soilSnow(wp, up, wn.z), white * rest * smoothstep(-2.5, -0.6, (wp.y - uSoilA.x) / uSoilA.y));
-#ifdef BERG
-  snow = max(snow, schneefleck);
-#endif
   // Steile Hänge sind Fels mit waagrechten Bänken, egal was das Luftbild dort in die Länge zieht. Wiesen etwas frischer, als der Satellit sie sieht
   vec3 t = mix(c, vec3(mix(lum, 0.17, 0.45 * steep)) * vec3(1.05, 0.99, 0.91) + 0.02, steep * 0.9 * (1.0 - white));
   if (steep > 0.01) t *= 1.0 + steep * (1.0 - smoothstep(300.0, 900.0, dist)) * ((soilNoise(vec2((wp.x + wp.z) * 0.035, wp.y * 0.33)) - 0.5) * 0.4 + (soilNoise(vec2(wp.x - wp.z, wp.y * 1.7) * 0.021) - 0.5) * 0.3);
-#ifdef BERG
-  t = mix(t, t * 0.35 + uBergF * (0.45 + 1.2 * lum), steep * 0.8); // Berg: Farbe des Gesteins der Gegend
-#endif
   t = mix(t, (vec3(lum) + (t - lum) * 1.14) * vec3(0.97, 1.04, 0.9), wG * 0.8);
   // Wo der Schnee gerade weggetaut ist, liegt das Gras noch braun und platt
   t *= mix(vec3(1.0), vec3(0.76, 0.68, 0.52), smoothstep(0.03, 0.45, snow) * rest);
@@ -184,9 +184,10 @@ Soil soil(vec3 c, vec3 wp, vec3 wn, float dist) {
 #ifndef SOIL_PLAIN
   vec3 dx = dFdx(wp), dy = dFdy(wp); float kF = uSoilB.x * (1.0 - smoothstep(uSoilB.z * 0.3, uSoilB.z, dist)), kC = uSoilB.x * (1.0 - smoothstep(uSoilB.w * 0.35, uSoilB.w, dist));
   if (max(kF, kC) < 0.003) return S;
-  float city = uSoilA.z, dark = 1.0 - smoothstep(0.03, 0.075, lum), bright = smoothstep(0.16, 0.34, lum), warm = (1.0 - green) * smoothstep(1.15, 1.4, c.r / max(c.b, 0.001)) * (1.0 - white), pale = white * (1.0 - green), scree = 1.0 - smoothstep(0.80, 0.93, up);
+  float city = uSoilA.z, dark = 1.0 - smoothstep(0.03, 0.075, lum), bright = smoothstep(0.16, 0.34, lum), warm = (1.0 - green) * smoothstep(1.15, 1.4, c.r / max(c.b, 0.001)) * (1.0 - white), pale = white * (1.0 - green), /* Kern: In der Stadt ist eine schräge Kante am Gehweg noch kein Geröllhang */ scree = 1.0 - mix(smoothstep(0.80, 0.93, up), smoothstep(0.50, 0.72, up), city);
   float grey = max(0.0, 1.0 - green - warm - pale), road = city * (1.0 - scree); float w[8];
   w[0] = wG * (1.0 - 0.7 * dark); w[1] = wG * 0.7 * dark; w[2] = warm * rest * (1.0 - bright); w[5] = (warm * bright + pale * (1.0 - road)) * rest; w[3] = grey * rest * (1.0 - road); w[7] = (grey + pale) * rest * road; w[4] = steep; w[6] = 0.0;
+  /* Kern: Im Ort liegt auf grauem, ebenem Boden festgetretene Erde und kein grober Bruchstein. Der lag als Geröllstreifen zwischen Weg und Fahrbahn */ { float tritt = max(0.75 * smoothstep(0.08, 0.3, city) * (1.0 - scree), 0.95 * uSoilW * smoothstep(0.75, 0.93, up)); w[2] += w[3] * tritt; w[3] *= 1.0 - tritt; }
   /* Hochland der Anden: zwischen den Horsten liegt Grus und Kies, nicht weiche Erde */ { float grus = w[2] * 0.55 * uSoilT; w[2] -= grus; w[3] += grus; }
   // Zwischen dichten Halmen liegt der Boden im Schatten und nimmt deren Farbe an
   vec3 shade = mix(vec3(1.0), vec3(0.36, 0.4, 0.28), uSoilG.w * min(1.0, w[0] + 0.6 * w[1]) * (1.0 - smoothstep(uSoilG.z * 0.5, uSoilG.z, distance(wp.xz, uSoilG.xy))) * (1.0 - smoothstep(8.0, 26.0, dist)));
@@ -196,9 +197,13 @@ Soil soil(vec3 c, vec3 wp, vec3 wn, float dist) {
     shade *= 1.0 + tuftK * m * vec3(0.5, 0.56, 0.36); }
   // Rand des Schnees aus der Nähe: scharf und ausgefranst statt als grauer Schleier
   float edge = (soilNoise(wp.xz * 2.3) - 0.5) * 0.5 + (soilNoise(wp.xz * 9.0) - 0.5) * 0.22;
+  /* Kern: Böschungen und Kanten am Weg tragen oft die Normale des Bodens daneben. Ob eine Fläche steht, sagt deshalb ihre wahre Lage: Von oben aufgelegt, zog sich der Kies an ihnen zu senkrechten Streifen */ vec3 gn = cross(dx, dy); gn /= max(length(gn), 1e-12); bool steht = abs(gn.y) < 0.5; vec3 wq = steht ? gn : wn;
 #if SOIL_LEVEL < 2
-  bool bw = bergWand(wp, wn); vec2 bp = bergAuf(wp, wn, bw), bx = bergAuf(dx, wn, bw), by = bergAuf(dy, wn, bw); // Berg:
+  bool bw = steht || bergWand(wp, wn);
+#else
+  bool bw = steht;
 #endif
+  vec2 bp = bergAuf(wp, wq, bw), bx = bergAuf(dx, wq, bw), by = bergAuf(dy, wq, bw); // Berg:
 #if SOIL_LEVEL == 0
   int top = 0; float best = 0.0; for (int i = 0; i < 8; i++) if (w[i] > best) { best = w[i]; top = i; }
   float sE = mix(snow, smoothstep(0.42, 0.58, snow + edge), kF); if (sE > 0.5) top = 6;
@@ -211,7 +216,7 @@ Soil soil(vec3 c, vec3 wp, vec3 wn, float dist) {
   if (sE > 0.002) { S.albedo = mix(S.albedo, SNOW * soilTex(6, wp.xz, dx.xz, dy.xz, kF, kC), sE); S.rough = mix(aQ, SOIL_ROUGH[6], sE); }
 #else
   vec3 aR = vec3(0.0), aN = vec3(0.0); float aH = 0.0, aQ = 0.0, aW = 0.0;
-  for (int i = 0; i < 8; i++) { if (w[i] < 0.02) continue; vec3 r, n; float h; if (i == 4) soilCliff(wp, wn, dx, dy, kC, r, n, h); else soilFlat(i, wp.xz, dx.xz, dy.xz, kF, kC, r, n, h);
+  for (int i = 0; i < 8; i++) { if (w[i] < 0.02) continue; vec3 r, n; float h; if (i == 4) soilCliff(wp, wn, dx, dy, kC, r, n, h); else soilFlat(i, bp, bx, by, kF, kC, r, n, h);
     float b = w[i] * (0.35 + h); b *= b * b; aR += b * r; aN += b * n; aH += b * h; aQ += b * SOIL_ROUGH[i]; aW += b; }
   if (aW > 0.0) { aR /= aW; aN /= aW; aH /= aW; aQ /= aW; } else { aR = vec3(1.0); aH = 0.5; aQ = 0.95; }
   S.albedo = t * aR * shade; S.rough = aQ; S.snow = 0.0;
@@ -223,6 +228,23 @@ Soil soil(vec3 c, vec3 wp, vec3 wn, float dist) {
 #endif
 #endif
   return S;
+}
+// Im Gebirge übernimmt an Hängen und über der Baumgrenze worldhangglsl.ts. Der Rand ist weich, der übliche Boden rechnet nur, wo er noch zu sehen ist
+#ifdef BERG
+uniform mat4 projectionMatrix;
+// Richtung der gezeichneten Fläche. Aus dFdx(wp) wäre sie voller Körner: Weit weg vom Start der Strecke ist die Stelle in der Welt nur auf etwa einen Zentimeter genau. Die Tiefe des Bildpunkts ist es viel besser, und ihr Kehrwert ist auf jeder Fläche eine Ebene
+vec3 hangFlaeche(vec3 wp) {
+  vec3 v = (viewMatrix * vec4(wp, 1.0)).xyz; vec2 p = vec2(projectionMatrix[0][0], projectionMatrix[1][1]), nd = v.xy * p / -v.z, px = 2.0 * gl_FragCoord.xy / max(nd + 1.0, 0.0001); float t = gl_FragCoord.w;
+  vec2 n = vec2(dFdx(t), dFdy(t)) * p * px * 0.5; vec3 g = (vec4(n, dot(n, nd / p) - t, 0.0) * viewMatrix).xyz; return g * (g.y < 0.0 ? -1.0 : 1.0) / max(length(g), 1e-20); }
+#endif
+Soil soil(vec3 c, vec3 wp, vec3 wn, float dist) {
+#ifdef BERG
+  vec3 dx = dFdx(wp), dy = dFdy(wp), g = hangFlaeche(wp), weich = wn; /* Böschungen neben der Straße tragen weichere Richtungen, als sie steil sind: dort zählt die Fläche selbst */ { float ab = wn.y - g.y; /* nah auch andersherum: Wo zwei Netze fast aufeinander liegen, zeigen beide so dasselbe */ if (abs(ab) > 0.03) wn = normalize(mix(wn, g, smoothstep(0.03, 0.1, abs(ab)) * (ab > 0.0 ? 1.0 : 1.0 - smoothstep(60.0, 120.0, dist)))); } float k = hangStark(wp, wn.y); if (k < 0.004) return soilTal(c, wp, wn, dist);
+  Soil H; hangBoden(c, wp, wn, dist, dx, dy, H.albedo, H.normal, H.rough, H.snow); /* Das Licht folgt halb der weichen Richtung, sonst stünden die Dreiecke einzeln da */ H.normal = normalize(H.normal + (weich - wn) * 0.55); float ewig = soilSnow(wp, wn.y, wn.z) * (1.0 - H.snow); if (ewig > 0.002) { H.albedo = mix(H.albedo, vec3(0.78, 0.82, 0.88), ewig); H.normal = normalize(mix(H.normal, wn, ewig * 0.8)); H.rough = mix(H.rough, 0.6, ewig); H.snow = max(H.snow, ewig); }
+  if (k > 0.996) return H; Soil S = soilTal(c, wp, wn, dist); S.albedo = mix(S.albedo, H.albedo, k); S.normal = normalize(mix(S.normal, H.normal, k)); S.rough = mix(S.rough, H.rough, k); S.snow = mix(S.snow, H.snow, k); return S;
+#else
+  return soilTal(c, wp, wn, dist);
+#endif
 }`;
 type Hooked = Material & { onBeforeCompile: Material['onBeforeCompile']; customProgramCacheKey: () => string };
 /** Macht aus einem Standardmaterial einen Boden: `map` ist das Luftbild (oder `color` die Farbe), dazu kommen Struktur, Relief und Schnee. far: ferne Kacheln ohne Fotos.

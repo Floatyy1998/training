@@ -161,6 +161,7 @@ def kolonnaden(lib, aus):
     M.foto('gelaender', 'white_stucco_02', 1.4, hell=.46, farbe=(1.07, 1., .87), schmutz=.5, var=.1, streifen=.3, kante=0, gitter=(3, .34, .13, .13))
     M.foto('boden', 'large_grey_tiles', 3., hell=.33, farbe=(1.05, 1., .92), schmutz=.4, var=.1, streifen=0)
     M.farbton('glas', (.05, .055, .06), rau=.3, schmutz=.2, var=.1, streifen=.1, kante=0)
+    M.foto('tief', 'white_stucco_02', 4., einfarbig=True, hell=.17, farbe=(1.09, 1., .84), schmutz=.7, var=.12, streifen=.5, kante=0, dreck=(.06, .05, .04))  # Schatten im Inneren der Halle
     lager = {}
     for st in (0, 1, 2):
         B = Teile(M, 'kolonnade%d' % st, st)
@@ -194,6 +195,12 @@ def kolonnaden(lib, aus):
                             N.quader(x - dick * 1.2, y - dick * 1.2, ZS - .5, x + dick * 1.2, y + dick * 1.2, ZS, 'trav', ohne='uo' if k in (1, 2) else 'o')
                         else:
                             N.dreh([(dick * 1.15, 0), (dick * .95, ZS)], 'trav', n=n, mitte=(x, y), zu=False)
+            if st < 2:  # zwischen den Säulen der äußeren Reihe stehen Steinflächen im Schatten: vom Platz aus schließen die vier Reihen das Bild, sonst leuchten die Häuser dahinter durch
+                for i in range(NR - 1):
+                    if i in (NR // 2 - 1, NR // 2):
+                        continue
+                    a, b = (ort(REIHEN[3] - .1, wi[k]) for k in (i, i + 1))
+                    zeig(N, [(*a, .1), (*b, .1), (*b, ZS), (*a, ZS)], (-a[0], (-MY if s > 0 else MY) * 0 - a[1], 0), 'tief')
             nb = (NR - 1, 14, 10)[st]
             w = [math.radians(W0) + math.radians(W1 - W0) * i / nb for i in range(nb + 1)]
             innen, aussen = [ort(RI, a) for a in w], [ort(RA, a) for a in w]

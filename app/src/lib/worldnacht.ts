@@ -58,13 +58,21 @@ const BAUART: Record<string, Bauart> = {
   haengelampe: { ort: [0, -.4, 0], farbe: LED, kopf: .2, licht: 2, weit: 14 }, lampions: { ort: [0, -.28, 0], farbe: ROT, kopf: .2, licht: .5, weit: 5 }, automat: { ort: [0, 1.25, .42], farbe: KALT, kopf: 0, licht: 1.6, weit: 3.2 }, haltestelle: { ort: [0, 2.2, 0], farbe: KALT, kopf: 0, licht: 1.3, weit: 4 }, stand: { ort: [0, 2.1, .3], farbe: WARM, kopf: .07, licht: 1.4, weit: 4 },
 };
 /** In Ost- und Südostasien hängen die Straßenlampen an den Strommasten */ const MASTLAMPE: Bauart = { ort: [0, 5.1, .7], farbe: LED, kopf: .13, licht: 1.8, weit: 13 };
-export const leuchtet = (stueck: string) => stueck in BAUART || stueck === 'mast_beton';
+/** Halbe Länge, halbe Spur der Scheinwerfer, ihre Höhe, Höhe und halbe Spur der Rücklichter (Maße aus scripts/blender/moebel_autos.py) */ const AUTO: Record<string, [number, number, number, number, number]> = { auto_klein: [1.96, .66, .62, .84, 0.72], auto_kombi: [2.24, .64, .74, .86, 0.76], auto_stufe: [2.26, .6, .7, .86, 0.74], auto_hoch: [2.26, .72, .87, 1.02, 0.78], transporter: [2.56, .78, .79, 1.0, 0.83], kei: [1.66, .59, .78, .84, 0.6] };
+/** Jedes siebte Auto am Straßenrand hält nur kurz: Da brennen Abblendlicht und Rücklichter. Vorn ist +z */
+export function autolampen(stueck: string, x: number, y: number, z: number, yaw: number): number[] { const a = AUTO[stueck]; if (!a || wuerfel(x, y, z) > .15) return []; const c = Math.cos(yaw), s = Math.sin(yaw), eine = (q: number, h: number, v: number, f: readonly number[], kopf: number, licht: number, weit: number) => [x + q * c + v * s, y + h, z - q * s + v * c, f[0], f[1], f[2], kopf, licht, weit, .8]; return [-1, 1].flatMap(q => [...eine(q * a[1], a[2], a[0] + .03, LED, .055, 0, 0), ...eine(q * a[4], a[3], -a[0] - .03, [1, .04, .015], .045, 0, 0)]).concat(eine(0, a[2], a[0] + 3.2, LED, 0, 1.5, 6.5), eine(0, a[2], -a[0] - .7, [1, .06, .02], 0, .5, 2.4)); }
+export const leuchtet = (stueck: string) => stueck in BAUART || stueck === 'mast_beton' || stueck in AUTO;
 /** Lampen eines Straßenmöbels an x, y, z, vorn = (sin yaw, cos yaw). stil: Nummer aus worldstyle.ts. In armen und heißen Gegenden hängen noch gelbe Natriumlampen */
 export function moebellampe(stueck: string, x: number, y: number, z: number, yaw: number, stil: number): number[] {
-  const b = stueck === 'mast_beton' && [7, 12, 14, 17, 18].includes(stil) ? MASTLAMPE : BAUART[stueck]; if (!b) return []; const c = Math.cos(yaw), s = Math.sin(yaw), f = stueck === 'laterne_mast' && [9, 10, 13, 17, 18, 19, 20, 21].includes(stil) ? NATRIUM : stueck === 'laterne_mast' && [7, 12, 14].includes(stil) ? KALT : b.farbe;
+  if (stueck in AUTO) return autolampen(stueck, x, y, z, yaw); const b = stueck === 'mast_beton' && [7, 12, 14, 17, 18].includes(stil) ? MASTLAMPE : BAUART[stueck]; if (!b) return []; const c = Math.cos(yaw), s = Math.sin(yaw), f = stueck === 'laterne_mast' && [9, 10, 13, 17, 18, 19, 20, 21].includes(stil) ? NATRIUM : stueck === 'laterne_mast' && [7, 12, 14].includes(stil) ? KALT : b.farbe;
   const eine = (q: number, l: number) => { const [ox, oy, oz] = b.ort; return [x + (ox + q) * c + oz * s, y + oy, z - (ox + q) * s + oz * c, f[0], f[1], f[2], b.kopf, l, b.weit, stueck === 'haengelampe' ? 5.5 : stueck === 'lampions' ? 2.4 : oy]; };
   return stueck === 'lampions' ? [-.95, -.32, .32, .95].flatMap(q => eine(q, b.licht)) : eine(0, b.licht);
 }
+
+/** Lampen auf Brücken und Kaimauern: je Form die Mitten der Gläser (quer, hoch, längs) und ihr Halbmesser */
+const BRUECKE: Record<string, [number, [number, number, number][]]> = { lampe_schinkel: [.17, [[0, 4.65, 0], [.51, 4.02, .51], [-.51, 4.02, .51], [.51, 4.02, -.51], [-.51, 4.02, -.51]]], lampe_doppel: [.17, [[-.52, 3.25, 0], [.52, 3.25, 0]]], lampe_gas: [.18, [[0, 2.5, 0]]] };
+/** lage: je Lampe sieben Zahlen wie in worldbridgebau.ts (x, y, z, Drehung, …) */
+export function brueckenlampen(form: string, lage: ArrayLike<number>): number[] { const B = BRUECKE[form] ?? BRUECKE.lampe_gas, aus: number[] = []; for (let i = 0; i + 7 <= lage.length; i += 7) { const c = Math.cos(lage[i + 3]), s = Math.sin(lage[i + 3]); B[1].forEach(([a, h, b], k) => aus.push(lage[i] + a * c + b * s, lage[i + 1] + h, lage[i + 2] - a * s + b * c, WARM[0], WARM[1] + .04, WARM[2] + .06, B[0], k ? 0 : 2, 12, h + 1)); } return aus; }
 
 /** Lampen, Laternen und Leuchtschilder an Häusern (Teile der Bausätze): was sie sind, nach dem Namen des Teils. art: 1 selbst leuchtende Tafel, 2 Lampe */
 export function hausteil(name: string, kit: string): { art: 0 | 1 | 2; farbe: [number, number, number]; kopf: number; licht: number; weit: number } | null {
@@ -96,6 +104,8 @@ export const wuerfel = (x: number, y: number, z: number) => { const s = Math.sin
 export const KARTE_MAX = 6;
 /** Höhe des Lampenkopfs steht im vierten Kanal: so viele Meter umfasst er rund um die Bezugshöhe */
 export const KARTE_HOCH = 128;
+/** NY2: Viele Lampen auf einem Fleck: Bis KNIE zählt jede voll, darüber nähert sich die Summe weich DECKE, der Farbton bleibt. Ohne das summierten sich am Times Square hundert Leuchttafeln zu weißem Boden */
+const KNIE = 2.1, DECKE = 2.6;
 /** Malt Lampen in ein quadratisches Bild von oben (n x n Felder, 4 Bytes: Wurzel aus dem Licht in rgb, Höhe des nächsten Lampenkopfs in a). x0, z0: Ecke in Metern, feld: Meter je Feld, hoch: Bezugshöhe.
  *  Licht am Boden unter einer Lampe in der Höhe h fällt mit (1 + d²/h²)^-1,5 ab und endet weich bei der Reichweite */
 export function lampenkarte(listen: Iterable<ArrayLike<number>>, n: number, x0: number, z0: number, feld: number, hoch: number, aus = new Uint8Array(n * n * 4), arbeit = new Float32Array(n * n * 4)): Uint8Array {
@@ -104,6 +114,7 @@ export function lampenkarte(listen: Iterable<ArrayLike<number>>, n: number, x0: 
     const staerke = L[i + 7], weit = L[i + 8]; if (staerke <= 0) continue; const u = (L[i] - x0) / feld - .5, v = (L[i + 2] - z0) / feld - .5, r = weit / feld, y = L[i + 1], h2 = Math.max(1.4, L[i + 9]) ** 2, a0 = Math.max(0, Math.ceil(u - r)), a1 = Math.min(n - 1, Math.floor(u + r)), b0 = Math.max(0, Math.ceil(v - r)), b1 = Math.min(n - 1, Math.floor(v + r));
     for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { const d2 = ((a - u) ** 2 + (b - v) ** 2) * feld * feld, q = 1 - d2 / (weit * weit); if (q <= 0) continue; const e = staerke * q * q / Math.pow(1 + d2 / h2, 1.5), k = b * n + a, o = k * 4; arbeit[o] += e * L[i + 3]; arbeit[o + 1] += e * L[i + 4]; arbeit[o + 2] += e * L[i + 5]; const w = d2 / (staerke + .2); if (w < nah[k]) { nah[k] = w; arbeit[o + 3] = y; } }
   }
+  /* NY2: */ for (let o = 0; o < arbeit.length; o += 4) { const m = Math.max(arbeit[o], arbeit[o + 1], arbeit[o + 2]); if (m > KNIE) { const f = (KNIE + (DECKE - KNIE) * (1 - Math.exp((KNIE - m) / (DECKE - KNIE)))) / m; arbeit[o] *= f; arbeit[o + 1] *= f; arbeit[o + 2] *= f; } }
   for (let k = 0; k < n * n; k++) { const o = k * 4; for (let c = 0; c < 3; c++) aus[o + c] = Math.min(255, Math.round(Math.sqrt(Math.min(1, arbeit[o + c] / KARTE_MAX)) * 255)); aus[o + 3] = nah[k] < 1e9 ? Math.max(1, Math.min(255, Math.round((arbeit[o + 3] - hoch) / KARTE_HOCH * 255 + 127.5))) : 0; }
   // Felder ohne Licht übernehmen die Höhe eines Nachbarn: Sonst kippt am Rand jedes Lichtflecks die Höhe zwischen zwei Feldern
   for (let g = 0; g < 2; g++) { const war = aus.slice(); for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) { const o = (b * n + a) * 4 + 3; if (war[o]) continue; const m = Math.max(a ? war[o - 4] : 0, a < n - 1 ? war[o + 4] : 0, b ? war[o - n * 4] : 0, b < n - 1 ? war[o + n * 4] : 0); if (m) aus[o] = m; } }
@@ -114,6 +125,7 @@ export function lampenkarte(listen: Iterable<ArrayLike<number>>, n: number, x0: 
 const QUELLEN = new Map<object, Float32Array>(); let stand = 0;
 export const lampenDazu = (wer: object, l: ArrayLike<number>) => { if (l.length) { QUELLEN.set(wer, Float32Array.from(l)); stand++; } };
 export const lampenWeg = (wer: object) => { if (QUELLEN.delete(wer)) stand++; };
+/** Leben: Lampen fahrender Autos, jedes Bild neu geschrieben von worldverkehrbild.ts, gezeichnet in worldnachtlicht.ts. Je zehn Zahlen: x, y, z, Halbmesser, r, g, b, Kraft, Richtung x und z */ export const FAHRLICHT = { n: 0, max: 200, d: new Float32Array(200 * 10) }; // Leben:
 /** Zählt bei jeder Änderung hoch */ export const lampenstand = () => stand;
 export const lampenlisten = (): Iterable<Float32Array> => QUELLEN.values();
 /** Die nächsten Lampen mit sichtbarem Kopf rund um x, z */
@@ -125,8 +137,10 @@ export function koepfeNah(listen: Iterable<ArrayLike<number>>, x: number, z: num
 // ---------- Programmteile für die Grafikkarte ----------
 /** nachtW: 0 = Lampen, Fensteranteil, Helligkeit der Scheiben, Nacht. 1 = Ecke der Karte x, z, 1 / Kantenlänge, Bezugshöhe. 2 = Ort der Figur, Stärke ihres Lichts. 3 = Ort des Fahrradlichts, Stärke. 4 = seine Richtung, Anstrahlung der Wahrzeichen */
 export const WERTE_ZAHL = 5;
+/** So viele Leuchttafeln spiegeln sich zugleich in der feuchten Straße. nachtR: je drei Vektoren, siehe spiegeln() in worldreklamebild.ts */
+export const SPIEGEL = 8;
 export const NACHT_KOPF = /* glsl */`
-uniform vec4 nachtW[ ${WERTE_ZAHL} ]; uniform sampler2D nachtK;
+uniform vec4 nachtW[ ${WERTE_ZAHL} ]; uniform vec4 nachtR[ ${SPIEGEL * 3} ]; uniform sampler2D nachtK;
 #ifdef NACHT_FLUT
 varying float vNachtHoch;
 #endif
@@ -146,12 +160,21 @@ vec3 nachtFenster( vec3 o, vec2 q, vec4 art ) {
 	if ( g < .34 ) bild = .62 + .14 * sin( q.x * 46.0 + h * 40.0 ) + .16 * sin( q.x * 21.0 + t * 30.0 ); else if ( g < .56 && amt < .5 ) bild = .16 + 1.3 * exp( - 7.0 * dot( q - vec2( .15 + .7 * w, .35 ), q - vec2( .15 + .7 * w, .35 ) ) );
 	return f * hell * bild * nachtW[ 0 ].z * 1.35;
 }
+/** Spiegelbild der Leuchttafeln im feuchten Asphalt: Der Blick wird am Boden gespiegelt und mit jeder Tafel geschnitten. Je weiter die Tafel weg ist, desto länger und weicher der Streifen. Rauer Asphalt zieht ihn zum Fuß der Tafel hin lang */
+float nachtRau( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( nachtZahl( vec3( i, 1.0 ) ), nachtZahl( vec3( i + vec2( 1.0, 0.0 ), 1.0 ) ), f.x ), mix( nachtZahl( vec3( i + vec2( 0.0, 1.0 ), 1.0 ) ), nachtZahl( vec3( i + 1.0, 1.0 ) ), f.x ), f.y ); }
+vec3 nachtNass( vec3 p, vec3 n ) {
+	vec3 s = p - cameraPosition; float w = length( s ); if ( w > 95.0 ) return vec3( 0.0 ); s /= w;
+	float nass = smoothstep( .4, .72, .65 * nachtRau( p.xz * .37 ) + .35 * nachtRau( p.xz * 1.9 + 11.0 ) ), weich = mix( 1.0, .32, nass ), fr = .06 + .94 * pow( clamp( 1.0 + s.y, 0.0, 1.0 ), 5.0 ); vec3 r = normalize( reflect( s, normalize( mix( vec3( 0.0, 1.0, 0.0 ), n, .25 ) ) ) ), l = vec3( 0.0 );
+	for ( int i = 0; i < ${SPIEGEL}; i ++ ) { vec4 a = nachtR[ i * 3 ], b = nachtR[ i * 3 + 1 ]; if ( a.w <= 0.0 ) break; float d = dot( r.xz, b.xy ); if ( d > - .02 ) continue; float t = dot( a.xz - p.xz, b.xy ) / d; if ( t < 0.0 || t > 160.0 ) continue;
+		vec3 q = p + r * t - a.xyz; float u = abs( dot( q.xz, vec2( b.y, - b.x ) ) ), e = .45 + t * .075 * weich, g = .6 + t * .3 * weich; l += nachtR[ i * 3 + 2 ].rgb * a.w * smoothstep( b.z + e, b.z - e, u ) * ( q.y > 0.0 ? smoothstep( b.w + g, b.w - g, q.y ) : min( 1.0, exp( ( q.y + b.w ) / ( 1.2 + t * .2 * weich ) ) ) ); }
+	return l * fr * ( .5 + 1.5 * nass ) * smoothstep( 95.0, 60.0, w );
+}
 /** Licht aller Lampen an einer Stelle, dazu das Licht um die Figur und vorn am Rad */
 vec3 nachtLicht( vec3 p, vec3 n ) {
 	vec3 l = vec3( 0.0 ); vec2 u = ( p.xz - nachtW[ 1 ].xy ) * nachtW[ 1 ].z, r = min( u, 1.0 - u ); float rand = smoothstep( 0.0, .1, min( r.x, r.y ) );
 	if ( rand > 0.0 ) { vec4 k = textureLod( nachtK, u, 0.0 ); if ( k.a > .002 ) { float d = p.y - ( ( k.a - .5 ) * ${KARTE_HOCH}.0 + nachtW[ 1 ].w ); l = k.rgb * k.rgb * ( ${KARTE_MAX}.0 * nachtW[ 0 ].x * rand * ( d > 0.0 ? exp( - d * 1.3 ) : 1.0 + .5 * smoothstep( - 4.0, - .5, d ) ) * ( .2 + .8 * max( n.y, 0.0 ) + .5 * ( 1.0 - abs( n.y ) ) ) ); } }
 	vec3 v = p - nachtW[ 2 ].xyz; float e = dot( v, v ); if ( e < 90.0 ) l += vec3( 1.0, .84, .66 ) * nachtW[ 2 ].w * ( .55 + .45 * n.y ) * pow( 1.0 - e / 90.0, 2.0 ) / ( 1.0 + .3 * e );
-	if ( nachtW[ 3 ].w > 0.0 ) { v = p - nachtW[ 3 ].xyz; e = length( v ); if ( e < 45.0 ) { v /= max( e, .1 ); float c = dot( v, nachtW[ 4 ].xyz ); l += vec3( .95, .97, 1.0 ) * nachtW[ 3 ].w * ( smoothstep( .8, .99, c ) + .1 * smoothstep( .3, .9, c ) ) * ( .12 + max( 0.0, - dot( n, v ) ) ) * ( 1.0 - e / 45.0 ) / ( 1.0 + .02 * e * e ) * 1.4; } }
+	if ( nachtW[ 3 ].w > 0.0 ) { v = p - nachtW[ 3 ].xyz; e = length( v ); if ( e < 60.0 ) { v /= max( e, .1 ); float c = dot( v, nachtW[ 4 ].xyz ); /* Kegel: helle Mitte, deutlicher Rand, ringsum etwas Streulicht. Am Boden streift das Licht, deshalb zählt der Winkel zur Fläche nur zum Teil */ l += vec3( 1.0, .97, .9 ) * nachtW[ 3 ].w * ( smoothstep( .945, .972, c ) * ( .55 + .9 * smoothstep( .97, .998, c ) ) + .07 * smoothstep( .5, .945, c ) ) * ( .3 + .7 * max( 0.0, - dot( n, v ) ) ) * ( 1.0 - e / 60.0 ) / ( 1.0 + .0045 * e * e ) * 1.5; } }
 	return l;
 }`;
 /** Hinter lights_fragment_end jedes beleuchteten Materials. Am Tag bleibt der Zweig zu und das Bild gleicht dem alten Bildpunkt für Bildpunkt */
@@ -159,8 +182,13 @@ export const NACHT_ENDE = /* glsl */`
 if ( nachtW[ 0 ].w > 0.0 ) {
 	vec3 nachtN = ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz, nachtP = cameraPosition - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz;
 	reflectedLight.directDiffuse += diffuseColor.rgb * RECIPROCAL_PI * nachtLicht( nachtP, nachtN );
+	if ( nachtR[ 0 ].w > 0.0 && nachtN.y > .85 ) reflectedLight.directDiffuse += nachtNass( nachtP, nachtN ) * smoothstep( .85, .95, nachtN.y );
 #ifdef NACHT_FLUT
 	reflectedLight.directDiffuse += diffuseColor.rgb * vec3( 1.0, .66, .36 ) * ( nachtW[ 4 ].w * ( .22 + .78 * exp( - max( vNachtHoch, 0.0 ) / 13.0 ) ) * ( .1 + .9 * ( 1.0 - max( nachtN.y, 0.0 ) ) ) * ( .74 + .26 * sin( ( nachtP.x + nachtP.z ) * .9 ) * exp( - max( vNachtHoch, 0.0 ) / 9.0 ) ) );
+#endif
+#ifdef NACHT_SCHEIBE /* Shibuya: Glasfassaden der Wahrzeichen (worldmark.ts). Felder je Kachel, Oberkante und Unterkante der Scheibe im Feld; Läden leuchten alle */
+	{ vec4 sA = NACHT_SCHEIBE; /* Bilder liegen mit v nach oben */ vec2 sZ = vec2( vMapUv.x, - vMapUv.y ) * sA.xy, sF = fract( sZ ), sW = max( fwidth( sZ ), vec2( 1e-4 ) ); float sI = mix( step( .04, sF.x ) * step( sF.x, .96 ) * step( sA.z, sF.y ) * step( sF.y, sA.w ), .9 * ( sA.w - sA.z ), smoothstep( .35, .9, max( sW.x, sW.y ) ) ); sZ = floor( sZ );
+	totalEmissiveRadiance += sA.x < 4.0 ? diffuseColor.rgb * vec3( 1.0, .9, .74 ) * nachtW[ 0 ].z * 2.4 : sI * nachtFenster( vec3( sZ.x * 3.0 + 1.0, sZ.y * 3.1, sZ.x + 40.0 ), vec2( sF.x, 1.0 - clamp( ( sF.y - sA.z ) / ( sA.w - sA.z ), 0.0, 1.0 ) ), vec4( .42, .7, .6, 0.0 ) ); }
 #endif
 #ifdef NACHT_KLOTZ
 	{ vec2 kZ = floor( vMapUv ), kF = fract( vMapUv ), kW = max( fwidth( vMapUv ), vec2( 1e-4 ) ); float kI = mix( step( .35, kF.x ) * step( kF.x, .65 ) * step( .31, kF.y ) * step( kF.y, .76 ), .135, smoothstep( .35, .9, max( kW.x, kW.y ) ) );

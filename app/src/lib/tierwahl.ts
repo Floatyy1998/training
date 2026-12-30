@@ -14,7 +14,10 @@ export const ART_NAME: Record<Haustier, string> = { hund: 'Hund', lama: 'Lama', 
 export const RASSEN: Rasse[] = [
   { id: 'labrador', name: 'Labrador', farben: [{ id: 'gelb', name: 'Hellgelb' }, { id: 'schoko', name: 'Schokobraun' }, { id: 'schwarz', name: 'Schwarz' }] },
 ];
-export const LAMAFARBEN: Farbe[] = [{ id: 'rotbraun', name: 'Rotbraun' }, { id: 'weiss', name: 'Weiß' }, { id: 'sattel', name: 'Braun-weiß' }, { id: 'vornweiss', name: 'Schwarz-weiß' }, { id: 'vornweissbraun', name: 'Weiß-braun' }];
+/** Alle Felle aus public/models/tiere/lama.json, der Test vergleicht beides. Kurze Namen, sie stehen unter kleinen Bildern */
+export const LAMAFARBEN: Farbe[] = [{ id: 'rotbraun', name: 'Rotbraun' }, { id: 'weiss', name: 'Weiß' }, { id: 'creme', name: 'Creme' }, { id: 'dunkelbraun', name: 'Dunkelbraun' }, { id: 'grau', name: 'Silbergrau' }, { id: 'schwarz', name: 'Schwarz' }, { id: 'vornweissbraun', name: 'Braune Platten' }, { id: 'sattel', name: 'Heller Hals' }, { id: 'vornweiss', name: 'Vorn weiß' }, { id: 'hintenweiss', name: 'Helle Keulen' }, { id: 'gesichtweiss', name: 'Weißes Gesicht' }, { id: 'blesse', name: 'Weiße Kehle' }, { id: 'flecken', name: 'Weiße Blesse' }, { id: 'fleck', name: 'Rückenfleck' }];
+/** Felle, die es nicht mehr gibt, und das ähnlichste von heute. Gespeicherte Wahlen und ältere Fassungen bei Freunden können sie noch schicken */
+const FRUEHER: Record<string, string> = { gescheckt: 'vornweissbraun', wildfarben: 'creme' };
 /** Leinenfarben, passend zum Rest der Seite und ohne Grün */
 export const BAENDER: { farbe: string; name: string }[] = [{ farbe: '#a3222b', name: 'Rot' }, { farbe: '#24508f', name: 'Blau' }, { farbe: '#d0742c', name: 'Orange' }, { farbe: '#c9a227', name: 'Gelb' }, { farbe: '#6a3d78', name: 'Violett' }, { farbe: '#7a4b2a', name: 'Lederbraun' }, { farbe: '#22252b', name: 'Schwarz' }];
 export const NAME_MAX = 20, TIER_MAX = 160;
@@ -38,7 +41,7 @@ export function schreibTier(t: Begleittier): string { const band = HEX.test(t.ba
 export function liesTier(s: unknown): Begleittier | null {
   if (typeof s !== 'string' || s.length > TIER_MAX) return null; const m = TIERFORM.exec(s); if (!m) return null; const art = m[1] as Haustier; let name = '';
   try { name = nameRein(decodeURIComponent(m[4])); } catch { return null; }
-  return { art, variante: varianteOk(art, m[2]) ? m[2] : art === 'hund' && RASSEN.some(r => r.id === m[2].split('-')[0]) ? m[2].split('-')[0] : standard(art).variante, band: '#' + m[3], name };
+  return { art, variante: varianteOk(art, m[2]) ? m[2] : art === 'lama' && Object.hasOwn(FRUEHER, m[2]) ? FRUEHER[m[2]] : art === 'hund' && RASSEN.some(r => r.id === m[2].split('-')[0]) ? m[2].split('-')[0] : standard(art).variante, band: '#' + m[3], name };
 }
 export const tierOk = (s: unknown): s is string => liesTier(s) !== null;
 /** Welches Modell und welche Farbe geladen wird */

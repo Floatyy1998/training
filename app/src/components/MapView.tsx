@@ -4,6 +4,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { useEffect, useRef, useState } from 'react';
 import { at, length, type Track } from '../lib/geo';
 import { pick, REGIONS, SATELLITE, satellite, tile, type Region } from '../lib/imagery';
+import { creditHtml } from '../lib/aerial';
 import { gradeColor } from '../lib/metrics';
 import { load, save } from '../lib/store';
 import { PATHS } from './ui';
@@ -78,7 +79,7 @@ export default function MapView({ track, pins = [], follow, className = '', inse
     m.on('styleimagemissing', e => { if (!m.hasImage(e.id)) m.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
     m.on('style.load', () => {
       s.swap = false;
-      m.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Gelände: Mapzen, SRTM, EU-DEM' });
+      m.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: '<a href="/quellen#gelaende" target="_blank">Gelände: Mapzen u. a.</a>' });
       const layers = m.getStyle().layers, symbol = layers.find(l => l.type === 'symbol')?.id;
       if (s.look === 'luft') {
         for (const l of layers) {
@@ -137,7 +138,7 @@ export default function MapView({ track, pins = [], follow, className = '', inse
   useEffect(() => {
     const m = map.current; if (!m || !ready || s.swap || look !== 'luft' || !m.getLayer('sat') || !sharp || sharp.track !== track) return;
     for (const r of sharp.regions) if (!m.getSource('luft-' + r.id)) {
-      m.addSource('luft-' + r.id, { type: 'raster', tiles: [`luft://${r.id}/{z}/{x}/{y}`], tileSize: 256, minzoom: 11, maxzoom: r.max, bounds: r.box, attribution: r.credit });
+      m.addSource('luft-' + r.id, { type: 'raster', tiles: [`luft://${r.id}/{z}/{x}/{y}`], tileSize: 256, minzoom: 11, maxzoom: r.max, bounds: r.box, attribution: creditHtml(r.credit) });
       m.addLayer({ id: 'luft-' + r.id, type: 'raster', source: 'luft-' + r.id, minzoom: 11, paint: { 'raster-fade-duration': 250, 'raster-saturation': .08 } }, 'shade');
     }
   }, [sharp, ready, look, track]);

@@ -18,6 +18,14 @@ const kante = (a: P2, b: P2): P2 => { const x = b[0] - a[0], y = b[1] - a[1], s 
 /** Umriss in der Welt, so weit nach außen gerückt */
 export function ringVon(b: Becken, rand = 0): P2[] { const U = umriss(b.l + rand * 2, b.b + rand * 2, 24), [ax, az] = b.b > b.l ? [-b.az, b.ax] : [b.ax, b.az]; return U.map(({ p: [u, v] }) => [b.x + u * ax - v * az, b.z + u * az + v * ax]); }
 
+/** Was um die Becken steht: grüne Stühle im Kreis wie in den Tuilerien, in der Mitte ein Wasserstrahl. Serienteile wie bei den Brücken: x, y, z, Drehung, Länge, Höhe, Neigung */
+export function beckenKram(liste: Becken[], stufe: number, frei: (x: number, z: number) => boolean): { form: string; ton: [number, number, number]; lage: Float32Array }[] {
+  const stuhl: number[] = [], liege: number[] = [], strahl: number[] = [], wuerfel = (n: number) => { let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); h = Math.imul(h ^ h >>> 13, 0xc2b2ae35); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
+  for (const b of liste) { const r = Math.max(b.l, b.b) / 2; if (Math.min(b.l, b.b) < 10) continue; const h = Math.min(6.5, r * .32); strahl.push(b.x, b.y + RAND.hoch - RAND.wasser, b.z, 0, h / 6.5, h / 5.5, 0); if (!stufe) continue;
+    const saat = Math.round(b.x * 7 + b.z * 13), R = ringVon(b, 2.1), n = R.length; let nr = 0; for (let i = 0; i < n; i++) { const [ax, az] = R[i], [cx, cz] = R[(i + 1) % n], l = Math.hypot(cx - ax, cz - az), k = Math.floor(l / 1.15); for (let q = 0; q < k; q++) { nr++; const u = wuerfel(saat + nr * 5); /* in Gruppen, dazwischen Lücken */ if (wuerfel(saat + (nr >> 2) * 977) > .74 || u > .9) continue; const t = (q + .5 + (wuerfel(saat + nr * 11) - .5) * .5) / k, aus = wuerfel(saat + nr * 17) * 2.6 - .6, x0 = ax + (cx - ax) * t, z0 = az + (cz - az) * t, d = Math.hypot(x0 - b.x, z0 - b.z), x = x0 + (x0 - b.x) / d * aus, z = z0 + (z0 - b.z) / d * aus; if (!frei(x, z)) continue; /* Blick zum Wasser, jeder etwas anders gerückt */ const w = Math.atan2(b.x - x, b.z - z) + (wuerfel(saat + nr * 23) - .5) * 1.5; (wuerfel(saat + nr * 29) < .4 ? liege : stuhl).push(x, b.y, z, w, 1, 1, 0); } } }
+  return ([['parkstuhl', stuhl], ['parkliege', liege], ['strahl', strahl]] as const).filter(q => q[1].length).map(([form, l]) => ({ form, ton: [1, 1, 1], lage: Float32Array.from(l) }));
+}
+
 export type Beckennetz = { rand: Sheet | null; wasser: { pos: Float32Array; norm: Float32Array; uv: Float32Array; idx: Uint32Array } | null };
 /** origin: Bezugspunkt der Belagsbilder wie im Straßennetz. ton: Farbe des Steins */
 export function beckenNetz(liste: Becken[], fein: number, origin: P2, mat = 7, ton: [number, number, number] = [1.05, 1, .9]): Beckennetz {

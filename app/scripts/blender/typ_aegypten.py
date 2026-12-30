@@ -10,6 +10,7 @@ from mark import Mal, argumente  # noqa: E402
 from mark_figur import netzhaut  # noqa: E402
 
 R = math.radians
+LICHT = [1.55, 1.34, 1.02]  # warmes Streulicht vom Sandboden, siehe mark_luxor.py
 
 
 def _spiegel(l):
@@ -353,7 +354,7 @@ def sphinx(kopf):
             oben = {'mensch': lambda c: (c[:, 2] > hs + 1.0) & (c[:, 1] > .45), 'widder': lambda c: (c[:, 1] > .55 * k) & (c[:, 2] > hs + .42 * k), 'rest': None}[kopf]
             N.aus(M.dezimiere(ob, (3000, 760, 100)[st], 'l%d' % st, (oben, (.52, .5, .4)[st]) if oben else None), 'stein')
             M.stufe(st, [N, soc[st]], quelle=[ob, M.objekt([soc[0]], 'sockelfein')], kaefig=(.03, .07, .20)[st])
-        M.fertig(b=1.3 if kopf == 'widder' else 1.1, t=4.0 if kopf == 'widder' else 3.05, h=hs + (1.86 * k if kopf != 'rest' else .95), vorn='y', gleich=True)
+        M.fertig(licht=LICHT, b=1.3 if kopf == 'widder' else 1.1, t=4.0 if kopf == 'widder' else 3.05, h=hs + (1.86 * k if kopf != 'rest' else .95), vorn='y', gleich=True)
     return bau
 
 
@@ -370,7 +371,7 @@ def leer(lib, aus):
         N = M.netz('block%d' % st)
         N.aus(M.dezimiere(ob, (620, 200, 48)[st], 'b%d' % st), 'sockel')
         M.stufe(st, [N], quelle=[ob], kaefig=(.03, .07, .15)[st])
-    M.fertig(b=1.12, t=3.06, h=1.1, vorn='y', gleich=True)
+    M.fertig(licht=LICHT, b=1.12, t=3.06, h=1.1, vorn='y', gleich=True)
 
 
 def saeule(gross):
@@ -381,7 +382,7 @@ def saeule(gross):
         fein = M.objekt([saeulenform(M, 'fein', 0, gross, True)], 'urbild')
         for st in (0, 1, 2):
             M.stufe(st, [netze[st]], quelle=[fein], kaefig=(.06, .16, .4)[st])
-        M.fertig(b=4.8 if gross else 3.7, t=4.8 if gross else 3.7, h=20.9 if gross else 14.45, vorn='y', gleich=True)
+        M.fertig(licht=LICHT, b=4.8 if gross else 3.7, t=4.8 if gross else 3.7, h=20.9 if gross else 14.45, vorn='y', gleich=True)
     return bau
 
 
@@ -397,7 +398,7 @@ def ramses(lib, aus):
         N = M.netz('k%d' % st)
         N.aus(M.dezimiere(ob, (4200, 1000, 150)[st], 'k%d' % st), 'granit')
         M.stufe(st, [N], quelle=[ob], kaefig=(.08, .2, .5)[st])
-    M.fertig(b=3.3, t=4.7, h=9.45, vorn='y', gleich=True)
+    M.fertig(licht=LICHT, b=3.3, t=4.7, h=9.45, vorn='y', gleich=True)
 
 
 def obelisk(lib, aus):
@@ -416,7 +417,7 @@ def obelisk(lib, aus):
     fein = M.objekt([ganz('fein', 0, True)], 'urbild')
     for st in (0, 1, 2):
         M.stufe(st, [ganz('o%d' % st, st)], quelle=[fein], kaefig=(.05, .1, .25)[st])
-    M.fertig(b=3.9, t=3.9, h=25., vorn='y', gleich=True)
+    M.fertig(licht=LICHT, b=3.9, t=3.9, h=25., vorn='y', gleich=True)
 
 
 ALLE = {'sphinx_mensch': sphinx('mensch'), 'sphinx_widder': sphinx('widder'), 'sphinx_rest': sphinx('rest'), 'sphinx_sockel': leer, 'saeule_papyrus_gross': saeule(True), 'saeule_papyrus_klein': saeule(False), 'koloss_sitz': ramses, 'obelisk_aegypten': obelisk}

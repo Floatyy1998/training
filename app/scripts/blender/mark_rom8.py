@@ -215,7 +215,7 @@ def treppe(B, a, b, z, stufen, tief, mat, wange=0.):
         B.N.flaeche([P(u, TIEF, tief), P(u, 0, tief), P(u, z, 0), P(u, TIEF, 0)][::s], mat)
 
 
-def baue(kennung, name, wikidata, lat, lon, nord, lib, aus, mats, form, grund, eigen=None, sicht=1500., atlas=(1024, 512, 256), gross=2., schritt=None, kaefig=(.2, .5, 1.), saat=5):
+def baue(kennung, name, wikidata, lat, lon, nord, lib, aus, mats, form, grund, eigen=None, sicht=1500., atlas=(1024, 512, 256), gross=2., schritt=None, kaefig=(.2, .5, 1.), saat=5, **mehr):
     M = MalS(kennung, lib, aus, name=name, gross=gross, atlas=atlas)
     stoffe(M, mats)
     M.winkel = 50.
@@ -224,7 +224,7 @@ def baue(kennung, name, wikidata, lat, lon, nord, lib, aus, mats, form, grund, e
         form(B)
         M.stufe(st, B.N, kaefig=kaefig[st])
     w = welt(lat, lon, nord)
-    M.fertig(lat, lon, nord, wikidata=wikidata, name_lokal=name, sicht=sicht, grund=[w(*p) for p in grund], **({'eigen': [[w(*p) for p in e] for e in eigen]} if eigen else {}))
+    M.fertig(lat, lon, nord, wikidata=wikidata, name_lokal=name, sicht=sicht, grund=[w(*p) for p in grund], **mehr, **({'eigen': [[w(*p) for p in e] for e in eigen]} if eigen else {}))
 
 
 # ---------- Maxentiusbasilika: drei kassettierte Tonnen der Nordseite, Rückwand mit zwei Reihen Bogenfenstern, Apsis ----------
@@ -297,7 +297,28 @@ def maxentius_form(B):
             zeig(N, [(x - l, MY0 - va, za), (x + l, MY0 - va, za), (x + l, MY0 - vb, zb), (x - l, MY0 - vb, zb)], (0, -.2, 1) if vb < va else (0, -1, -.5), 'guss')
     for x, s in ((x0, -1), (x1, 1)):  # Stirnseiten: das rohe Gusswerk
         a, b = ((x, MY0), (x, MY1))[::s]
-        N.flaeche([(*a, TIEF), (*b, TIEF), (*b, MO), (*a, MO)], 'guss')
+        if st == 2:
+            N.flaeche([(*a, TIEF), (*b, TIEF), (*b, MO), (*a, MO)], 'ziegel')
+            continue
+        # Nach dem Foto des Nordwestendes: unten Ziegelschale bis zum Gurt, darüber zurückgesetzt, oben ausgebrochen bis aufs Gusswerk, zwei Strebepfeiler, Reihen von Rüstlöchern
+        P, L, n = B.lage(a, b), MY1 - MY0, (11, 5)[st]
+        bruch = [(L * i / n, (0 if i in (0, n) else r.uniform(-1.4, 1.4)) + 20.5 + 3.5 * math.sin(3.1 * i / n)) for i in range(n + 1)]
+        N.flaeche([P(0, TIEF, .5), P(L, TIEF, .5), P(L, 12.6, .5), P(0, 12.6, .5)], 'ziegel')
+        N.flaeche([P(0, 12.6, .5), P(L, 12.6, .5), P(L, 13., .1), P(0, 13., .1)], 'guss')
+        for (u0, h0), (u1, h1) in zip(bruch, bruch[1:]):
+            N.flaeche([P(u0, 13., .1), P(u1, 13., .1), P(u1, h1, .1), P(u0, h0, .1)], 'ziegel')
+            N.flaeche([P(u0, h0, .1), P(u1, h1, .1), P(u1, h1 + .3, -.35), P(u0, h0 + .3, -.35)], 'guss')
+            N.flaeche([P(u0, h0 + .3, -.35), P(u1, h1 + .3, -.35), P(u1, MO, -.35), P(u0, MO, -.35)], 'guss')
+        for u in (0, L):
+            zeig(N, [P(u, TIEF, .5), P(u, 12.6, .5), P(u, 13., .1), P(u, 13., 0), P(u, TIEF, 0)], tuple(q - o for o, q in zip(P(L / 2, 0, 0), P(u, 0, 0))), 'ziegel')
+        for u0, u1, h in ((3.2, 5.6, 17.5), (14.6, 17.2, 15.8)):
+            B.kasten(a, b, u0, u1, TIEF, h, 0, 1.5, 'ziegel')
+        for z in ((4.2, 8.4, 11.4, 15.2, 18.4) if st == 0 else ()):
+            v = .52 if z < 12.6 else .12
+            for i in range(9):
+                u = 1.2 + i * 2.35 + r.uniform(-.3, .3)
+                if not (3. < u + .3 and u < 5.8 or 14.4 < u + .3 and u < 17.4) and u < L - .5:
+                    N.flaeche([P(u, z, v), P(u + .3, z, v), P(u + .3, z + .32, v), P(u, z + .32, v)], 'dunkel')
     deckel(N, rechteck(x0, MY0, x1, MY1), MO, 'guss')
     n = (24, 10, 3)[st]
     p, h = zacken(B, (x1 - .8, MY1 - .85), (x0 + .8, MY1 - .85), MO + .9, n, .5 if st < 2 else 0)
@@ -345,7 +366,7 @@ def maxentius_form(B):
 
 def maxentius(lib, aus):
     baue('basilica-of-maxentius', 'Basilica di Massenzio', 'Q371921', 41.891828, 12.488353, 22.7, lib, aus, 'ziegel bogen guss kalk dunkel', maxentius_form,
-         [(-49, 13.5), (37, 13.5), (37, 36.5), (8.5, 37), (0, 46), (-12, 46), (-20.5, 37), (-49, 36.5)], [rechteck(-57, -40, 58, 42)], sicht=2200., atlas=(2048, 1024, 256), gross=4., kaefig=(.3, .7, 1.4))
+         [(-49, 13.5), (37, 13.5), (37, 36.5), (8.5, 37), (0, 46), (-12, 46), (-20.5, 37), (-49, 36.5)], [rechteck(-57, -40, 58, 42)], sicht=2200., atlas=(2048, 1024, 256), gross=4., kaefig=(.3, .7, 1.4), front=22.7, licht=[2.4, 2.3, 2.1])
 
 
 # ---------- Drei Säulen des Tempels der Venus Genetrix ----------

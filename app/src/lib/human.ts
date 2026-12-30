@@ -3,7 +3,7 @@
 // jede Ecke des Körpers weiß, wie weit sie am Arm (Rot) oder am Bein (Grün) liegt und ob sie zum Rumpf gehört (Blau). So kosten Farben und Schnitte
 // nichts beim Laden. Läufer bekommen aufgezeichnete Bewegungen, Radfahrer werden jedes Bild neu aufs Rad gesetzt. Vorn ist +z, links +x
 import { weltdatei } from './weltquelle.ts';
-import { AnimationClip, AnimationMixer, Bone, BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, Group, ImageBitmapLoader, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, NoColorSpace, Quaternion, QuaternionKeyframeTrack, SRGBColorSpace, Skeleton, SkinnedMesh, Texture, TextureLoader, Vector2, Vector3, Vector4, VectorKeyframeTrack, type Camera, type InterleavedBufferAttribute, type Material, type Object3D } from 'three';
+import { AnimationClip, AnimationMixer, Bone, BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, Group, ImageBitmapLoader, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, NoColorSpace, Quaternion, QuaternionKeyframeTrack, SRGBColorSpace, Skeleton, SkinnedMesh, Sphere, Texture, TextureLoader, Vector2, Vector3, Vector4, VectorKeyframeTrack, type Camera, type InterleavedBufferAttribute, type Material, type Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Bildlader, packtBilder } from './bildlader';
 import { decode, gender, type Look } from './look';
@@ -12,8 +12,8 @@ import { einmal, holeJson, nochmal } from './adresse.ts';
 
 /** Maße des Rads in Metern, auf die Rad und Fahrer gemeinsam bauen: Achsen, Tretlager, Kurbel, Sattel und Griff an den Bremshebeln */
 export const FIT = { rear: -.5, front: .53, wheel: .34, bbY: .275, bbZ: -.095, crank: .1725, pedalX: .118, saddleY: .93, saddleZ: -.31, hoodX: .2, hoodY: .962, hoodZ: .462 };
-/** Ab dieser Entfernung zur Kamera reicht das vereinfachte Netz, darunter wird wieder das volle gezeigt */
-export const FAR = { out: 62, back: 54 };
+/** Ab dieser Entfernung zur Kamera (out) reicht das vereinfachte Netz, unter back wird wieder das volle gezeigt. Je Grafikstufe, damit eine Gruppe von Freunden auf schwachen Rechnern wenig kostet. Die eigene Figur steht rund 5 m vor der Kamera und bleibt fein */
+export const FAR: readonly { out: number; back: number }[] = [{ out: 6.6, back: 6 }, { out: 8, back: 7 }, { out: 16, back: 14 }, { out: 40, back: 35 }];
 
 /** crank: Winkel der Kurbel, damit die Füße auf den Pedalen bleiben. far: ob gerade das vereinfachte Netz gezeigt wird */
 export type Body = { root: Object3D; update: (dt: number, v: number, crank: number) => void; dispose: () => void; readonly far: boolean; /** Eine Hand hält etwas (Leine), nur beim Laufen. null: beide Arme schwingen */ halt: (h: Halt | null) => void; /** Mitte der geschlossenen Hand im Raum der Figur nach dem letzten update */ hand: (seite: 1 | -1, out: Vector3) => Vector3 };
@@ -31,6 +31,8 @@ type Base = { hips: Object3D; rest: Map<string, Rest>; clips: Record<string, Ani
 type U = Record<string, { value: unknown }>;
 
 const DIR = weltdatei('models/people/');
+/** Kugel um die ganze Figur in jeder Haltung: Wer hinter der Kamera ist, wird nicht gezeichnet */
+const RAUM = new Sphere(new Vector3(0, .95, 0), 1.35);
 const X = new Vector3(1, 0, 0), ID = new Quaternion(), ONE = new Matrix4(), tq = new Quaternion(), ta = new Vector3(), tb = new Vector3();
 const SIDES = ['Left', 'Right'], LIMB = ['Shoulder', 'Arm', 'ForeArm', 'Hand', 'UpLeg', 'Leg', 'Foot'], TRUNK = ['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head'];
 /** Welcher Knochen am Ende eines Glieds ansetzt: daraus ergibt sich, wohin das Glied zeigt */
@@ -42,7 +44,7 @@ const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 let AUTO: Tier | null = null;
 /** Grafikstufe, wenn der Aufrufer keine nennt: die gewählte, sonst aus dem Gerät geschätzt */
 export function autoTier(): Tier {
-  if (AUTO !== null) return AUTO; const c = tierChoice(); if (c !== 'auto') return AUTO = c;
+  const c = tierChoice(); if (c !== 'auto') return c; if (AUTO !== null) return AUTO; // die Wahl kann sich in der Welt ändern, die Schätzung nicht
   let gl: WebGLRenderingContext | WebGL2RenderingContext | null = null; try { const cv = document.createElement('canvas'); gl = cv.getContext('webgl2') ?? cv.getContext('webgl'); } catch { /* ohne Grafik: vorsichtig schätzen */ }
   const t = guessTier(device(gl)); gl?.getExtension('WEBGL_lose_context')?.loseContext(); return AUTO = t;
 }
@@ -247,6 +249,11 @@ function fitOf(id: string, parts: Part[], eye: Vector3, top: number): Fit {
   FITS.set(id, f = { brow: clamp(brow, -.005, .035), temple: clamp(temple, .058, .085), wide: clamp(wide, .066, .09), back: clamp(back, -.24, -.15), top: clamp(top - eye.y, .1, .135) }); return f;
 }
 
+/** Um wie viel eine Kappe (Mitte cy, cz, Halbachsen rx, ry, rz) wachsen muss, damit weder Schädel noch Frisur hindurchstoßen */
+function platz(parts: Part[], cy: number, cz: number, rx: number, ry: number, rz: number): number {
+  let m = 1; for (const p of parts) { if (p.mat !== 'head') continue; const a = p.geo.getAttribute('position'); for (let i = 0; i < a.count; i++) { const y = (a.getY(i) - cy) / ry; /* Ein Dutt am Hinterkopf darf hinausstehen */ if (y > (a.getZ(i) > cz - rz * .5 ? .12 : .55)) m = Math.max(m, 1.02 * Math.hypot(a.getX(i) / rx, y, (a.getZ(i) - cz) / rz)); } } return Math.min(1.16, m);
+}
+
 /** Eine Figur. look: das gewählte Aussehen (Text aus dem Profil oder fertig gelesen), sonst die Figur für Unentschlossene in der Farbe des Sportlers.
  *  tier: Grafikstufe aus worldtier.ts. Stufe 0 und 1 laden halb so große Bilder, Stufe 0 verzichtet auf die Feinstruktur der Haut.
  *  Kommt später, weil Netze und Bilder erst geladen werden. Jeder Mensch wird nur geladen, wenn er auch gebraucht wird */
@@ -269,17 +276,17 @@ export async function human(sport: 'bike' | 'run', color: string, ghost: boolean
   const mats: Record<string, Material> = ghost ? { body: shade!, extra: shade!, head: shade! } : { body: clothMat(pics[0], pics[1], u), extra: clothMat(pics[2], pics[3], u), head: headMat(pics[4], pics[5], uh), hair: hairMat(pics[6], uhair) };
   own.push(...new Set(Object.values(mats)));
   /** Hängt ein Netz an die Knochen dieser Figur */
-  const hang = (p: Part): SkinnedMesh | null => { const mat = mats[p.mat]; if (!mat) return null; const m: SkinnedMesh = new SkinnedMesh(p.geo, mat); m.name = p.mat; m.castShadow = !ghost; m.frustumCulled = false; root.add(m); const sk = new Skeleton(p.joints.map(n => (B.get(n) ?? B.get('Head')!) as Bone), p.joints.map(n => (Bs.rest.get(n) ?? Bs.rest.get('Head')!).inv)); m.bind(sk, ONE); own.push(sk);
+  const hang = (p: Part): SkinnedMesh | null => { const mat = mats[p.mat]; if (!mat) return null; const m: SkinnedMesh = new SkinnedMesh(p.geo, mat); m.name = p.mat; m.castShadow = !ghost; m.boundingSphere = RAUM.clone(); root.add(m); const sk = new Skeleton(p.joints.map(n => (B.get(n) ?? B.get('Head')!) as Bone), p.joints.map(n => (Bs.rest.get(n) ?? Bs.rest.get('Head')!).inv)); m.bind(sk, ONE); own.push(sk);
     // Der Geist ist durchscheinend. Damit man nicht in ihn hineinsieht (Zähne, Rückseite), legt ein unsichtbares Abbild vorher fest, was vorn liegt
-    if (veil) { const d: SkinnedMesh = new SkinnedMesh(p.geo, veil); d.bind(sk, ONE); d.frustumCulled = false; d.renderOrder = 1; m.renderOrder = 2; m.add(d); }
+    if (veil) { const d: SkinnedMesh = new SkinnedMesh(p.geo, veil); d.bind(sk, ONE); d.boundingSphere = RAUM.clone(); d.renderOrder = 1; m.renderOrder = 2; m.add(d); }
     return m; };
-  const near = [...Bs.parts, ...headParts].map(hang).filter((m): m is SkinnedMesh => !!m); if (!near.length) { own.forEach(x => x.dispose()); return null; } let farMesh: SkinnedMesh[] = [], far = false, asked = false, dead = false;
+  const near = [...Bs.parts, ...headParts].map(hang).filter((m): m is SkinnedMesh => !!m); if (!near.length) { own.forEach(x => x.dispose()); return null; } let farMesh: SkinnedMesh[] = [], far = false, weit = false; const { out, back } = FAR[T]; let asked = false, dead = false;
   // Weit weg reicht das vereinfachte Netz: es wird erst geholt, wenn die Figur zum ersten Mal so weit entfernt ist
   const show = () => { for (const m of near) m.visible = !far; for (const m of farMesh) m.visible = far; };
   const cp = new Vector3(), rp = new Vector3(), watch = (_r: unknown, _s: unknown, cam: Camera) => {
     const d = cp.setFromMatrixPosition(cam.matrixWorld).distanceTo(rp.setFromMatrixPosition(root.matrixWorld));
-    if (far && d < FAR.back) { far = false; show(); }
-    else if (!far && d > FAR.out) { if (farMesh.length) { far = true; show(); } else if (!asked) { asked = true; Promise.all([partsFile(`body_${g}_far.glb`), partsFile(L.person + '_far.glb')]).then(([a, b]) => { if (dead) return; farMesh = [...a, ...b].map(hang).filter((m): m is SkinnedMesh => !!m); farMesh.forEach(m => { m.visible = false; m.onBeforeRender = watch; }); }).catch(() => { /* dann bleibt das volle Netz */ }); } }
+    weit = d > 58; if (far && d < back) { far = false; show(); }
+    else if (!far && d > out) { if (farMesh.length) { far = true; show(); } else if (!asked) { asked = true; Promise.all([partsFile(`body_${g}_far.glb`), partsFile(L.person + '_far.glb')]).then(([a, b]) => { if (dead) return; farMesh = [...a, ...b].map(hang).filter((m): m is SkinnedMesh => !!m); farMesh.forEach(m => { m.visible = false; m.onBeforeRender = watch; }); }).catch(() => { /* dann bleibt das volle Netz */ }); } }
   };
   near[0].onBeforeRender = watch; show();
   const dispose = () => { dead = true; own.forEach(x => x.dispose()); };
@@ -294,15 +301,15 @@ export async function human(sport: 'bike' | 'run', color: string, ghost: boolean
     (uhair.uHatAt.value as Vector3).set(0, cy, cz - rz * .05); (uhair.uHatSize.value as Vector3).set(rx * 1.04, ry * 1.04, rz * 1.1);
     if (L.glasses) { const fz = eye.z + F.brow + .009, rz2 = fz - (eye.z - .05); wear(K.lens, new MeshStandardMaterial(ghost ? see : { color: '#1b2029', roughness: .1, metalness: .85, envMapIntensity: 1.6, side: DoubleSide }), 0, eye.y + .003, eye.z - .05, F.temple + .007, 1, rz2, .1); }
   } else if (L.cap) {
-    const cy = eye.y + .04, ry = F.top - .04 + .008, rx = F.wide + .006, front = eye.z + F.brow + .002, rear = eye.z + F.back - .006, rz = (front - rear) / 2, cz = front - rz, cloth = new MeshStandardMaterial(ghost ? see : { color: C(L.head), roughness: .88, metalness: 0, side: DoubleSide });
+    const cy = eye.y + .04, ry0 = F.top - .04 + .008, rx0 = F.wide + .006, front = eye.z + F.brow + .002, rear = eye.z + F.back - .006, rz0 = (front - rear) / 2, cz = front - rz0, gross = platz(headParts, cy, cz, rx0, ry0, rz0), rx = rx0 * gross, ry = ry0 * gross, rz = rz0 * gross, cloth = new MeshStandardMaterial(ghost ? see : { color: C(L.head), roughness: .88, metalness: 0, side: DoubleSide });
     wear(K.cap, cloth, 0, cy, cz, rx, ry, rz); wear(K.brim, cloth, 0, cy, cz, rx, ry, rz); (uhair.uHatAt.value as Vector3).set(0, cy, cz); (uhair.uHatSize.value as Vector3).set(rx * 1.03, ry * 1.03, rz * 1.03);
   }
 
   let skip = 0, wait = 0;
   /** Weit weg wird nur jedes dritte Bild neu gerechnet */
-  const due = (dt: number) => { if (!far) return dt; wait += dt; if (++skip % 3) return -1; const t = wait; wait = 0; return t; };
+  const due = (dt: number) => { if (!far || !weit) return dt; wait += dt; if (++skip % 3) return -1; const t = wait; wait = 0; return t; };
   if (!bike) {
-    const mixer = new AnimationMixer(root), act = Object.fromEntries(['Idle', 'Walk', 'Run'].map(n => [n, mixer.clipAction(Bs.clips[n])])); let w = [1, 0, 0];
+    const mixer = new AnimationMixer(root), act = Object.fromEntries(['Idle', 'Walk', 'Run'].map(n => [n, mixer.clipAction(Bs.clips[n])])); let w = [1, 0, 0], rennt = false;
     for (const a of Object.values(act)) a.play();
     // Ein Arm kann eine Leine halten: Er wird nach der Bewegung zum Ziel geführt, die Finger schließen sich. Der andere schwingt weiter
     let griff: Halt | null = null; const inv = new Quaternion(), pw = new Quaternion(), qa = new Quaternion(), qz = new Quaternion(), sh = new Vector3(), el = new Vector3(), zi = new Vector3(), di = new Vector3(), po = new Vector3(), lens = [R('LeftForeArm').p.length(), R('LeftHand').p.length()];
@@ -317,9 +324,9 @@ export async function human(sport: 'bike' | 'run', color: string, ghost: boolean
       const d0 = B.get(n + 'Finger0'), d2 = B.get(n + 'Finger02'); if (d0 && d2 && B.has(n + 'Finger11') && B.has(n + 'Finger21')) { raum(n + 'Finger0', sh); raum(n + 'Finger11', zi).lerp(raum(n + 'Finger21', di), .45); zi.z += .017; zi.sub(sh).normalize(); raum(n + 'Finger02', el).sub(sh).normalize(); d0.parent!.getWorldQuaternion(pw).premultiply(inv); qz.setFromUnitVectors(el, zi); qa.copy(pw).invert().multiply(qz).multiply(pw).multiply(d0.quaternion); d0.quaternion.slerp(qa, k); d0.updateMatrixWorld(true); } };
     return { root, get far() { return far; }, halt: h => { griff = h; }, hand: (s, out) => { root.updateWorldMatrix(true, false); skel.updateMatrixWorld(true); root.getWorldQuaternion(inv).invert(); return faust(s > 0 ? 'Left' : 'Right', out); }, dispose: () => { mixer.stopAllAction(); mixer.uncacheRoot(root); dispose(); }, update(dt0, v) {
       const dt = due(dt0); if (dt < 0) return;
-      const go = v > .25 ? 1 : 0, run = clamp((v - 1.9) / .7, 0, 1), want = [1 - go, go * (1 - run), go * run], k = Math.min(1, dt * 5); w = w.map((x, i) => x + (want[i] - x) * k);
+      const go = v > .25 ? 1 : 0, /* Gehen oder Laufen, nie halb und halb: Die Mischung ließ die Füße bei 7 bis 9 km/h bis 5 cm in den Boden sinken. Umgeschaltet wird mit Abstand, damit niemand an der Grenze hin und her wechselt */ run = (rennt = v > (rennt ? 1.75 : 1.95)) ? 1 : 0, want = [1 - go, go * (1 - run), go * run], k = Math.min(1, dt * 5); w = w.map((x, i) => x + (want[i] - x) * k);
       // Schritte so schnell, wie es zum Tempo passt, damit die Füße nicht rutschen
-      act.Idle.setEffectiveWeight(w[0]); act.Walk.setEffectiveWeight(w[1]); act.Run.setEffectiveWeight(w[2]); act.Walk.timeScale = clamp(v / (Bs.speed.Walk || 1), .55, 1.8); act.Run.timeScale = clamp(v / (Bs.speed.Run || 2.9), .72, 1.6); mixer.update(dt); halten();
+      act.Idle.setEffectiveWeight(w[0]); act.Walk.setEffectiveWeight(w[1]); act.Run.setEffectiveWeight(w[2]); act.Walk.timeScale = clamp(v / (Bs.speed.Walk || 1), .55, 1.95); act.Run.timeScale = clamp(v / (Bs.speed.Run || 2.9), .6, 1.7); mixer.update(dt); halten();
     } };
   }
 
@@ -335,13 +342,13 @@ export async function human(sport: 'bike' | 'run', color: string, ghost: boolean
   const len = (n: string) => R(n).p.length(), arm1 = len('LeftForeArm'), arm2 = len('LeftHand'), leg1 = len('LeftLeg'), leg2 = len('LeftFoot'), sole = len('LeftToeBase'), flat = Math.asin(clamp(-R('LeftFoot').dir.y, -1, 1));
   // Finger um den Griff gelegt
   for (const s of SIDES) for (let i = 1; i <= 4; i++) for (const [j, a] of [['', .5], ['1', .95], ['2', .6]] as const) { const n = `${s}Finger${i}${j}`, b = B.get(n), r = Bs.rest.get(n), ax = Bs.curl.get(n); if (b && r && ax) b.quaternion.copy(r.q).multiply(tq.setFromAxisAngle(ax, a)); }
-  const hand = new Vector3(), el = new Vector3(), knee = new Vector3(), foot = new Vector3(), ball = new Vector3(), dir = new Vector3(), pole = new Vector3(); let sway = 0;
+  const hand = new Vector3(), el = new Vector3(), knee = new Vector3(), foot = new Vector3(), ball = new Vector3(), dir = new Vector3(), pole = new Vector3(); let sway = 0, bow = 0;
   // Wie hoch das Becken über dem Sattel sitzt: so, dass das Bein unten fast gestreckt ist, aber nie höher als eine gute Handbreit
   const seat = Math.min(.1, Math.max(.06, Math.hypot(FIT.saddleY + .1 - (FIT.bbY - FIT.crank), FIT.saddleZ - FIT.bbZ) > leg1 + leg2 + sole * .6 ? .07 : .1));
   const pose = (turn: number, effort: number) => {
     // Das Becken sitzt gut eine Handbreit über dem Sattel und wiegt beim Treten leicht mit
     P.get('Hips')!.set(Math.sin(turn) * .012 * effort, FIT.saddleY + seat, FIT.saddleZ); B.get('Hips')!.position.copy(P.get('Hips')!); lean('Hips', .5); place('Pelvis'); hold('Pelvis');
-    for (const [n, a] of [['Spine', .7], ['Spine1', .9], ['Spine2', 1.02], ['Neck', .44], ['Head', .02]] as const) { place(n); lean(n, a); }
+    for (const [n, a] of [['Spine', .7 + bow], ['Spine1', .9 + bow], ['Spine2', 1.02 + bow], ['Neck', .44 + bow * .6], ['Head', .02]] as const) { place(n); lean(n, a); }
     for (const side of SIDES) {
       const s = side === 'Left' ? 1 : -1, a = turn + (s > 0 ? 0 : Math.PI);
       place(side + 'Shoulder'); hold(side + 'Shoulder'); const sh = place(side + 'Arm'); hand.set(FIT.hoodX * s, FIT.hoodY + .016, FIT.hoodZ - .05); joint(sh, hand, arm1, arm2, pole.set(.6 * s, -.35, -.5), el);
@@ -351,6 +358,9 @@ export async function human(sport: 'bike' | 'run', color: string, ghost: boolean
       joint(hip, foot, leg1, leg2, pole.set(.1 * s, .25, 1), knee); aim(side + 'UpLeg', ta.subVectors(knee, hip).normalize()); P.get(side + 'Leg')!.copy(knee); aim(side + 'Leg', ta.subVectors(foot, knee).normalize()); P.get(side + 'Foot')!.copy(foot); aim(side + 'Foot', dir);
     }
   };
+  // Wer kürzere Arme hat, beugt sich weiter vor, bis die Hände die Griffe erreichen und der Ellbogen leicht gebeugt bleibt. Geprüft auf beiden Seiten des Wiegens
+  const greift = () => [Math.PI / 2, -Math.PI / 2].every(a => { pose(a, 1); return SIDES.every((n, i) => P.get(n + 'Arm')!.distanceTo(hand.set(FIT.hoodX * (i ? -1 : 1), FIT.hoodY + .016, FIT.hoodZ - .05)) < (arm1 + arm2) * .985); });
+  while (bow < .4 && !greift()) bow += .02;
   pose(0, 0);
   return { root, get far() { return far; }, halt: () => { /* beide Hände bleiben am Lenker, die Leine sitzt an der Sattelstütze */ }, hand: (s, out) => out.set(FIT.hoodX * s, FIT.hoodY, FIT.hoodZ), dispose, update(dt0, v, crank) { const dt = due(dt0); if (dt < 0) return; sway += (Math.min(1, v / 6) - sway) * Math.min(1, dt * 3); pose(crank, sway); } };
 }

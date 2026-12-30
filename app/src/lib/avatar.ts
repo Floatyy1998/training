@@ -1,5 +1,5 @@
 // Figuren der 3D-Welt: das Rennrad und der Mensch darauf. Bis er geladen ist oder falls er nicht lädt, wirft ein unsichtbarer einfacher Körper nur seinen Schatten. Vorn ist +z, oben +y, links +x
-import { BoxGeometry, CanvasTexture, CatmullRomCurve3, CircleGeometry, CylinderGeometry, DoubleSide, Group, LatheGeometry, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Quaternion, RingGeometry, SRGBColorSpace, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3, type BufferGeometry, type Material } from 'three';
+import { BoxGeometry, BufferAttribute, CanvasTexture, Color, CatmullRomCurve3, CircleGeometry, CylinderGeometry, DoubleSide, Group, LatheGeometry, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Quaternion, RingGeometry, SRGBColorSpace, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3, type BufferGeometry, type Material } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FIT, human, type Body, type Halt } from './human';
 import { decode, type Look } from './look';
@@ -28,7 +28,7 @@ const disc = (x: number, y: number, z: number, r: number, w: number, seg = 28, r
 const block = (x: number, y: number, z: number, w: number, h: number, d: number, tilt = 0) => new BoxGeometry(w, h, d).rotateX(tilt).translate(x, y, z);
 const both = (f: (s: number) => BufferGeometry[]) => [...f(1), ...f(-1)];
 
-type Bike = { frame: BufferGeometry; trim: BufferGeometry; metal: BufferGeometry; bottle: BufferGeometry; tyre: BufferGeometry; hub: BufferGeometry; cogs: BufferGeometry; spokes: BufferGeometry; crank: BufferGeometry; pedal: BufferGeometry; spokeMap: CanvasTexture };
+type Bike = { frame: BufferGeometry; trim: BufferGeometry; metal: BufferGeometry; bottle: BufferGeometry; tyre: BufferGeometry; hub: BufferGeometry; cogs: BufferGeometry; spokes: BufferGeometry; crank: BufferGeometry; pedal: BufferGeometry; spokeMap: CanvasTexture; /** Fassung für die Ferne: alles Starre in einem Netz, Kurbel mit Pedalen und beide Speichenscheiben je eins */ fern: { starr: BufferGeometry; kurbel: BufferGeometry; speichen: BufferGeometry } };
 let BIKE: Bike | null = null;
 /** Das Rennrad, einmal gebaut und von allen Fahrern geteilt. Rahmen, Anbauteile und Metall sind je ein Netz */
 function bike(): Bike {
@@ -71,7 +71,17 @@ function bike(): Bike {
   for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, o = (i % 2 ? 1 : -1) * .16; g2.beginPath(); g2.moveTo(Math.cos(a + o) * 22, Math.sin(a + o) * 22); g2.lineTo(Math.cos(a) * 252, Math.sin(a) * 252); g2.stroke(); }
   const spokeMap = new CanvasTexture(c); spokeMap.colorSpace = SRGBColorSpace; spokeMap.anisotropy = 8;
   const join = (l: BufferGeometry[]) => { const m = mergeGeometries(l, false)!; l.forEach(x => x.dispose()); return m; };
-  return BIKE = { frame: join(frame), trim: join(trim), metal: join(metal), bottle: join(bottle), tyre: join(tyre), hub: join(hub), cogs: join(cogs), spokes: new CircleGeometry(.278, 40).rotateY(Math.PI / 2), crank: join(crank), pedal: join(pedal), spokeMap };
+  // Ferne: dieselben Maße mit wenigen Flächen, die Farbe steckt in den Ecken. So kostet das Rad drei Zeichenbefehle statt fünfzehn
+  const WEISS = '#e6e9ee', DUNKEL = '#15171c', STAHL = '#c3c8d0', GUMMI = '#101114', bunt = (c: string, l: BufferGeometry[]) => l.map(x => { const f = new Color(c), n = x.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) f.toArray(a, i * 3); x.setAttribute('color', new BufferAttribute(a, 3)); return x; });
+  const starr = [
+    ...bunt(WEISS, [pipe(BB, ST, .0178, .0165, 1, 6), pipe(V(0, .748, -.232), V(0, .832, .297), .019, .021, 1.1, 6), pipe(V(0, BB.y + .012, BB.z + .014), down, .031, .026, 1.12, 6), pipe(HB, HT, .027, .0235, 1, 6), ...both(s => [pipe(V(.036 * s, BB.y, BB.z - .012), V(.066 * s, R.y, R.z + .008), .0135, .009, 1, 5), pipe(V(.014 * s, .726, -.229), V(.066 * s, R.y + .006, R.z + .008), .0088, .007, 1, 5), pipe(V(.03 * s, .701, .339), V(.052 * s, F.y, F.z), .0185, .0095, .72, 5)])]),
+    ...bunt(DUNKEL, [new SphereGeometry(1, 8, 5).scale(.055, .02, .135).translate(0, FIT.saddleY - .021, -.285), pipe(at(.43), at(.648), .0136, .0136, 1, 5), new TubeGeometry(new CatmullRomCurve3([...half, V(0, .915, .385), ...half.map(p => V(-p.x, p.y, p.z)).reverse()]), 26, .0135, 4), pipe(HT, BC, .0165, .0165, 1, 5), ...both(s => [pipe(V(.2 * s, .908, .478), V(.2 * s, .945, .54), .0165, .0135, .85, 5), pipe(V(.203 * s, .932, .546), V(.204 * s, .838, .548), .006, .005, 1.6, 4)])]),
+    ...bunt(GUMMI, [R, F].flatMap(c => [new TorusGeometry(FIT.wheel - .0128, .0132, 5, 28).rotateY(Math.PI / 2).translate(c.x, c.y, c.z), new TorusGeometry(.296, .0135, 4, 28).rotateY(Math.PI / 2).translate(c.x, c.y, c.z)])),
+    ...bunt(STAHL, [...[R, F].map(c => disc(0, c.y, c.z, .017, .1, 7)), disc(drive, R.y, R.z, .05, .012, 12), block(drive - .012, R.y - .06, R.z + .012, .014, .11, .03, .3)]),
+  ];
+  const kurbel = bunt(DUNKEL, [disc(drive, 0, 0, .1, .005, 18), ...[1, -1].flatMap(s => [new BoxGeometry(.013, FIT.crank + .03, .03).translate(.07 * s, s * FIT.crank / 2, 0), new BoxGeometry(.075, .016, .06).translate(FIT.pedalX * s, s * FIT.crank, 0)])]);
+  const speichen = [R, F].map(c => new CircleGeometry(.283, 20).rotateY(Math.PI / 2).translate(c.x, c.y, c.z));
+  return BIKE = { fern: { starr: join(starr), kurbel: join(kurbel), speichen: join(speichen) }, frame: join(frame), trim: join(trim), metal: join(metal), bottle: join(bottle), tyre: join(tyre), hub: join(hub), cogs: join(cogs), spokes: new CircleGeometry(.278, 40).rotateY(Math.PI / 2), crank: join(crank), pedal: join(pedal), spokeMap };
 }
 
 /** look: das Aussehen aus dem Profil (Text oder fertig gelesen), ohne Angabe die Figur für Unentschlossene in der Farbe des Sportlers.
@@ -100,9 +110,13 @@ export function figure(sport: 'bike' | 'run', color: string, ghost = false, look
     shadow.scale.set(.36, 1.05, 1);
     const K = bike(), paint = gloss('#e6e9ee', .26, .12), black = gloss('#15171c', .52, .1), steel = gloss('#c3c8d0', .34, .55), rubber = gloss('#101114', .78), flask = gloss(L.jersey, .4);
     const wire = new MeshStandardMaterial({ map: ghost ? null : K.spokeMap, alphaMap: ghost ? K.spokeMap : null, color: ghost ? color : '#ffffff', roughness: .4, metalness: .3, side: DoubleSide, transparent: true, opacity: ghost ? .42 : 1, depthWrite: false }); mats.push(wire);
-    add(K.frame, paint); add(K.trim, black); add(K.metal, steel); add(K.bottle, flask);
+    add(K.frame, paint); add(K.trim, black); add(K.metal, steel); const flasche = add(K.bottle, flask);
     const wheels = [FIT.rear, FIT.front].map((z, i) => { const w = new Group(); w.position.set(0, FIT.wheel, z); root.add(w); add(K.tyre, rubber, w); add(K.hub, steel, w); add(K.spokes, wire, w); if (!i) add(K.cogs, steel, w); return w; });
     const crank = new Group(); crank.position.set(0, FIT.bbY, FIT.bbZ); root.add(crank); add(K.crank, black, crank); const pedals = [1, -1].map(s => { const p = add(K.pedal, black); p.position.x = FIT.pedalX * s; return p; });
+    // Weit weg (die Grenze steht in human.ts) tritt die einfache Fassung an die Stelle des Rads
+    const naheTeile = root.children.filter(o => o !== doll && o !== shadow && o !== flasche), einfach = new MeshStandardMaterial({ color: ghost ? color : '#ffffff', vertexColors: !ghost, roughness: .45, metalness: .1, ...see }); mats.push(einfach);
+    const ferneTeile = [add(K.fern.starr, einfach), add(K.fern.kurbel, einfach), add(K.fern.speichen, wire)]; ferneTeile[1].position.copy(crank.position); let fern = false;
+    const stufe = (f: boolean) => { fern = f; for (const o of naheTeile) o.visible = !f; for (const o of ferneTeile) o.visible = f; }; stufe(false);
     // Einfacher Körper als Platzhalter: Oberkörper nach vorn gebeugt, Hände am Lenker
     const hip = V(0, FIT.saddleY + .08, FIT.saddleZ + .02), neck = V(0, 1.4, .13), head = add(g.ball, skin, doll); head.scale.setScalar(.1); head.position.set(0, 1.56, .22);
     rod(shirt, .15, hip, neck, doll, .11);
@@ -110,6 +124,7 @@ export function figure(sport: 'bike' | 'run', color: string, ghost = false, look
     hipJ.forEach(h => { h.y = FIT.saddleY + .09; h.z = FIT.saddleZ; });
     let wheel = 0, turn = 0;
     const set = () => {
+      if (!!body?.far !== fern) stufe(!fern); if (fern) { ferneTeile[1].rotation.x = turn; return; }
       wheels.forEach(w => { w.rotation.x = wheel; }); crank.rotation.x = turn;
       for (let i = 0; i < 2; i++) { const a = turn + (i ? Math.PI : 0), y = FIT.bbY + FIT.crank * Math.cos(a), z = FIT.bbZ + FIT.crank * Math.sin(a); pedals[i].position.y = y; pedals[i].position.z = z; pedals[i].rotation.x = .2 - .15 * Math.sin(a); if (!body) { foot.set(i ? -FIT.pedalX : FIT.pedalX, y + .1, z - .1); leg(i, hipJ[i], foot); } }
     };

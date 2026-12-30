@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { auswahl, REGELN, wahl, type Gebaeude, type Verzeichnis } from '../src/lib/worldkitwahl.ts';
+import { auswahl, inTuerkei, medinaHoehe, REGELN, wahl, type Gebaeude, type Verzeichnis } from '../src/lib/worldkitwahl.ts';
 import { kitAt, styleOf } from '../src/lib/worldstyle.ts';
 
 const da = JSON.parse(readFileSync(new URL('../public/models/bau/index.json', import.meta.url), 'utf8')) as Verzeichnis;
@@ -154,3 +154,86 @@ test('Schottische Steinmietshäuser stehen nur in Schottland: Stein in London wi
     assert.doesNotMatch(erste(51.5155, -.0815, o)!, /schott|dorf|irland/, `Bishopsgate ${h} m`); assert.doesNotMatch(erste(51.507, -.02, o)!, /schott|dorf|irland/, `Docklands ${h} m`); assert.equal(erste(55.9495, -3.19, o), 'london_schott', `Edinburgh ${h} m`); assert.notEqual(erste(51.381, -2.36, o), 'london_schott', `Bath ${h} m`); }
   assert.doesNotMatch(erste(51.507, -.02, { h: 7, stoff: 'stein', city: .9 })!, /schott|dorf|irland/, 'niedriges Steinhaus in London ist kein Dorfhaus');
 });
+
+test('In den Einkaufsvierteln Japans stehen Geschäftshäuser, keine Holzhäuser', () => {
+  for (const [name, lat, lon] of [['Shibuya', 35.6596, 139.7004], ['Shinjuku', 35.6925, 139.7005], ['Ginza', 35.6717, 139.765], ['Akihabara', 35.6995, 139.7715], ['Dotonbori', 34.6687, 135.5013]] as [string, number, number][]) for (let i = 0; i < 20; i++) for (const o of [{ bekannt: false, h: 5, f: 60, lang: 9, kurz: 7 }, { bekannt: false, h: 14 }, { h: 6, f: 90, lang: 11 }, { h: 34 }, { h: 34, com: true }]) {
+    const w = wahl(haus(lat, lon, { city: .9, los: i / 20, ...o }), kitAt(lat, lon, styleOf(lat, lon, 20)), da)[0]; assert.equal(w.kit, 'japan_city', `${name} ${JSON.stringify(o)}`); if (o.bekannt === false) assert.ok(w.h >= 21 && w.h <= 38, `${name}: sechs bis zwölf Geschosse, nicht ${w.h} m`);
+  }
+  // Außerhalb bleibt es beim Wohnhaus
+  assert.ok([...Array(20)].some((_, i) => erste(35.64, 139.66, { h: 6, f: 90, lang: 11, city: .3, los: i / 20 }) === 'japan_haus'));
+});
+
+test('Offene Ladenhäuser stehen genau in der Altstadt von Hanoi und an der Yanaka Ginza', () => {
+  for (let i = 0; i < 20; i++) for (const o of [{ bekannt: false, h: 11 }, { h: 5, f: 60, lang: 15, kurz: 4 }, { h: 14, f: 300, lang: 24, com: true }]) { const los = i / 20, hoehe = (lat: number, lon: number, von: number, bis: number) => { const w = wahl(haus(lat, lon, { ...o, los, weg: 6 }), kitAt(lat, lon, styleOf(lat, lon, 15)), da)[0]; assert.ok(w.h >= von && w.h <= bis, `${lat} ${lon}: ${w.h} m`); };
+    for (const [lat, lon] of [[21.0336, 105.8501], [21.0334, 105.847], [21.0365, 105.8485]]) { assert.equal(erste(lat, lon, { ...o, los }), 'suedostasien_hanoi', `Hanoi ${lat} ${lon}`); hoehe(lat, lon, 7, 17.4); }
+    // Französisches Viertel, Westsee, Saigon, Hoi An: wie bisher
+    for (const [lat, lon] of [[21.022, 105.85], [21.06, 105.83], [21.0336, 105.84], [10.776, 106.7]]) assert.equal(erste(lat, lon, { ...o, los, city: .9 }), 'suedostasien_vn', `${lat} ${lon}`);
+    if (o.h > 13) continue;
+    for (const [lat, lon] of [[35.7276, 139.7652], [35.7275, 139.7645]]) { assert.equal(erste(lat, lon, { ...o, los, weg: 6 }), 'japan_ginza', `Yanaka ${lat} ${lon}`); hoehe(lat, lon, 5.4, 6.4); assert.notEqual(erste(lat, lon, { ...o, los, weg: 25 }), 'japan_ginza', 'zweite Reihe'); for (const [weg, soll] of [[6, true], [25, false]] as const) assert.equal(wahl(haus(lat, lon, { ...o, los, weg }), 'japan', da)[0].kit === 'japan_ginza', soll, 'Kachel mit Mitte außerhalb des alten Viertels'); }
+    for (const [lat, lon] of [[35.7255, 139.767], [35.7295, 139.7665], [35.7264, 139.7628]]) assert.notEqual(erste(lat, lon, { ...o, los, weg: 6 }), 'japan_ginza', `Wohngasse ${lat} ${lon}`); }
+  assert.notEqual(erste(21.0336, 105.8501, { h: 20, f: 2500, lang: 60, kurz: 40 }), 'suedostasien_hanoi', 'Markthalle und Kaufhaus');
+});
+
+test('Korea: Villa-Häuser, Schilderläden und weiße Wohnscheiben, Hanok nur in den alten Vierteln', () => {
+  const o = (h: number, mehr = {}) => ({ h, hoch: 40, city: .45, bekannt: true, lang: 15, kurz: 12, f: 180, weg: 20, ...mehr });
+  for (let i = 0; i < 20; i++) { const los = i / 20;
+    for (const [name, lat, lon, p, soll] of [
+      ['Mangwon, Wohngasse', 37.556, 126.905, o(12), /^korea_villa$/], ['Jongno, zehn Geschosse', 37.5703, 126.9905, o(30, { city: .4 }), /^korea_(laden|buero)$/], ['Mangwon, Laden', 37.556, 126.905, o(12, { com: true }), /^korea_laden$/], ['Jongno, Gasse mit Läden', 37.5703, 126.9905, o(11, { com: true, city: .95 }), /^korea_laden$/],
+      ['Haeundae, Wohnscheibe', 35.163, 129.16, o(60, { f: 900, lang: 60, kurz: 14 }), /^(korea_apt|hochhaus_korea)$/], ['Turm über 110 m', 35.158, 129.16, o(180, { f: 1500, lang: 40 }), /^hochhaus_korea$/], ['Seoul, Altstadt, Büroturm', 37.568, 126.985, o(70, { f: 1500, lang: 45 }), /^(korea_buero|hochhaus_korea)$/],
+      ['Dalmaji-Hang', 35.16, 129.18, o(7), /^korea_(hang|villa)$/], ['Bukchon', 37.582, 126.985, o(4, { f: 100 }), /^ostasien_hanok$/], ['Taipeh', 25.04, 121.52, o(14), /^ostasien_taiwan$/], ['Tokio', 35.64, 139.66, o(14), /^japan/],
+    ] as const) assert.match(erste(lat, lon, { ...p, los }) ?? '', soll, `${name} ${los}`); }
+  // Kein chinesisches Schild in Korea: vor dem allgemeinen Satz steht immer einer aus Korea
+  for (const h of [5, 12, 20, 30, 48, 99, 180]) for (const f of [60, 400, 1500, 4000]) for (const [lat, lon] of [[37.5703, 126.9905], [35.158, 129.16]]) { const l = wahl(haus(lat, lon, o(h, { f, lang: Math.sqrt(f) * 1.3 })), kitAt(lat, lon, styleOf(lat, lon, 20)), da).map(w => w.kit), k = l.findIndex(q => q.startsWith('korea_')), c = l.indexOf('ostasien'); assert.ok(k >= 0 && (c < 0 || k < c), `${h} m, ${f} m²: ${l}`); }
+  const anteil = (soll: string, lat: number, lon: number, p: object) => [...Array(200)].filter((_, i) => erste(lat, lon, { ...p, los: i / 200 }) === soll).length / 200;
+  assert.ok(anteil('korea_apt', 35.163, 129.16, o(60, { f: 900, lang: 60, kurz: 14 })) > .55, 'Wohnscheiben'); /* Korea2: ohne Höhe in der Karte (geschätzt 11 m) */ assert.ok(anteil('ostasien_hanok', 37.5815, 126.985, o(11, { bekannt: false, f: 90 })) > .75, 'Bukchon ohne Höhe'); assert.equal(anteil('korea_apt', 37.5815, 126.985, o(45, { bekannt: false, f: 600 })), 0, 'Bukchon ohne Wohnscheibe'); assert.ok([...Array(50)].every((_, i) => wahl(haus(35.158, 129.128, o(55, { bekannt: false, f: 220, los: i / 50 })), 'ostasien', da)[0].h <= 21), 'keine Nadeln in Suyeong'); assert.ok(anteil('korea_hang', 35.16, 129.18, o(7)) > .6, 'Hang'); assert.equal(anteil('korea_hang', 35.2, 129.08, o(7)), 0, 'Ebene von Busan');
+});
+
+test('Sydney: Ziegelblöcke, Ladenzeilen und Strandpavillon, im übrigen Australien wie bisher', () => {
+  const o = (h: number, mehr = {}) => ({ h, hoch: 20, city: .5, bekannt: true, lang: 16, kurz: 13, f: 220, weg: 12, ...mehr }), alle = new Set<string>();
+  for (let i = 0; i < 20; i++) { const los = i / 20, k = (lat: number, lon: number, p: object) => erste(lat, lon, { ...p, los }) ?? '';
+    const b = k(-33.8935, 151.268, o(11)); alle.add(b); assert.match(b, /^australien_(fed|deco)$/); assert.equal(k(-33.8935, 151.268, o(5)), 'australien_haus'); assert.equal(k(-33.8915, 151.275, o(9, { com: true })), 'australien_laden'); assert.equal(k(-33.8915, 151.2765, o(6, { ufer: 90, f: 1500, lang: 90 })), 'australien_pavillon');
+    assert.equal(k(-37.81, 144.99, o(6)), 'nordamerika_aus', 'Melbourne'); assert.doesNotMatch(k(40.7, -73.95, o(11)), /australien/, 'New York'); }
+  assert.equal(alle.size, 2, 'Federation und Art déco gemischt');
+  // Bondi: auch andere Badeorte im Süden, aber nur am Wasser; Hobart und Cairns bleiben beim Holzhaus
+  for (const [lat, lon] of [[-32.93, 151.785], [-34.425, 150.9], [-31.995, 115.755], [-34.98, 138.515], [-37.868, 144.976]]) { assert.match(erste(lat, lon, o(11, { ufer: 120 })) ?? '', /^australien_(fed|deco)$/); assert.equal(erste(lat, lon, o(5, { ufer: 120, los: .3 })), 'australien_haus'); assert.equal(erste(lat, lon, o(5)), 'nordamerika_aus'); }
+  for (const [lat, lon] of [[-42.89, 147.33], [-16.92, 145.77]]) assert.equal(erste(lat, lon, o(6, { ufer: 120 })), 'nordamerika_aus');
+});
+
+// NY2: Manhattan
+test('Manhattan: nie ein Holzhaus und keine Halle, auf keiner Grafikstufe; je Viertel Brownstone, Loft, Steinturm oder Glas', () => {
+  const HOLZ = /^(nordamerika|nordamerika_aus|nordamerika_sf|gewerbe.*|welt.*|lateinamerika.*)$/, orte: [string, number, number][] = [['Chelsea', 40.7455, -74.0015], ['Meatpacking', 40.7405, -74.0065], ['Times Square', 40.758, -73.9857], ['Garment District', 40.7505, -73.99], ['SoHo', 40.7235, -74], ['Upper West Side', 40.785, -73.975], ['Harlem', 40.81, -73.95], ['Brooklyn Heights', 40.697, -73.993]];
+  const liste = (lat: number, lon: number) => { const l: ReturnType<typeof wahl>[] = []; for (let i = 0; i < 40; i++) for (const h of [4, 9, 14, 19, 24, 33, 60, 170]) for (const f of [60, 300, 2500]) for (const weg of [3, 20]) l.push(wahl(haus(lat, lon, { los: (i + .5) / 40, h, f, lang: Math.sqrt(f) * 1.4, kurz: Math.sqrt(f) * .7, weg, city: .8, com: i % 2 > 0, bekannt: i % 3 > 0 }), kitAt(lat, lon, styleOf(lat, lon, 10)), da)); return l; };
+  for (const [name, lat, lon] of orte) { const l = liste(lat, lon); for (const w of l) { assert.ok(w.length > 1, name); for (const q of w) assert.doesNotMatch(q.kit, HOLZ, name); }
+    for (const tier of [0, 1, 2, 3]) { const k = auswahl(da, tier)(l.map(w => ({ w, gewicht: 1 })), 'nordamerika'); for (const q of k) assert.doesNotMatch(q!.kit, HOLZ, `${name} Stufe ${tier}`); assert.ok(new Set(k.map(q => da[q!.kit].satz)).size <= [2, 3, 3, 4][tier]); } }
+  const anteil = (muster: RegExp, lat: number, lon: number, o: Partial<Gebaeude>) => Array.from({ length: 200 }, (_, i) => erste(lat, lon, { city: .9, ...o, los: (i + .5) / 200 })!).filter(k => muster.test(k)).length / 200;
+  assert.equal(anteil(/^nordamerika_stadt$/, 40.785, -73.975, { h: 14 }), 1, 'Upper West Side: Brownstone'); assert.ok(anteil(/^nordamerika_loft$/, 40.7235, -74, { h: 20 }) > .6, 'SoHo: Gusseisen');
+  assert.ok(anteil(/^hochhaus$/, 40.758, -73.98, { h: 160 }) > .7, 'Midtown: Glas'); assert.ok(anteil(/^hochhaus_ny$/, 40.785, -73.975, { h: 55 }) > .7, 'Central Park West: Stein'); assert.ok(anteil(/^hochhaus/, 40.7585, -73.9862, { h: 24, f: 900 }) === 1, 'Sockel am Times Square'); assert.equal(anteil(/^nordamerika_main$|^nordamerika_loft$/, 40.7405, -74.0065, { h: 14, weg: 4 }), 1, 'an der High Line keine Freitreppe');
+  // Rundum bleibt es beim Holzhaus
+  assert.equal(erste(40.62, -74.35, { h: 6, city: .2 }), 'nordamerika', 'New Jersey'); assert.equal(erste(41.05, -73.6, { h: 6, city: .2 }), 'nordamerika', 'Connecticut');
+});
+// Madrid2:
+test('Marrakesch: niedrige Häuser aus rotem Lehm, nie ein Turm, auch wenn die Karte eine Höhe nennt oder keine kennt', () => {
+  for (const [lat, lon] of [[31.6258, -7.9892], [31.6305, -7.987], [31.6229, -7.9854], [31.641, -7.98]]) for (const h of [3, 9, 16, 21.6, 45]) for (const bekannt of [true, false]) for (const com of [true, false]) for (const los of [.02, .5, .97]) {
+    const l = wahl(haus(lat, lon, { h, bekannt, com, los, hoch: 466, city: .9, f: 40, lang: 8, kurz: 5 }), kitAt(lat, lon, styleOf(lat, lon, 466)), da); assert.equal(l[0].kit, 'wueste_medina'); assert.ok(l.every(o => /^wueste/.test(o.kit) && o.h >= 3 && o.h <= 11.5), `${h} ${bekannt}`); }
+  for (let p = 0; p <= 1; p += .1) { const h = medinaHoehe(31.63, -7.988, false, p, 21.6); assert.ok(h >= 4 && h <= 9, 'ohne Angabe ein bis zwei Geschosse'); }
+  assert.equal(medinaHoehe(31.63, -7.988, true, .5, 71), 71, 'bekannte Höhe bleibt');
+  /* Pavillons im Retiro: ohne Angabe höchstens zwei Geschosse, die Häuser an der Calle de Alcalá daneben bleiben */ const hoch = (lat: number, lon: number, bekannt: boolean) => wahl(haus(lat, lon, { h: 19, bekannt, los: .5, hoch: 660, city: .8 }), kitAt(lat, lon, styleOf(lat, lon, 660)), da)[0].h;
+  assert.ok(hoch(40.419, -3.6834, false) <= 6.6); assert.equal(hoch(40.419, -3.6834, true), 19); assert.ok(hoch(40.4222, -3.6834, false) > 12); assert.equal(medinaHoehe(30.04, 31.24, false, .5, 21.6), 21.6, 'Kairo bleibt');
+});
+
+// Tuerkei: Anfang
+test('Türkei: eigene Häuser im ganzen Land, nie Schilder der Nachbarn', () => {
+  const orte: [string, number, number][] = [['Istanbul', 41.01, 28.95], ['Edirne', 41.675, 26.56], ['Ankara', 39.92, 32.85], ['Izmir', 38.45, 27.18], ['Antalya', 36.9, 30.69], ['Adana', 37, 35.32], ['Trabzon', 41, 39.72], ['Konya', 37.87, 32.48], ['Van', 38.5, 43.38], ['Erzurum', 39.9, 41.27], ['Gaziantep', 37.06, 37.38], ['Diyarbakır', 37.91, 40.24], ['Çanakkale', 40.15, 26.41], ['Marmaris', 36.85, 28.27], ['Samsun', 41.29, 36.33], ['Kars', 40.6, 43.1], ['Artvin', 41.18, 41.82], ['Antakya', 36.2, 36.16]];
+  for (const [n, a, b] of orte) { assert.ok(inTuerkei(a, b), n + ' liegt in der Türkei'); for (const h of [4, 9, 16, 28]) for (const city of [.1, .5, .95]) for (let i = 0; i < 12; i++) for (const bekannt of [true, false]) { const w = wahl(haus(a, b, { h, city, bekannt, los: (i + .5) / 12 }), kitAt(a, b), da); assert.match(w[0].kit, /^tuerkei_|^mittelmeer_dorf_tr$/, `${n} ${h} m`); assert.ok(w.filter(o => o.kit.startsWith('tuerkei')).length >= 2, n + ': Ausweichplatz aus demselben Bildsatz'); } }
+  for (const [n, a, b] of [['Lesbos', 39.1, 26.55], ['Chios', 38.37, 26.13], ['Samos', 37.75, 26.97], ['Kos', 36.89, 27.29], ['Rhodos', 36.44, 28.22], ['Kastellorizo', 36.15, 29.59], ['Alexandroupoli', 40.85, 25.87], ['Burgas', 42.5, 27.47], ['Batumi', 41.64, 41.63], ['Gjumri', 40.79, 43.85], ['Aleppo', 36.2, 37.16], ['Latakia', 35.52, 35.79], ['Kyrenia', 35.34, 33.32]] as [string, number, number][]) { assert.equal(inTuerkei(a, b), false, n); assert.equal(erste(a, b)?.startsWith('tuerkei'), false, n); }
+});
+
+test('Istanbul: Stein in Beyoğlu, Holz in Sultanahmet, Bögen am Basar, alles aus einem Bildsatz', () => {
+  const teil = (a: number, b: number, o: Partial<Gebaeude>) => { const z: Record<string, number> = {}; for (let i = 0; i < 400; i++) { const k = erste(a, b, { ...o, los: (i + .5) / 400 })!; z[k] = (z[k] ?? 0) + 1 / 400; } return (k: string) => z[k] ?? 0; };
+  const bey = teil(41.031, 28.977, { h: 17, city: .95 }); assert.ok(bey('tuerkei_stein') > .7 && bey('tuerkei_beton') > .1, 'Beyoğlu');
+  const sul = teil(41.004, 28.974, { h: 9, city: .7 }); assert.ok(sul('tuerkei_holz') > .65, 'Sultanahmet'); assert.equal(teil(41.004, 28.974, { h: 18 })('tuerkei_holz'), 0, 'kein Holzhaus mit sechs Geschossen');
+  assert.ok(teil(41.032, 28.948, { h: 9, f: 80 })('tuerkei_balat') > .45, 'Balat'); assert.ok(teil(41.01, 28.968, { h: 8, f: 900 })('tuerkei_han') > .7, 'Großer Basar'); assert.ok(teil(41.06, 29.01, { h: 17, city: .7 })('tuerkei_beton') > .9, 'Beşiktaş');
+  assert.equal(erste(41.08, 29.01, { h: 120 }), 'hochhaus', 'Levent'); assert.match(erste(37.035, 27.43, { h: 6 })!, /^kykladen/, 'Bodrum bleibt weiß');
+  assert.equal(new Set(Object.keys(da).filter(k => k.startsWith('tuerkei')).map(k => da[k].satz)).size, 1, 'ein Bildsatz'); assert.equal(erste(41.031, 28.977, { h: 17, art: 'amt' }), 'tuerkei_stein', 'Amt in Beyoğlu');
+});
+// Tuerkei: Ende

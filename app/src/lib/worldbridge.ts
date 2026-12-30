@@ -50,13 +50,13 @@ const rnd = (n: number) => { const v = Math.sin(n * 12.9898) * 43758.5453; retur
 export function spansOf(p: Path, base: Float32Array, B: Banks, bike: boolean, styleAt: (lat: number, lon: number) => Style, where: (i: number) => [number, number]): Span[] {
   const out: Span[] = [], n = p.n, s = p.step, cross = new Uint8Array(n);
   // Läufe mit Wasser unter der Mitte. Eine Querung ist es nur, wenn auch links und rechts Wasser liegt. Sonst streift die Strecke bloß ein Ufer
-  for (let i = 0; i < n; i++) { if (!(B.flags[i] & 1)) continue; let j = i, both = 0; while (j + 1 < n && B.flags[j + 1] & 1) j++; for (let k = i; k <= j; k++) if (B.flags[k] & 8) both++; if (both >= Math.max(1, (j - i + 1) * .34)) cross.fill(1, i, j + 1); i = j; }
+  for (let i = 0; i < n; i++) { if (!(B.flags[i] & 1)) continue; let j = i, both = 0 /* Kern L: oder die Karte kennt dort eine Brücke */; while (j + 1 < n && B.flags[j + 1] & 1) j++; for (let k = i; k <= j; k++) both += B.flags[k] & 2 ? n : B.flags[k] & 8 ? 1 : 0; if (both >= Math.max(1, (j - i + 1) * .34)) cross.fill(1, i, j + 1); i = j; }
   const on = (i: number) => cross[i] > 0 || (B.flags[i] & 2) > 0;
   for (let i = 0; i < n; i++) {
     if (!on(i)) continue; let j = i, gap = 0; for (let k = i; k < n; k++) { if (on(k)) { j = k; gap = 0; } else if (!B.known[k] || ++gap > 2) break; }
     let f0 = i, f1 = j; while (f0 <= j && !cross[f0]) f0++; while (f1 >= i && !cross[f1]) f1--;
     if (f0 <= f1) {
-      const open = (i > 0 && !B.known[i - 1] ? 1 : 0) | (j < n - 1 && !B.known[j + 1] ? 2 : 0), r0 = open & 1 ? i : Math.max(0, i - 1), r1 = open & 2 ? j : Math.min(n - 1, j + 1);
+      /* Kern L: Beginnt oder endet die ganze Strecke über dem Wasser, gibt es dort kein Ufer: Die Fahrbahn bleibt oben, statt ins Wasser zu laufen */ const open = ((i > 0 ? !B.known[i - 1] : cross[0]) ? 1 : 0) | ((j < n - 1 ? !B.known[j + 1] : cross[n - 1]) ? 2 : 0), r0 = open & 1 ? i : Math.max(0, i - 1), r1 = open & 2 ? j : Math.min(n - 1, j + 1);
       let water = Infinity; for (let k = f0; k <= f1; k++) if (cross[k]) water = Math.min(water, B.water[k]);
       const w0 = B.flags[f0] & 16 ? [0, 1, 2].map(k => f0 * s + B.edge[f0 * 6 + k]) : [0, 0, 0].map(() => (f0 - .5) * s), w1 = B.flags[f1] & 32 ? [0, 1, 2].map(k => f1 * s + B.edge[f1 * 6 + 3 + k]) : [0, 0, 0].map(() => (f1 + .5) * s);
       const len = Math.max(s * .6, w1[0] - w0[0]), mid = Math.round((f0 + f1) / 2), [lat, lon] = where(mid), near = (q: { lat: number; lon: number }, r: number) => Math.hypot((q.lat - lat) * 110540, (q.lon - lon) * 111320 * Math.cos(lat * Math.PI / 180)) < r, style = styleAt(lat, lon), venice = style.name === 'Venedig';
@@ -73,7 +73,7 @@ export function spansOf(p: Path, base: Float32Array, B: Banks, bike: boolean, st
       const a = open & 1 ? i : Math.max(1, Math.min(r0, Math.floor((from - .7 * ramp) / s) - 1)), b = open & 2 ? j : Math.min(n - 2, Math.max(r1, Math.ceil((to + .7 * ramp) / s) + 1));
       // Kennt das Modell den Verlauf seiner Treppen, läuft die Strecke genau darauf: von der Mitte aus, so weit das Modell reicht
       if (own?.profil) { const h = (k: number) => deckProfil(own, ...where(k)); let m = mid; for (let k = f0; k <= f1; k++) if (h(k) !== null && (h(m) === null || h(k)! > h(m)!)) m = k; if (h(m) !== null) { let u = m, v = m; while (u > 0 && h(u - 1) !== null) u--; while (v < n - 1 && h(v + 1) !== null) v++; out.push({ key: `m${u}-${v}-${water.toFixed(2)}`, a: u, b: v, r0: u, r1: v, w0, w1, from: u * s, to: v * s, water, len, lift: 0, ramp: s, kind, family, quay: style.quay, yA: base[u], yB: base[v], own, hoch: Array.from({ length: v - u + 1 }, (_, k) => water + h(u + k)!), paint: [0, 0, 0], stoneTowers: false, seed: 0, venice, open: 0, probe: [] }); i = Math.max(j, v); continue; } }
-      out.push({ key: `${i}-${j}-${f0}-${f1}-${open}`, a, b, r0, r1, w0, w1, from, to, water, len, lift, ramp, kind, family, quay: style.quay, yA, yB, own, paint: rgb(known?.paint ?? ['#5b6670', '#4f6258', '#6a6f78', '#70625a'][Math.floor(rnd(mid) * 4)]), stoneTowers: !!known?.stone, seed: rnd(mid * 3.7 + 1), venice, open, probe: [...(open & 1 ? [i - 1] : []), ...(open & 2 ? [j + 1] : [])] });
+      out.push({ key: `${i}-${j}-${f0}-${f1}-${open}`, a, b, r0, r1, w0, w1, from, to, water, len, lift, ramp, kind, family, quay: style.quay, yA, yB, own, paint: rgb(known?.paint ?? ['#5b6670', '#4f6258', '#6a6f78', '#70625a'][Math.floor(rnd(mid) * 4)]), stoneTowers: !!known?.stone, seed: rnd(mid * 3.7 + 1), venice, open, probe: [...(open & 1 && i > 0 ? [i - 1] : []), ...(open & 2 && j < n - 1 ? [j + 1] : [])] });
     }
     i = j;
   }

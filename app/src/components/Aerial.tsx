@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { licensed } from '../lib/aerial';
 import type { Track } from '../lib/geo';
 import { pick, satellite, tile, type Region } from '../lib/imagery';
 import { Store, useStore } from '../lib/store';
@@ -6,7 +8,13 @@ import { Store, useStore } from '../lib/store';
 /** Wessen Bilder gerade zu sehen sind, für den Quellenhinweis */
 class Sources extends Store { set = new Set<string>(); add(c: string) { if (!this.set.has(c)) { this.set.add(c); this.emit(); } } }
 const sources = new Sources();
-export function Credits() { const s = useStore(sources); return s.set.size ? <p className="credits">Luftbilder: <a href="https://s2maps.eu">Sentinel-2 cloudless</a> von EOX (Copernicus-Daten 2016 und 2017){[...s.set].filter(Boolean).map(c => ', ' + c)}</p> : null; }
+export function Credits() {
+  const s = useStore(sources); if (!s.set.size) return null;
+  const list = licensed(s.set), many = list.length > 2;
+  // Eine Zeile: bei vielen Diensten nur die Namen, die Lizenzen stehen dann auf der Quellenseite
+  return <p className="credits">Luftbilder: EOxCloudless <a href="https://cloudless.eox.at" target="_blank" rel="noreferrer">https://cloudless.eox.at</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 &amp; 2017), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>
+    {many ? <>; {[...s.set].filter(Boolean).join(', ')}, bearbeitet. <Link to="/quellen#luftbilder">Lizenzen</Link></> : list.map(c => <Fragment key={c.before}>; {c.before}<a href={c.link} target="_blank" rel="noreferrer">{c.lic}</a>, bearbeitet</Fragment>)}</p>;
+}
 
 const known = new Map<string, Promise<Region[]>>();
 const regions = (id: string, t: Track) => { let r = known.get(id); if (!r) { r = pick(t).then(x => x.regions, () => []); known.set(id, r); } return r; };

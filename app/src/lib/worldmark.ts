@@ -9,12 +9,15 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Baugrund, Eben, Place } from './worldgrund';
 import type { Tier } from './worldtier';
 import type { Bahn } from './worldbahn';
-import { hole } from './adresse.ts';
+import { einmal, hole, holeJson } from './adresse.ts';
 import { bedarf } from './worldtypbedarf.ts';
+import { blickWinkel, DREH, imBild, schattenImBild } from './blickfeld.ts'; // Kern
+import { faelle } from './worldfall.ts'; // Natur2: Wasserfälle
+import { beiblatt, brauchbar, brauchbareTypen } from './markpruefung.ts'; // Register: kaputte Einträge und Modelle fallen einzeln aus
 
 type MatInfo = { /** klares Glas: Deckkraft der Scheibe; sie spiegelt den Himmel und lässt durchsehen */ glas?: number; /** durchbrochene Fläche: Art, Teilung, Stabbreite, Rand (in Kachelbreiten) */ gitter?: [number, number, number, number]; kachel?: string; breite: number; rau: number; nk: number; mittel?: number[]; /** die Kachel gibt nur Helligkeit, keine Farbe */ einfarbig?: boolean; /** gezeichnetes Bild (Schild, Laterne): die Kachel behält ihre großen Farbflächen */ bild?: boolean; /** Foto einer Quadermauer: Unterkanten der Steinreihen; je Wiederholung wird eine andere Reihe gezeigt */ reihen?: number[]; /** Foto einzelner Quader: Ausschnitt (u, v, Breite, Höhe) je Stein, nach Seitenverhältnis geordnet. uv1 zählt dann Steinlagen: v = Nummer der Lage + Anteil, u in Lagenhöhen */ steine?: number[][]; /** weicher Rand: uv1.v misst ab der Außenkante, dazwischen wird das Teil durchsichtig (Kachelbreiten) */ saum?: [number, number]; /** Foto ohne Fugen: zwei versetzte Ausschnitte mischen */ streu?: boolean; /** Legt sich auf das wirkliche Gelände: 2 Punkt für Punkt (Sand, Schuttfuß, Bodenplatten), 1 jeder Stein für sich, nur senkrecht verschoben */ lose?: 1 | 2 };
 type Level = { i: number; glb: string; dreiecke: number; px: number; bytes: number; bytes_k: number; mats: string[] };
-type Sheet = { id: string; name: string; art: 'mark' | 'typ'; masse: { b: number; t: number; h: number; unten: number }; r: number; mitte: [number, number]; stufen: Level[]; orm: boolean; mats: Record<string, MatInfo>; b?: number; t?: number; h?: number; dehnbar?: { b?: [number, number]; t?: [number, number]; h?: [number, number] }; gleich?: boolean };
+type Sheet = { id: string; name: string; art: 'mark' | 'typ'; masse: { b: number; t: number; h: number; unten: number }; r: number; mitte: [number, number]; stufen: Level[]; orm: boolean; mats: Record<string, MatInfo>; /** Licht im Schatten mal so viel, je Farbe: Vom hellen Platz davor kommt an der Schauseite mehr zurück, als der Himmel allein gibt (Rom: Fronten nach Norden und Osten). Sonst 1 */ licht?: [number, number, number]; b?: number; t?: number; h?: number; dehnbar?: { b?: [number, number]; t?: [number, number]; h?: [number, number] }; gleich?: boolean };
 /** Eintrag im Register models/mark/index.json */
 export type MarkEntry = { enge?: Enge[]; id: string; /** Kennung des Modells, wenn dasselbe an mehreren Stellen steht */ wie?: string; name?: string; lat: number; lon: number; /** Kompassrichtung der Modell-Nordachse in Grad */ nord: number; /** Halbmesser des Modells um seinen Ursprung */ r: number; h: number; /** so weit ist es zu sehen (m) */ sicht: number; /** Schauseite: Kompassrichtung in Grad, in die die Front blickt (Sphinx 90 = nach Osten). Fehlt sie, gibt es keine bevorzugte Seite */ front?: number;
   bytes: number[]; bytes_k: number[]; stufen: number[]; dreiecke: number[]; mitte?: [number, number]; /** Umriss [[lon, lat], ...]: hier keine erzeugten Häuser */ grund?: [number, number][]; /** Brückendeck für worldbridge: Halbmesser und Höhe über Wasser */ deck?: { r: number; h: number; /** Höhenverlauf der Fahrbahn: [Meter entlang der Modell-Nordachse ab der Mitte, Höhe über Wasser], dazwischen gerade */ profil?: [number, number][] }; /** weitere Kennungen aus dem Verzeichnis, die dieses Modell mit abdeckt */ deckt?: string[]; /** Grube: Umriss und Tiefe, falls das Gelände dort tiefer liegen soll */ mulde?: { grund: [number, number][]; tiefe: number };
@@ -26,7 +29,7 @@ export type EngeWelt = { ax: number; az: number; bx: number; bz: number; frei: n
 /** Eintrag im Register models/typ/index.json */
 export type TypEntry = { enge?: Enge[]; id: string; r: number; h: number; b?: number; t?: number; stufen: number[]; dreiecke: number[]; bytes: number[]; bytes_k: number[] };
 /** Blickziel für die Kamera, in Metern der Welt: x, z Mitte des Grundrisses, y Fuß, h Höhe über dem Fuß, r Halbmesser um die Mitte. front: Kompassrichtung (Grad), in die die Schauseite blickt; wer von dort herschaut, sieht die Front */
-export type Blickziel = { id: string; name?: string; x: number; y: number; z: number; h: number; r: number; front?: number };
+export type Blickziel = { id: string; name?: string; x: number; y: number; z: number; h: number; r: number; front?: number; /** Kern L: Die Strecke läuft selbst darauf (Mauer, Brücke): zieht den Blick nicht zur Seite */ weg?: boolean };
 export type { Place };
 type Part = { geo: BufferGeometry; mat: MeshStandardMaterial; local: Matrix4; lose?: 1 | 2 };
 /** Ein Teil, das dem Gelände folgt: Höhen, wie sie im Modell stehen (Boden = 0), und je Stein seine Punkte */
@@ -53,14 +56,16 @@ function lege(l: Lage, x: number, z: number, y0: number, c: number, s: number, h
 /** onMaterial: wird für jedes neu gebaute Material einmal gerufen, bevor es gezeichnet wird, z. B. für den Sonnenschatten der Welt */
 type Opts = { tier: Tier; base?: string; anisotropy?: number; onMaterial?: (m: MeshStandardMaterial) => void;
   /** Eine Stufe ist geladen (i: 0 fein bis 2 fern) und darf ins Bild, sobald das Versprechen erfüllt ist: hier Programme übersetzen und Bilder hochladen */ bereit?: (g: Group, i: number) => Promise<unknown>;
-  /** Zweite Bühne für alles, was weiter weg ist als so viele Meter: dort verdecken es ferne Berge richtig */ fern?: { group: Group; ab: () => number } };
+  /** Zweite Bühne für alles, was weiter weg ist als so viele Meter: dort verdecken es ferne Berge richtig */ fern?: { group: Group; ab: () => number; /** Kern: liegt hier Boden einer nahen Kachel? */ nah?: (x: number, z: number) => boolean } };
 
 /** Dreiecke, die die feinste Stufe je Gerätestufe haben darf; darunter: nur kleine Texturen? */
 const NAH = [8000, 40000, 1e9, 1e9], KLEIN = [true, true, false, false];
 /** Abstand in Halbmessern des Modells, bis zu dem die feinste und die mittlere Stufe gezeigt werden */
 const Q0 = [1.5, 2.5, 3, 4], Q1 = [5, 9, 14, 18];
 /** Die feinste Stufe nie weiter weg als so viele Meter (vom Rand des Modells): dahinter flimmern feine Stufen und Fugen nur noch */
-const FEIN = [300, 380, 460, 460];
+/* Kern: auf Stufe 1 170 statt 380 m. Dahinter sind es zu viele Dreiecke auf einmal (Venedig, Markusplatz) und die feine Stufe füllt mit 1024er Bildern nur den Speicher */ const FEIN = [140, 170, 460, 460];
+/** Kern: So viele Dreiecke dürfen die nahen Fassungen der Bautypen zusammen haben. Im Kaiserpalast in Peking stehen über hundert Hallen beisammen */
+const TYPLAST = [70000, 190000, 1e12, 1e12];
 
 /** Kachel lesen, ohne dass sich etwas sichtbar wiederholt. Quadermauer (MARK_REIHEN): jede Steinreihe wechselt nach jeder Kachelbreite zufällig auf eine andere Reihe des Fotos, der Schnitt sieht wie eine Fuge aus.
     MARK_STREU: ein weiches Rauschen blendet zwischen zufällig verschobenen Ausschnitten. Die Ableitungen kommen von der ungestörten Lage, sonst flimmern die Schnitte. lod < 0: normale Verkleinerung */
@@ -153,7 +158,10 @@ vec3 markBild( sampler2D s, vec2 uv, float lod ) {
 
 /** Material: Atlas (uv) trägt Farbton, Alter und Schatten, die Kachel (uv1) die Feinzeichnung; Farbe = Atlas * Kachel / grobe Kachelfarbe.
     Geteilt wird durch die stark verkleinerte Kachel (Mip-Stufe mit 8 Bildpunkten), nicht nur durch ihren Mittelwert: so fallen genau die großen Flecken weg, an denen man die Wiederholung sieht. */
-function material(m: MatInfo, c: Texture, n: Texture, orm: Texture | null, kc: Texture | null, kn: Texture | null, k: number, fein: boolean): MeshStandardMaterial {
+/** Kacheln mit Fenstern: Felder je Kachel waagrecht und senkrecht, Oberkante und Unterkante der Scheibe im Feld */
+const SCHEIBEN: Record<string, string> = { shib_glas: 'vec4( 8.0, 3.0, .0125, .7875 )', shib_band: 'vec4( 6.0, 3.0, .14, .635 )', shib_laden: 'vec4( 3.0, 3.0, .02, .965 )', /* NY: */ ny_glas: 'vec4( 8.0, 3.0, .007, .793 )', ny_kalk: 'vec4( 8.0, 3.0, .075, .6 )' };
+/* Register: exportiert für tests/markshader.test.ts */
+export function material(m: MatInfo, c: Texture, n: Texture, orm: Texture | null, kc: Texture | null, kn: Texture | null, k: number, fein: boolean, licht?: [number, number, number]): MeshStandardMaterial {
   const mat = new MeshStandardMaterial({ roughness: orm ? 1 : m.rau, metalness: 0, normalMap: n, aoMap: c, aoMapIntensity: 0 }), inv = new Vector3(1, 1, 1);
   if (orm) mat.roughnessMap = orm;
   if (m.glas != null) { mat.transparent = true; mat.opacity = m.glas; mat.depthWrite = false; mat.metalness = 1; } // klares Glas (Louvre-Pyramide): Himmel spiegelt, dahinter scheint durch
@@ -161,13 +169,16 @@ function material(m: MatInfo, c: Texture, n: Texture, orm: Texture | null, kc: T
   if (kc && m.mittel) { const t = kc.clone(); t.channel = 1; t.repeat.set(k, k); t.needsUpdate = true; mat.map = t; inv.set(1 / m.mittel[0], 1 / m.mittel[1], 1 / m.mittel[2]); if (m.einfarbig) { const l = .2126 * m.mittel[0] + .7152 * m.mittel[1] + .0722 * m.mittel[2]; inv.set(.2126 / l, .7152 / l, .0722 / l); mat.defines = { MARK_MONO: '' }; } if (m.bild) mat.defines = { ...mat.defines, MARK_BILD: '' }; if (kn && m.nk > 0) { kn2 = kn; mat.defines = { ...mat.defines, MARK_KN: '' }; }
     if (m.steine) mat.defines = { ...mat.defines, MARK_STEINE: m.steine.length }; else if (m.reihen) mat.defines = { ...mat.defines, MARK_REIHEN: m.reihen.length }; else if (m.streu && fein) mat.defines = { ...mat.defines, MARK_STREU: '' };
     if (m.saum) { mat.defines = { ...mat.defines, MARK_SAUM: '' }; mat.transparent = true; mat.depthWrite = false; } else if (m.gitter) { mat.defines = { ...mat.defines, MARK_GITTER: m.gitter[0], ...(fein ? {} : { MARK_KORN: '' }) }; mat.side = DoubleSide; mat.alphaToCoverage = fein; } else if (m.lose === 2) { mat.polygonOffset = true; mat.polygonOffsetFactor = 0; mat.polygonOffsetUnits = -4; /* ein Faktor verschöbe die Fläche je nach Blickwinkel verschieden weit */ } }
+  /* Shibuya: hinter diesen Glasfassaden brennt nachts Licht (NACHT_ENDE in worldnacht.ts) */ const scheibe = mat.map && SCHEIBEN[m.kachel ?? '']; if (scheibe) mat.defines = { ...mat.defines, NACHT_SCHEIBE: scheibe };
   mat.onBeforeCompile = s => {
+    s.uniforms.markLicht = { value: new Vector3(...(licht ?? [1, 1, 1])) };
     s.uniforms.markInv = { value: inv }; s.uniforms.markKn = { value: kn2 }; s.uniforms.markNk = { value: m.nk }; if (m.reihen) s.uniforms.markR = { value: [...m.reihen, m.reihen[0] + 1] }; if (m.steine) s.uniforms.markS = { value: m.steine.map(v => new Vector4(v[0], v[1], v[2], v[3])) }; if (m.gitter) s.uniforms.markG = { value: new Vector4(m.gitter[1], m.gitter[2], m.gitter[3], 0) }; if (m.saum) s.uniforms.markSaum = { value: new Vector2(m.saum[0], m.saum[1]) };
-    s.fragmentShader = s.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform vec3 markInv;\n#ifdef USE_MAP' + KACHEL + STEINE + GITTER + '\n#endif\n#ifdef MARK_KN\nuniform sampler2D markKn; uniform float markNk;\n#endif')
+    s.fragmentShader = s.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform vec3 markInv; uniform vec3 markLicht;\n#ifdef USE_MAP' + KACHEL + STEINE + GITTER + '\n#endif\n#ifdef MARK_KN\nuniform sampler2D markKn; uniform float markNk;\n#endif')
+      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n#ifdef RE_IndirectDiffuse\n\tirradiance *= markLicht;\n#endif')
       .replace('#include <map_fragment>', '#if defined( MARK_STEINE )\n\tmarkBlock( vMapUv );\n#if defined( MARK_MONO )\n\tdiffuseColor.rgb *= dot( markHol( map, mUv, mA, mB, -1.0 ), markInv ) * mL * mix( 1.0, 1.0 / max( dot( markHol( map, mS.xy + mS.zw * .5, mA, mB, log2( float( textureSize( map, 0 ).x ) ) - 3.0 ), markInv ), .25 ), mG );\n#else\n\tdiffuseColor.rgb *= markHol( map, mUv, mA, mB, -1.0 ) * markInv * mL * mix( vec3( 1.0 ), 1.0 / max( markHol( map, mS.xy + mS.zw * .5, mA, mB, log2( float( textureSize( map, 0 ).x ) ) - 3.0 ) * markInv, vec3( .25 ) ), mG );\n#endif\n#elif defined( USE_MAP )\n\t{ vec3 kf = markBild( map, vMapUv, -1.0 ) * markInv, kg = markBild( map, vMapUv, log2( float( textureSize( map, 0 ).x ) ) - 3.0 ) * markInv;\n#if defined( MARK_BILD )\n\tdiffuseColor.rgb *= kf;\n#elif defined( MARK_MONO )\n\tdiffuseColor.rgb *= ( kf.r + kf.g + kf.b ) / mix( 1.0, kg.r + kg.g + kg.b, .85 );\n#else\n\tdiffuseColor.rgb *= kf / mix( vec3( 1.0 ), kg, .85 );\n#endif\n\t}\n#endif\n#ifdef MARK_SAUM\n\tdiffuseColor.a *= smoothstep( markSaum.x, markSaum.y, vMapUv.y + ( markV( vMapUv * 1.1 ) - .5 ) * 1.5 );\n#endif\n#ifdef MARK_GITTER\n\t{ float g = markGitter( vMapUv );\n#ifdef MARK_KORN\n\tif ( g < .15 + .7 * fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( .06711056, .00583715 ) ) ) ) ) discard;\n#else\n\tif ( g < .02 ) discard; diffuseColor.a = g;\n#endif\n\t}\n#endif\n\tdiffuseColor.rgb *= texture2D( aoMap, vAoMapUv ).rgb;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef MARK_KN\n\t{\n#ifdef MARK_STEINE\n\tvec3 kn = markHol( markKn, mUv, mA, mB, -1.0 ) * 2.0 - 1.0; kn.xy = kn.xy * vec2( mM, 1.0 ) * markNk + mN;\n#else\n\tvec3 kn = markBild( markKn, vMapUv, -1.0 ) * 2.0 - 1.0; kn.xy *= markNk;\n#endif\n\t normal = normalize( getTangentFrame( - vViewPosition, normal, vMapUv ) * kn ); }\n#endif');
   };
-  mat.customProgramCacheKey = () => 'mark' + (mat.map ? 1 : 0) + (kn2 ? 1 : 0) + (orm ? 1 : 0) + (m.einfarbig ? 1 : 0) + '-' + (mat.defines?.MARK_REIHEN ?? 0) + 'b' + (mat.defines?.MARK_STEINE ?? 0) + (m.bild ? 'p' : '') + (m.glas != null ? 'd' : '') + (m.saum ? 'r' : '') + (m.gitter ? 'g' + m.gitter[0] : '') + (fein ? '' : 'k') + ('MARK_STREU' in (mat.defines ?? {}) ? 's' : '');
+  mat.customProgramCacheKey = () => 'mark' + (mat.map ? 1 : 0) + (kn2 ? 1 : 0) + (orm ? 1 : 0) + (m.einfarbig ? 1 : 0) + '-' + (mat.defines?.MARK_REIHEN ?? 0) + 'b' + (mat.defines?.MARK_STEINE ?? 0) + (m.bild ? 'p' : '') + (m.glas != null ? 'd' : '') + (m.saum ? 'r' : '') + (m.gitter ? 'g' + m.gitter[0] : '') + (fein ? '' : 'k') + ('MARK_STREU' in (mat.defines ?? {}) ? 's' : '') + (scheibe ? 'l' + m.kachel : '');
   mat.userData.eigen = mat.map;  // die Kopie der Kachel gehört diesem Material
   return mat;
 }
@@ -176,7 +187,7 @@ function material(m: MatInfo, c: Texture, n: Texture, orm: Texture | null, kc: T
 function lager(base: string, kachelBase: string, aniso: number, onMaterial?: (m: MeshStandardMaterial) => void) {
   const sheets = new Map<string, Promise<Sheet>>(), tex = new Map<string, Promise<Texture>>(), loader = new Bildlader(), glb = new GLTFLoader();
   const pic = (url: string, color: boolean, repeat = false) => { let p = tex.get(url); if (!p) tex.set(url, p = loader.loadAsync(url).then(t => { t.colorSpace = color ? SRGBColorSpace : NoColorSpace; t.anisotropy = aniso; if (repeat) t.wrapS = t.wrapT = RepeatWrapping; return t; })); return p; };
-  const sheet = (id: string) => { let p = sheets.get(id); if (!p) sheets.set(id, p = hole(base + id + '.json').then(r => { if (!r.ok) throw new Error('Beiblatt fehlt: ' + id); return r.json() as Promise<Sheet>; })); return p; };
+  const sheet = (id: string) => { let p = sheets.get(id); if (!p) sheets.set(id, p = hole(base + id + '.json').then(r => { if (!r.ok) throw new Error('Beiblatt fehlt: ' + id); return r.json().then(j => /* Register: */ beiblatt<Sheet>(j, id)); })); return p; };
   /** Eine Detailstufe als Teile (Geometrie, Material, Lage im Modell) */
   /** halb: Relief und Glanz großer Stufen nur in halber Kantenlänge (Bautypen) */
   async function level(id: string, i: number, small: boolean, halb = false): Promise<Part[]> {
@@ -187,7 +198,7 @@ function lager(base: string, kachelBase: string, aniso: number, onMaterial?: (m:
     const parts: Part[] = []; g.scene.updateMatrixWorld(true);
     g.scene.traverse(o => { const me = o as Mesh; if (!me.isMesh) return; const mi = s.mats[me.name.replace(/_\d+$/, '')] ?? s.mats[me.name] ?? { breite: 1, rau: .8, nk: 0 }, j = mi.kachel ? names.indexOf(mi.kachel) : -1, kk = Number(me.userData.k) || 1;
       const kn = j < 0 ? null : kach[j * 2 + 1] as Texture | null; let knc: Texture | null = null; if (kn) { knc = kn.clone(); knc.channel = 1; knc.repeat.set(kk, kk); knc.needsUpdate = true; }
-      const mat = material(mi, c!, n!, orm, j < 0 ? null : kach[j * 2] as Texture, knc, kk, !small); onMaterial?.(mat);
+      const mat = material(mi, c!, n!, orm, j < 0 ? null : kach[j * 2] as Texture, knc, kk, !small, s.licht); onMaterial?.(mat);
       parts.push({ geo: me.geometry, mat, local: me.matrixWorld.clone(), lose: mi.lose }); });
     return parts;
   }
@@ -212,44 +223,44 @@ export function marks(o: Opts) {
   const root = o.base ?? weltdatei('models/'), L = lager(root + 'mark/', root + 'mark/kachel/', o.anisotropy ?? 4, o.onMaterial);
   type M = { e: MarkEntry; node: Group; x: number; z: number; seated: boolean; lv: Map<number, Group | 'wait' | 'fail'>; on: number; tris: number };
   let stand = 1;  // zählt hoch, wenn neues Gelände da ist: dann legen sich Sand und Steine neu
-  const all = new Map<string, M>(); let index: MarkEntry[] = [];
-  const ready: Promise<MarkEntry[]> = hole(root + 'mark/index.json').then(r => r.ok ? r.json() as Promise<MarkEntry[]> : []).then(l => index = l, () => []);
+  const all = new Map<string, M>(); let index: MarkEntry[] = []; /* Natur2: Wasserfälle laufen mit den Wahrzeichen mit. spur: Punkte der Strecke aus along() */ const WF = faelle({ tier, fern: o.fern }); let spur: [number, number][] = []; group.add(WF.group);
+  const ready: Promise<MarkEntry[]> = /* Kern: hakt das Netz, nach 2 s noch einmal; sonst stünde die ganze Strecke ohne Wahrzeichen */ holeJson<MarkEntry[]>(root + 'mark/index.json', [2000]).then(l => index = /* Register: */ brauchbar<MarkEntry>(l), e => { einmal('Verzeichnis der Wahrzeichen', e); return []; });
   const kLat = 110950, flat = (e: MarkEntry, lat: number, lon: number) => Math.hypot((e.lat - lat) * kLat, (e.lon - lon) * 111320 * Math.cos(lat * Math.PI / 180));
   /** Wahrzeichen, deren Rand höchstens radius Meter entfernt ist */
   const near = (lat: number, lon: number, radius: number) => index.filter(e => flat(e, lat, lon) - e.r <= radius);
   /** Wahrzeichen entlang einer Strecke aus [lat, lon]: alle, die von irgendeinem Punkt aus zu sehen sind (oder näher als radius) */
-  const along = (pts: [number, number][], radius?: number) => index.filter(e => { const lim = (radius ?? e.sicht) + e.r, step = Math.max(1, Math.floor(pts.length / 400)); for (let i = 0; i < pts.length; i += step) if (flat(e, pts[i][0], pts[i][1]) <= lim) return true; return false; });
+  const along = (pts: [number, number][], radius?: number) => (spur = pts, index).filter(e => { const lim = (radius ?? e.sicht) + e.r, step = Math.max(1, Math.floor(pts.length / 400)); for (let i = 0; i < pts.length; i += step) if (flat(e, pts[i][0], pts[i][1]) <= lim) return true; return false; });
   function want(m: M, i: number) {
     if (m.lv.has(i)) return; m.lv.set(i, 'wait');
     L.level(m.e.wie ?? m.e.id, i, KLEIN[tier]).then(parts => { if (dead || !all.has(m.e.id) || m.lv.get(i) !== 'wait') { parts.forEach(freePart); return; }
       const g = new Group(); g.userData.lagen = parts.filter(p => p.lose).map(lage); for (const p of parts) { const me = new Mesh(p.geo, p.mat); me.applyMatrix4(p.local); me.userData.lose = p.lose; me.receiveShadow = true; me.castShadow = !p.mat.transparent; g.add(me); } g.userData.parts = parts;
-      const da = () => { if (dead || !all.has(m.e.id) || m.lv.get(i) !== 'wait') { parts.forEach(freePart); return; } g.visible = false; m.node.add(g); m.lv.set(i, g); }; o.bereit ? o.bereit(g, i).then(da, da) : da(); }, () => m.lv.set(i, 'fail'));
+      const da = () => { if (dead || !all.has(m.e.id) || m.lv.get(i) !== 'wait') { parts.forEach(freePart); return; } g.visible = false; m.node.add(g); m.lv.set(i, g); }; o.bereit ? o.bereit(g, i).then(da, da) : da(); }).catch(x => { /* Register: */ m.lv.set(i, 'fail'); console.warn('Wahrzeichen ' + m.e.id + ', Stufe ' + i + ' ausgelassen:', x); });
   }
   /** Stellt Wahrzeichen auf. toLocal: von (lat, lon) nach [x, z] der Welt, wie worldgeo.toLocal */
-  function load(entries: MarkEntry[], toLocal: (lat: number, lon: number) => [number, number]) {
-    for (const e of entries) { if (all.has(e.id)) continue; const [x, z] = toLocal(e.lat, e.lon), node = new Group(); node.name = e.id; node.position.set(x, 0, z); node.rotation.y = -e.nord * Math.PI / 180; node.visible = false; group.add(node);
-      const m: M = { e, node, x, z, seated: false, lv: new Map(), on: -1, tris: 0 }; all.set(e.id, m); want(m, e.stufen[e.stufen.length - 1]); }
+  function load(entries: MarkEntry[], toLocal: (lat: number, lon: number) => [number, number]) { /* Natur2: */ WF.load(spur, toLocal);
+    for (const e of entries) try /* Register: */ { if (all.has(e.id)) continue; const [x, z] = toLocal(e.lat, e.lon), node = new Group(); node.name = e.id; node.position.set(x, 0, z); node.rotation.y = -e.nord * Math.PI / 180; node.visible = false; group.add(node);
+      const m: M = { e, node, x, z, seated: false, lv: new Map(), on: -1, tris: 0 }; all.set(e.id, m); want(m, e.stufen[e.stufen.length - 1]); } catch (x) { console.warn('Wahrzeichen ' + e.id + ' ausgelassen:', x); }
   }
   const drop = (m: M) => { for (const g of m.lv.values()) if (typeof g !== 'string') { (g.userData.parts as Part[]).forEach(freePart); m.node.remove(g); } m.lv.clear(); m.on = -1; };
   /** Jedes Bild: wählt die Detailstufe nach Abstand, lädt nach, setzt die Modelle auf den Boden. height(x, z): Geländehöhe oder null, solange dort noch nichts geladen ist */
-  function update(camera: Camera, height?: (x: number, z: number) => number | null | undefined) {
-    const c = camera.position; let frisch = true;
-    for (const m of all.values()) {
+  function update(camera: Camera, height?: (x: number, z: number) => number | null | undefined, /** Shibuya: Höhe genau auf den gezeichneten Dreiecken, für Teile, die dem Gelände folgen */ genau = height) {
+    const c = camera.position; let frisch = true; /* Natur2: */ WF.update(camera, genau);
+    for (const m of all.values()) try /* Register: */ {
       const e = m.e;
       if (!m.seated && e.hoehe != null) { m.node.position.y = e.hoehe; m.seated = true; }
       if (!m.seated && height) { let y = Infinity, okay = true; const s = e.r * .55; for (const [dx, dz] of [[0, 0], [s, 0], [-s, 0], [0, s], [0, -s]]) { const h = height(m.x + dx, m.z + dz); if (h == null) { okay = false; break; } y = Math.min(y, h); } if (okay) { m.node.position.y = y; m.seated = true; } }
       const d = Math.max(0, Math.hypot(c.x - m.x, c.y - m.node.position.y - e.h / 2, c.z - m.z) - e.r);
       if (d > e.sicht || (height && !m.seated)) { m.node.visible = false; continue; }
-      if (o.fern) { const ab = o.fern.ab(), weit = d > ab * (m.node.parent === o.fern.group ? .92 : 1), heim = weit ? o.fern.group : group; if (m.node.parent !== heim) heim.add(m.node); }
+      if (o.fern) { const ab = o.fern.ab(), weit = d > ab * (m.node.parent === o.fern.group ? .92 : 1) && /* Kern: Auf einer nahen Kachel bleibt es in der nahen Bühne, sonst malt deren Boden darüber */ !o.fern.nah?.(m.x, m.z), heim = weit ? o.fern.group : group; if (m.node.parent !== heim) heim.add(m.node); }
       const hy = m.on >= 0 && m.on <= 1 ? .87 : 1, i = pick(e.stufen, e.dreiecke, tier, d / e.r * hy, d * hy); want(m, i);
       // zeigen, was da ist: die gewünschte Stufe, sonst die nächstgröbere geladene, sonst die nächstfeinere
       let show = -1; for (const j of [i, ...e.stufen.filter(j => j > i), ...e.stufen.filter(j => j < i).reverse()]) if (typeof m.lv.get(j) === 'object') { show = j; break; }
       m.node.visible = show >= 0; if (show !== m.on) { for (const [j, g] of m.lv) if (typeof g !== 'string') g.visible = j === show; m.on = show; m.tris = show < 0 ? 0 : e.dreiecke[e.stufen.indexOf(show)]; }
       // Sand und lose Steine auf das wirkliche Gelände legen: nur aus der Nähe, nach neuem Gelände noch einmal, je Bild höchstens ein Modell
-      if (frisch && height && show >= 0 && d < 700) { const g = m.lv.get(show) as Group, l = g.userData.lagen as Lage[]; if (l.length && g.userData.stand !== stand) { g.userData.stand = stand; frisch = false; const w = m.node.rotation.y; for (const q of l) lege(q, m.x, m.z, m.node.position.y, Math.cos(w), Math.sin(w), height); } }
+      if (frisch && genau && show >= 0 && d < 700) { const g = m.lv.get(show) as Group, l = g.userData.lagen as Lage[]; if (l.length && g.userData.stand !== stand) { g.userData.stand = stand; frisch = false; const w = m.node.rotation.y; for (const q of l) lege(q, m.x, m.z, m.node.position.y, Math.cos(w), Math.sin(w), genau); } }
       // feinere Stufen wieder freigeben, wenn man weit weg ist
       if (d / e.r > Q1[tier] * 2) for (const [j, g] of m.lv) if (typeof g !== 'string' && j !== show && j < e.stufen[e.stufen.length - 1]) { (g.userData.parts as Part[]).forEach(freePart); m.node.remove(g); m.lv.delete(j); }
-    }
+    } catch (x) { /* Register: dieses eine Wahrzeichen geht, das Bild läuft weiter */ console.warn('Wahrzeichen ' + m.e.id + ' ausgelassen:', x); m.node.removeFromParent(); all.delete(m.e.id); }
   }
   return {
     group, ready, near, along, load, update,
@@ -260,19 +271,19 @@ export function marks(o: Opts) {
     /** Gruben und Senken, die das Gelände an aufgestellten Wahrzeichen bekommen sollte */
     pits: () => [...all.values()].map(m => m.e.mulde).filter((g): g is NonNullable<MarkEntry['mulde']> => !!g),
     /** Alles, was der Kachelbau über den Boden dieser Wahrzeichen wissen muss (Init.grund in world.worker.ts) */
-    boden(): Baugrund { const e = [...all.values()].map(m => m.e), da = <T>(l: (T | undefined)[]) => l.filter((q): q is T => !!q); return { aus: [...da(e.map(q => q.grund)), ...da(e.map(q => q.weg)).flat()], eben: da(e.map(q => q.eben)).flat().filter(q => Array.isArray(q?.ring) && q.ring.length > 2 && q.hoehe != null), loch: da(e.map(q => q.loch)), feld: da(e.map(q => q.feld)), eigen: da(e.map(q => q.eigen)).flat(), bahn: da(e.map(q => q.bahn)) }; },
+    boden(): Baugrund { const e = [...all.values()].map(m => m.e), da = <T>(l: (T | undefined)[]) => l.filter((q): q is T => !!q); return { aus: [...da(e.map(q => q.grund)), ...da(e.map(q => q.weg)).flat(), /* Natur2: kein Wald im Wasserfall */ ...WF.ringe()], eben: da(e.map(q => q.eben)).flat().filter(q => Array.isArray(q?.ring) && q.ring.length > 2 && q.hoehe != null), loch: da(e.map(q => q.loch)), feld: da(e.map(q => q.feld)), eigen: da(e.map(q => q.eigen)).flat(), bahn: da(e.map(q => q.bahn)) }; },
     /** Enge Stellen der aufgestellten Wahrzeichen, für die Kamera: wo zwischen Wänden nur frei Meter je Seite bleiben */
     engen: (): EngeWelt[] => [...all.values()].flatMap(m => { if (!m.e.enge) return []; m.node.updateMatrix(); return engeWelt(m.e.enge, m.node.matrix); }),
     /** Darf hier ein Zielbogen oder Kilometertor stehen? Nein, wenn ein Wahrzeichen näher als 40 m ist oder in Laufrichtung (hx, hz) dahinter liegt: Das Tor stünde mitten im Bild. Solange nichts geladen ist: ja */
     freieSicht: (x: number, z: number, hx: number, hz: number) => { const l = Math.hypot(hx, hz) || 1; for (const m of all.values()) { const dx = m.node.position.x - x, dz = m.node.position.z - z, d = Math.hypot(dx, dz), vor = (dx * hx + dz * hz) / l; if (d - m.e.r < 40 || vor > 0 && d - m.e.r < 150 && vor / d > .9) return false; } return true; },
     /** Nach neuem Gelände noch einmal auf den Boden setzen */
-    reseat() { stand++; for (const m of all.values()) if (m.e.hoehe == null) m.seated = false; },
+    reseat() { stand++; /* Natur2: */ WF.reseat(); for (const m of all.values()) if (m.e.hoehe == null) m.seated = false; },
     remove(ids: string[]) { for (const id of ids) { const m = all.get(id); if (m) { drop(m); m.node.removeFromParent(); all.delete(id); } } },
-    set(p: { tier?: Tier }) { if (p.tier != null && p.tier !== tier) { const small = KLEIN[tier] !== KLEIN[p.tier]; tier = p.tier; if (small) for (const m of all.values()) { drop(m); want(m, m.e.stufen[m.e.stufen.length - 1]); } } },
+    set(p: { tier?: Tier }) { /* Natur2: */ WF.set(p); if (p.tier != null && p.tier !== tier) { const small = KLEIN[tier] !== KLEIN[p.tier]; tier = p.tier; if (small) for (const m of all.values()) { drop(m); want(m, m.e.stufen[m.e.stufen.length - 1]); } } },
     /** Blickziele der aufgestellten Wahrzeichen (für die Kamera, die sich einem nahen Wahrzeichen zuwendet) */
-    ziele: (): Blickziel[] => [...all.values()].map(m => { const [mx, my] = m.e.mitte ?? [0, 0], w = -m.e.nord * Math.PI / 180, c = Math.cos(w), q = Math.sin(w); return { id: m.e.id, name: m.e.name, x: m.node.position.x + mx * c - my * q, y: m.node.position.y, z: m.node.position.z - mx * q - my * c, h: m.e.h, r: m.e.r, front: m.e.front }; }),
+    ziele: (): Blickziel[] => [/* Natur3: */ ...WF.ziele(), ...[...all.values()].map(m => { const [mx, my] = m.e.mitte ?? [0, 0], w = -m.e.nord * Math.PI / 180, c = Math.cos(w), q = Math.sin(w); return { id: m.e.id, name: m.e.name, x: m.node.position.x + mx * c - my * q, y: m.node.position.y, z: m.node.position.z - mx * q - my * c, h: m.e.h, r: m.e.r, front: m.e.front, weg: !!(m.e.bahn || m.e.deck) }; })],
     stats: () => { let shown = 0, tris = 0, wait = 0; for (const m of all.values()) { if (m.node.visible) { shown++; tris += m.tris; } for (const g of m.lv.values()) if (g === 'wait') wait++; } return { tier, marks: all.size, shown, tris, loading: wait }; },
-    dispose() { dead = true; for (const m of all.values()) { drop(m); m.node.removeFromParent(); } all.clear(); group.clear(); L.dispose(); },
+    dispose() { dead = true; /* Natur2: */ WF.dispose(); for (const m of all.values()) { drop(m); m.node.removeFromParent(); } all.clear(); group.clear(); L.dispose(); },
   };
 }
 
@@ -281,15 +292,15 @@ export type Types = ReturnType<typeof types>;
 export function types(o: Opts) {
   let tier = o.tier, dead = false, stamp = 0, offen = 0, lauf = 0; const wann = new Map<string, number>(), group = new Group(); group.name = 'bautypen';
   const root = o.base ?? weltdatei('models/'), L = lager(root + 'typ/', root + 'mark/kachel/', o.anisotropy ?? 4, o.onMaterial);
-  let index: TypEntry[] = []; const ready: Promise<TypEntry[]> = hole(root + 'typ/index.json').then(r => r.ok ? r.json() as Promise<TypEntry[]> : []).then(l => index = l, () => []);
+  let index: TypEntry[] = []; const ready: Promise<TypEntry[]> = /* Kern: ein zweiter Versuch nach 2 s */ holeJson<TypEntry[]>(root + 'typ/index.json', [2000]).then(l => index = /* Register: */ brauchbareTypen<TypEntry>(l), e => { einmal('Verzeichnis der Bautypen', e); return []; });
   type Satz = { parts: Part[]; meshes: InstancedMesh[] };
   type Slot = { stufe: number; satz?: Satz; /** läuft gerade ein Laden: seine Nummer */ laedt?: number; fehlt?: boolean };
   type T = { e: TypEntry; sheet: Sheet; at: Matrix4[]; pos: Vector3[]; near: Slot; far: Slot; cap: number; dirty: boolean; key: string[]; /** Plätze auf unebenem Boden: ohne die losen Steine, die dort schweben würden */ kahl: Set<Matrix4> };
-  const all = new Map<string, T>(), M = new Matrix4(), V = new Vector3(), Qn = new Quaternion(), S = new Vector3(), UP = new Vector3(0, 1, 0), last = new Vector3(1e9, 0, 0);
+  const all = new Map<string, T>(), M = new Matrix4(), V = new Vector3(), Qn = new Quaternion(), S = new Vector3(), UP = new Vector3(0, 1, 0), last = new Vector3(1e9, 0, 0); let lastDreh = 9;
   const lim = (v: number, r?: [number, number]) => Math.max(r?.[0] ?? .6, Math.min(r?.[1] ?? 1.7, v));
   /** So weit sind Bautypen überhaupt zu sehen */
   const WEIT = [450, 700, 900, 1100];
-  const build = (t: T, parts: Part[], shadow: boolean): Satz => ({ parts, meshes: parts.map(p => { const me = new InstancedMesh(p.geo, p.mat, t.cap); me.count = 0; me.frustumCulled = false; me.castShadow = shadow && !p.mat.transparent; me.receiveShadow = true; me.name = t.e.id; me.userData.lose = p.lose; return me; }) });
+  const build = (t: T, parts: Part[], shadow: boolean): Satz => ({ parts, meshes: parts.map(p => { const me = new InstancedMesh(p.geo, p.mat, t.cap); me.count = 0; me.frustumCulled = false; me.castShadow = shadow && !p.mat.transparent; me.receiveShadow = true; me.name = t.e.id; me.userData.lose = p.lose; /* Kern: Im Bild nur, was die Kamera sieht; im Schatten auch, was seinen Schatten ins Bild wirft (Auswahl in update) */ me.onBeforeShadow = () => { me.count = me.userData.schatten ?? me.count; }; me.onAfterShadow = () => { me.count = me.userData.bild ?? me.count; }; return me; }) });
   const free = (s?: Satz) => { if (!s) return; for (const me of s.meshes) { me.removeFromParent(); me.dispose(); } s.parts.forEach(freePart); };
   const saetze = (t: T) => [t.near.satz, t.far.satz].filter((s): s is Satz => !!s);
   /** Lädt eine Stufe eines Typs. Wird sie währenddessen abbestellt (drop), verfällt das Ergebnis samt Bildern */
@@ -313,7 +324,7 @@ export function types(o: Opts) {
   async function place(list: Place[], key = '') {
     const w = wann.get(key) ?? 0; await ready; const touched = new Set<T>();
     for (const p of list) { const e = index.find(x => x.id === p.typ); if (!e) continue; let t = all.get(p.typ);
-      if (!t) { const sheet = await L.sheet(p.typ); if (dead || (wann.get(key) ?? 0) !== w) return; t = all.get(p.typ) ?? { e, sheet, at: [], pos: [], near: { stufe: pick(e.stufen, e.dreiecke, tier, 0, 0) }, far: { stufe: e.stufen[e.stufen.length - 1] }, cap: 0, dirty: true, key: [], kahl: new Set() }; all.set(p.typ, t); }
+      if (!t) { const sheet = await L.sheet(p.typ).catch(x => { /* Register: */ einmal('Bautyp ' + p.typ, x); return null; }); if (dead || (wann.get(key) ?? 0) !== w) return; if (!sheet) continue; t = all.get(p.typ) ?? { e, sheet, at: [], pos: [], near: { stufe: pick(e.stufen, e.dreiecke, tier, 0, 0) }, far: { stufe: e.stufen[e.stufen.length - 1] }, cap: 0, dirty: true, key: [], kahl: new Set() }; all.set(p.typ, t); }
       const s = t.sheet, b = s.b ?? s.masse.b, d = s.t ?? s.masse.t, h = s.h ?? s.masse.h; let sx = p.w ? lim(p.w / b, s.dehnbar?.b) : 0, sz = p.d ? lim(p.d / d, s.dehnbar?.t) : 0, sy = p.h ? lim(p.h / h, s.dehnbar?.h ?? (s.gleich ? s.dehnbar?.b : undefined)) : 0;
       if (s.gleich) sx = sy = sz = sx || sz || sy || 1; else { sx ||= sz || 1; sz ||= sx; sy ||= lim(Math.sqrt(sx * sz), s.dehnbar?.h); }
       const at = new Matrix4().compose(V.set(p.x, p.y, p.z), Qn.setFromAxisAngle(UP, p.yaw), S.set(sx, sy, sz)); if (p.hang) { const q = at.elements; for (const i of [0, 4, 8]) q[i + 1] += p.hang[0] * q[i] + p.hang[1] * q[i + 2]; }
@@ -322,15 +333,18 @@ export function types(o: Opts) {
   }
   /** Jedes Bild: lädt und gibt frei, was die Abstände verlangen, und verteilt die Standorte auf feine und grobe Stufe (nur wenn sich die Kamera 4 m bewegt hat oder etwas neu ist) */
   function update(camera: Camera) {
-    const c = camera.position, moved = last.distanceToSquared(c) > 16; if (!moved && ![...all.values()].some(t => t.dirty)) return; last.copy(c); stamp++;
+    const c = camera.position, dreh = blickWinkel(), moved = last.distanceToSquared(c) > 16 || /* Kern: */ Math.abs(Math.sin((dreh - lastDreh) / 2)) > Math.sin(DREH * Math.PI / 360); if (!moved && ![...all.values()].some(t => t.dirty)) return; last.copy(c); lastDreh = dreh; stamp++;
+    let grenze = Infinity; { const l: { d: number; n: number }[] = []; let s = 0; for (const t of all.values()) if (t.near.satz && t.far.satz) { const n = t.e.dreiecke[t.e.stufen.indexOf(t.near.stufe)] ?? 0, dn = t.e.r * Q0[tier] * 2 + 40; for (const p of t.pos) { const d = p.distanceTo(c); if (d < dn) { l.push({ d, n }); s += n; } } } if (s > TYPLAST[tier]) { l.sort((a, b) => a.d - b.d); let n = 0; for (const q of l) if ((n += q.n) > TYPLAST[tier]) { grenze = q.d; break; } } }
     for (const t of all.values()) { t.dirty = false; const r = t.e.r, dn = r * Q0[tier] * 2 + 40, dmax = Math.max(WEIT[tier], t.e.h * 90), einzig = t.near.stufe === t.far.stufe;
       let dmin = Infinity; for (const p of t.pos) dmin = Math.min(dmin, p.distanceTo(c));
       const will = bedarf(dmin, dn, dmax, { nah: !!(t.near.satz || t.near.laedt), fern: !!(t.far.satz || t.far.laedt) });
       // hat ein Typ nur eine Stufe, ist sie die nahe und gilt bis zur Sichtgrenze
       for (const [slot, soll] of [[t.near, einzig ? will.fern : will.nah], [t.far, !einzig && will.fern]] as const) { if (!soll) drop(t, slot); else if (!slot.satz && slot.laedt == null && !slot.fehlt) void lade(t, slot); }
-      const near = t.near.satz, far = t.far.satz; for (const set of saetze(t)) for (const me of set.meshes) me.count = 0;
-      for (let i = 0; i < t.at.length; i++) { const d = t.pos[i].distanceTo(c), set: Satz | null | undefined = d < dn ? near ?? far : d < dmax ? (einzig ? near : far ?? near) : null; if (!set) continue; const kahl = t.kahl.has(t.at[i]);
+      const near = t.near.satz, far = t.far.satz, dg = Math.min(dn, grenze); for (const set of saetze(t)) for (const me of set.meshes) me.count = 0;
+      /* Kern: drei Durchgänge, damit die Plätze nach Gebrauch sortiert liegen: im Bild und im Schatten, nur im Bild, nur im Schatten */ const art = t.at.map((m, i) => { const e = m.elements, k = Math.hypot(e[0], e[1], e[2]), k2 = Math.hypot(e[8], e[9], e[10]), R = r * Math.max(k, k2, 1) + 6 /* so weit läuft die Kamera bis zur nächsten Auswahl, mit Rand */, p = t.pos[i], b = imBild(p.x, p.z, R), s = Math.hypot(p.x - c.x, p.z - c.z) < R + 190 /* so weit reicht die Schattenkarte */ && schattenImBild(p.x, p.z, R, t.e.h * Math.hypot(e[4], e[5], e[6]) + 5); return b ? s ? 0 : 1 : s ? 2 : 3; });
+      for (let gang = 0; gang < 3; gang++) { for (let i = 0; i < t.at.length; i++) { if (art[i] !== gang) continue; const d = t.pos[i].distanceTo(c), set: Satz | null | undefined = d < dg || !far && d < dn ? near ?? far : d < dmax ? (einzig ? near : far ?? near) : null; if (!set) continue; const kahl = t.kahl.has(t.at[i]);
         for (let j = 0; j < set.parts.length; j++) { if (kahl && set.parts[j].lose === 1) continue; const me = set.meshes[j]; me.setMatrixAt(me.count++, M.multiplyMatrices(t.at[i], set.parts[j].local)); } }
+        for (const set of saetze(t)) for (const me of set.meshes) { const u = me.userData; if (!gang) u.schatten = me.count; else if (gang === 1) u.bild = me.count; else { if (me.count > u.bild) u.schatten = me.count; me.count = u.bild; } } }
       for (const set of saetze(t)) for (const me of set.meshes) me.instanceMatrix.needsUpdate = true; }
   }
   return {

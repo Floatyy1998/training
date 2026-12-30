@@ -34,7 +34,7 @@ export const REGIONS: Region[] = [
 // 2017 ist schärfer, hat aber außerhalb Europas weiße Lücken. Dort hilft 2016
 const EUROPE: Box = [-24, 34.5, 32, 71];
 export const satellite = (z: number, x: number, y: number) => { const n = 2 ** z, lon = (x + .5) / n * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + .5) / n))) * 180 / Math.PI; return `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless${z > 6 && inside(EUROPE, lat, lon) ? '-2017' : ''}_3857/default/g/${z}/${y}/${x}.jpg`; };
-export const SATELLITE = { tiles: ['luft://sat/{z}/{x}/{y}'], max: 14, credit: '<a href="https://s2maps.eu">Sentinel-2 cloudless</a> von EOX (Copernicus-Daten 2016 und 2017)' };
+export const SATELLITE = { tiles: ['luft://sat/{z}/{x}/{y}'], max: 14, credit: 'EOxCloudless <a href="https://cloudless.eox.at" target="_blank" rel="noreferrer">https://cloudless.eox.at</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 &amp; 2017), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>' };
 
 /** Ein Bildpunkt, ganz durchsichtig */
 export const CLEAR = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII='), c => c.charCodeAt(0));

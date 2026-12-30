@@ -6,6 +6,8 @@ import type { BufferAttribute, BufferGeometry, DataArrayTexture, DataTexture, In
 
 type Feld = { array: ArrayLike<number> & { constructor: Function }; onUploadCallback: () => void };
 const leeren = function (this: Feld) { this.array = new (this.array.constructor as new (n: number) => Feld['array'])(0); };
+/** Kern: Ein großes leeres Feld bringt den Browser dazu, Abfall zu räumen. Es wird sofort wieder abgegeben (transfer): Sonst zählten bis zu zwei davon, 320 MB je Faden, bis zum übernächsten Räumen als belegt, auch wenn niemand hineinschreibt */
+export const leeresFeld = () => { const b = new ArrayBuffer(1.6e8) as ArrayBuffer & { transfer?: (n: number) => ArrayBuffer }; if (b.transfer) b.transfer(0); };
 /** Diese Felder behält nach dem Hochladen nur die Grafikkarte */
 export const nurKarte = (...l: (BufferAttribute | InterleavedBuffer | null | undefined)[]) => { for (const a of l) if (a) (a as unknown as Feld).onUploadCallback = leeren; };
 /** Alle Felder einer Form. Die umschließende Kugel wird vorher gerechnet, später geht das nicht mehr */

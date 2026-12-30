@@ -5,7 +5,7 @@ import { Color, Matrix4, MeshPhysicalMaterial, RepeatWrapping, SRGBColorSpace, V
 import { Bildlader } from './bildlader.ts';
 import type { Tier } from './worldtier';
 
-export type WaterKind = 'kanal' | 'see' | 'fluss' | 'meer' | 'hafen' | 'teich';
+export type WaterKind = 'kanal' | 'see' | 'fluss' | 'meer' | 'hafen' | 'teich' | 'becken';
 /** Aussehen einer Gewässerart. Farben wie im Bild gesehen (sRGB), Längen in Metern */
 export type WaterLook = {
   /** Farbe im flachen und im tiefen Wasser, Farbton des Grunds, wie steinig er ist (0 Sand oder Schlamm, 1 Kiesel) */ shallow: string; deep: string; bed: string; stones: number;
@@ -26,6 +26,7 @@ export const WATER: Record<WaterKind, WaterLook> = {
   fluss: { shallow: '#7a7850', deep: '#414a36', bed: '#8d8467', stones: 0.5, clarity: .5, slope: .7, max: 5, wave: [.13, .1, .05], calm: 3, rough: [.045, .12], swell: [.01, .006, .005], lambda: [[15, 0], [0, 24], [9, 7]], bank: '#34482a', bank2: '#5f6f3f', bankH: 9, half: 0, houses: 0, rise: 0, foam: [.25, .05, 0], speed: .8 },
   meer: { shallow: '#3aa39f', deep: '#0c3560', bed: '#e2d3ac', stones: 0.25, clarity: 5, slope: .12, max: 60, wave: [.2, .15, .26], calm: 14, rough: [.055, .17], swell: [.12, .07, .05], lambda: [[3, 0], [0, 5], [6, 5]], bank: '#6b6a58', bank2: '#8a8468', bankH: 0, half: 0, houses: 0, rise: 0, foam: [2.2, .85, 7], speed: 1 },
   hafen: { shallow: '#3f6b6c', deep: '#1c3a46', bed: '#6a6a5c', stones: 0.3, clarity: 1.4, slope: 3, max: 9, wave: [.13, .1, .09], calm: 5, rough: [.045, .13], swell: [.025, .015, .01], lambda: [[10, 0], [0, 16], [8, 6]], bank: '#7a6a58', bank2: '#b9a98c', bankH: 8, half: 0, houses: 14, rise: 0, foam: [.2, .12, 0], speed: .8 },
+  /* Zierbecken: flach, klar, heller Stein am Grund, darüber der Himmel */ becken: { shallow: '#8d9a88', deep: '#5f7269', bed: '#a29a84', stones: .05, clarity: .75, slope: .3, max: .7, wave: [.05, .03, 0], calm: 2, rough: [.03, .07], swell: [.002, .001, .001], lambda: [[24, 0], [0, 40], [15, 12]], bank: '#8f8a74', bank2: '#a8a088', bankH: 5, half: 0, houses: 0, rise: 0, foam: [.1, 0, 0], speed: .5 },
   teich: { shallow: '#5d6a45', deep: '#2c3824', bed: '#6c6448', stones: 0.2, clarity: .6, slope: .3, max: 2, wave: [.05, .03, 0], calm: 2, rough: [.03, .07], swell: [.002, .001, .001], lambda: [[24, 0], [0, 40], [15, 12]], bank: '#33472b', bank2: '#56683c', bankH: 7, half: 0, houses: 0, rise: 0, foam: [.1, 0, 0], speed: .4 },
 };
 
@@ -240,7 +241,9 @@ diffuseColor.a *= wCover;
 
 // Nach dem Umgebungslicht: was sich wirklich spiegelt. Ohne Umgebungsbild ein Himmelsverlauf, an Ufern und zwischen Häusern deren Farbe, auf der höchsten Stufe das echte Spiegelbild
 const FRAG_REFLECT = `#include <lights_fragment_maps>
-{ vec3 Rw = reflect(-wV, wN); Rw.y = abs(Rw.y); float hor = max(length(Rw.xz), 0.001), elev = Rw.y / hor;
+{ vec3 Rw = reflect(-wV, wN); Rw.y = abs(Rw.y);
+  // Kern: Auf bewegtem Meer sieht man bei flachem Blick vor allem die zugewandten Wellenflanken. Sie spiegeln den Himmel weiter oben, nicht den hellen Dunst am Horizont: Sonst liegt dort eine graue Fläche statt eines blauen Meers
+  bool wMeer = uFoam.z > 0.0; if (wMeer) Rw = normalize(vec3(Rw.x, sqrt(Rw.y * Rw.y + 0.07), Rw.z)); float hor = max(length(Rw.xz), 0.001), elev = Rw.y / hor;
 #ifndef USE_ENVMAP
   radiance = mix(uSkyLow, uSkyHigh, pow(clamp(Rw.y, 0.0, 1.0), 0.45));
 #ifdef W_SKY
@@ -287,7 +290,8 @@ const FRAG_REFLECT = `#include <lights_fragment_maps>
     radiance = mix(radiance, m * 0.125, 1.0 - smoothstep(0.6, 1.8, abs(vWp.y - uMirrorY))); }
 #endif
   // Gekräuseltes Wasser spiegelt von oben gesehen wenig und zum Horizont hin mehr Himmel: So liegt dort ein heller Schimmer statt einer einzigen Fläche
-  if (uSpiegel != 1.0 && wZier < 0.5) radiance *= uSpiegel * mix(0.62, 1.7, pow(1.0 - clamp(wV.y, 0.0, 1.0), 24.0));
+  if (wMeer) radiance *= mix(vec3(1.0), vec3(0.83, 1.02, 1.09) /* gemessen: Haeundae 101 109 121, Foto 93 110 126 */ * 0.6, smoothstep(0.4, 0.95, 1.0 - wV.y)) * mix(1.0, uSpiegel, 0.4);
+  else if (uSpiegel != 1.0 && wZier < 0.5) radiance *= uSpiegel * mix(0.62, 1.7, pow(1.0 - clamp(wV.y, 0.0, 1.0), 24.0));
 #if W_TIER >= 1
   // Breite trübe Flüsse: Böen und Strömung als helle und dunkle Felder, sonst liegt dort weit draußen eine einzige graue Fläche
   if (uSpiegel > 1.0) { float f1 = texture2D(tGust, wP / 95.0 + uOffCD.zw).r, f2 = texture2D(tGust, vec2(wP.x + wP.y * 0.6, wP.y - wP.x * 0.6) / 31.0 - uOffCD.zw).r; radiance *= clamp(1.0 + (f1 - 0.5) * 0.35 + (f2 - 0.5) * 0.25, 0.7, 1.35) * /* Schwebstoffe färben auch, was sich spiegelt: gelbbraun statt grau wie eine Straße */ vec3(1.09, 1.0, 0.88) * /* Wellenflanken: zum Betrachter geneigt dunkel, abgewandt hell */ clamp(1.0 + dot(wLow * wResB + wa2 * uWave.y * wResA2, -wV.xz / max(length(wV.xz), 0.001)) * 2.5, 0.6, 1.5);
@@ -296,7 +300,7 @@ const FRAG_REFLECT = `#include <lights_fragment_maps>
 #endif
 }`;
 
-const FRAG_OUT = `{ float wF = 0.02 + 0.98 * pow(1.0 - clamp(dot(wN, wV), 0.0, 1.0), 5.0);
+const FRAG_OUT = `{ float wF = 0.02 + 0.98 * pow(1.0 - clamp(dot(wN, wV), 0.0, 1.0), 5.0); if (uFoam.z > 0.0) wF *= 0.6; // Kern: Wellenflanken lassen auch flach gesehen noch Wasserfarbe durch
   outgoingLight += wAlb * wLit * (1.0 - wF);
   outgoingLight = mix(outgoingLight, vec3(0.86, 0.88, 0.86) * wLit, wFoam); }
 #include <opaque_fragment>`;

@@ -138,14 +138,153 @@ def plus(*p):
     return [(x + 35.7, y) for x, y in p]
 
 
+def riese(B, m, z, hoch, e, seite):
+    """Kämpfender Riese nach Ignác Platzer (1770): der Stehende holt mit der Keule aus, der Unterlegene liegt vor seinen Füßen. Grundformen: Abgüsse KAS2100 (Zeus vom Kap Artemision) und KAS472 (Michelangelo, Adonis), CC0,
+    Arme neu gestellt. e: Richtung des Gitters, seite: -1 links, 1 rechts vom Tor (von außen gesehen)"""
+    import numpy as np
+    from mark_bau import punkte_von
+    N, M, st = B.N, B.M, B.st
+    if st == 2:
+        N.quader(m[0] - .7, m[1] - .7, z, m[0] + .7, m[1] + .7, z + hoch * .8, 'figur', ohne='u')
+        return
+    nx, ny = e[1], -e[0]                                          # nach außen, zum Platz
+    def stelle(co, ecken, s, mitte, dreh, spiegel, dz):
+        c, w = math.cos(math.radians(dreh)), math.sin(math.radians(dreh))
+        x, y, h = (co[:, 0] - mitte[0]) * s * spiegel, (co[:, 1] - mitte[1]) * s, co[:, 2] * s
+        u, v = x * c - y * w, x * w + y * c                       # u entlang des Gitters (von außen gesehen nach rechts), v nach innen
+        ab = len(N.v)
+        N.v.extend(map(tuple, np.stack([m[0] + e[0] * u - nx * v, m[1] + e[1] * u - ny * v, z + dz + h], 1).tolist()))
+        N.f.extend((q, 'figur', None, -1, False, None) for q in (ab + (ecken if spiegel > 0 else ecken[:, ::-1])).tolist())
+    if getattr(M, 'probe', False):
+        N.quader(m[0] - .7, m[1] - .7, z, m[0] + .7, m[1] + .7, z + hoch, 'figur', ohne='u')
+        return
+    co, ecken = punkte_von(M, 'kas2100', (2400, 420)[st])
+    co = np.array(co, float)
+    for x0, z0, grad, wo in ((46., 97., 52., co[:, 0] < 46.), (78., 97., -62., co[:, 0] > 78.)):  # rechter Arm hoch über den Kopf, linker hinab
+        t = np.clip(np.abs(co[:, 0] - x0) / 9., 0, 1) * wo * (co[:, 2] > 75.)
+        w = np.radians(grad) * t * (-1 if x0 < 60 else 1)
+        dx, dz = co[:, 0] - x0, co[:, 2] - z0
+        co[:, 0], co[:, 2] = x0 + dx * np.cos(w) - dz * np.sin(w), z0 + dx * np.sin(w) + dz * np.cos(w)
+    s = hoch / 121.7
+    hand = co[np.argmax(co[:, 2])].copy()
+    co[:, 0] += (co[:, 2] - 40.) * .10                            # nach vorn über den Gegner gebeugt
+    hand[0] += (hand[2] - 40.) * .10
+    stelle(co, ecken, s, (62., 15.), 28. * seite, seite, .55)
+    c, w = math.cos(math.radians(28. * seite)), math.sin(math.radians(28. * seite))
+    x, y = (hand[0] - 62.) * s * seite, (hand[1] - 15.) * s
+    u, v, h = x * c - y * w, x * w + y * c, z + .55 + hand[2] * s
+    Q = lambda q, a, b: (m[0] + e[0] * (u + q) - nx * (v + a), m[1] + e[1] * (u + q) - ny * (v + a), h + b)
+    n = 6 if st == 0 else 4                                       # Keule, grün angelaufenes Kupfer
+    r0, r1 = .10, .23
+    k = [[Q(-seite * .30 + r0 * math.cos(t) * .3, r0 * math.sin(t), -.18 + r0 * math.cos(t)) for t in (2 * math.pi * i / n for i in range(n))], [Q(seite * 1.35 + r1 * math.cos(t) * .3, r1 * math.sin(t), .62 + r1 * math.cos(t)) for t in (2 * math.pi * i / n for i in range(n))]]
+    for i in range(n):
+        f = [k[0][i], k[0][(i + 1) % n], k[1][(i + 1) % n], k[1][i]]
+        N.flaeche(f if seite < 0 else f[::-1], 'patina')
+    N.flaeche(k[1] if seite < 0 else k[1][::-1], 'patina')
+    N.flaeche(k[0][::-1] if seite < 0 else k[0], 'patina')
+    co, ecken = punkte_von(M, 'kas472', (1500, 300)[st])
+    stelle(np.array(co, float), ecken, 2.7 / 130., (65., 25.), 0., -seite, 0.)
+
+
+def schilderhaus(B, H, g):
+    """Häuschen der Burgwache nach Foto: 1,1 m breit, blau-weiße Schrägstreifen (als Kachel, damit sie auch auf der kleinsten Stufe scharf bleiben), Bogenöffnung, graues Satteldach. H(quer, Höhe, nach außen)"""
+    T = lambda pts, s=1: B.q([H(x, g + z, .55) for x, z in pts], 'streifen', [(s * x, z) for x, z in pts])
+    for s in (-1, 1):
+        f = lambda pts: T([(s * x, z) for x, z in (pts if s > 0 else pts[::-1])], s)
+        f([(.33, -.3), (.55, -.3), (.55, 2.15), (.33, 2.15)])
+        f([(.20, 1.98), (.33, 1.75), (.33, 2.15)])
+        f([(0, 2.06), (.20, 1.98), (.33, 2.15), (0, 2.15)])
+        f([(0, 2.15), (.55, 2.15), (0, 2.75)])
+        q = [H(s * .55, g - .3, .55), H(s * .55, g - .3, -.55), H(s * .55, g + 2.15, -.55), H(s * .55, g + 2.15, .55)]
+        uv = [(.55, -.3), (1.65, -.3), (1.65, 2.15), (.55, 2.15)]
+        B.q(q if s > 0 else q[::-1], 'streifen', uv if s > 0 else uv[::-1])
+        q = [H(s * .33, g - .1, .1), H(s * .33, g - .1, .55), H(s * .33, g + 1.8, .55), H(s * .33, g + 1.8, .1)]
+        B.q(q if s > 0 else q[::-1], 'dunkel')
+        q = [H(s * .72, g + 2.02, .72), H(s * .72, g + 2.02, -.6), H(0, g + 2.84, -.6), H(0, g + 2.84, .72)]
+        B.q(q if s > 0 else q[::-1], 'schiefer')
+        q = [H(s * .72, g + 1.94, .73), H(s * .72, g + 2.03, .73), H(0, g + 2.85, .73), H(0, g + 2.74, .73)]
+        B.q(q if s > 0 else q[::-1], 'schild')
+    B.q([H(-.33, g - .1, .1), H(.33, g - .1, .1), H(.33, g + 2.1, .1), H(-.33, g + 2.1, .1)], 'dunkel')
+
+
+def ehrenhof(B):
+    """Schmiedegitter des Ehrenhofs zum Hradschin-Platz: Sandsteinpfeiler mit Vasen, schwarze Stäbe mit goldenen Spitzen, am Tor zwei Sockel mit den Kämpfenden Riesen und der vergoldete Rankenbogen darüber"""
+    N, st = B.N, B.st
+    a, b = (-160., -88.), (-137.5, -124.)
+    L = math.dist(a, b)
+    P, t = B.lage(a, b), L * .40
+    e = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+    G = lambda u: 5.7 - 1.9 * max(0., u - t) / (L - t)             # Boden der Welt entlang des Gitters
+    for s in (-1, 1):                                             # Torpfeiler, innen 6,4 m frei
+        u = t + s * 4.45
+        g = G(u)
+        klotz(B, P, u - 1.4, u + 1.4, 0., g + .75, -1.4, 1.4, 'torstein', 'u')
+        klotz(B, P, u - 1.22, u + 1.22, g + .75, g + 4.0, -1.22, 1.22, 'torstein', 'uo')
+        if st < 2:
+            for z0, z1, w in ((g + .75, g + .95, 1.32), (g + 4.0, g + 4.2, 1.36), (g + 4.2, g + 4.5, 1.58)):
+                klotz(B, P, u - w, u + w, z0, z1, -w, w, 'torstein')
+            for v in ((1.22, 1.28),):
+                klotz(B, P, u - .85, u + .85, g + 1.3, g + 3.6, *v, 'torstein', 'h')
+        klotz(B, P, u - 1.2, u + 1.2, g + 4.5, g + 4.85, -1.1, 1.1, 'figur', 'u')
+        riese(B, P(u, 0, 0), g + 4.85, 3.5, e, s)
+        if st < 2:                                                # Schilderhaus davor, blau und weiß gestreift, mit rotem Rand
+            schilderhaus(B, lambda q, z, v: P(u + q, z, v + 2.1), g)
+    pf = [.6, 5.9, t - 6.6, t + 6.6, t + 11.6, t + 16.6, L - 1.1]
+    for u in pf:
+        g, w = G(u), .62
+        klotz(B, P, u - w, u + w, 0., g + 3.5, -w, w, 'torstein', 'uo')
+        klotz(B, P, u - w - .16, u + w + .16, g + 3.5, g + 3.85, -w - .16, w + .16, 'torstein', 'u' if st == 2 else '')
+        x, y, _ = P(u, 0, 0)
+        N.dreh([(.42, g + 3.85), (.2, g + 4.1), (.55, g + 4.6), (.6, g + 5.), (.28, g + 5.25), (.4, g + 5.5), (0, g + 5.95)] if st == 0 else [(.42, g + 3.85), (.58, g + 4.9), (0, g + 5.9)], 'figur', n=(9, 5, 3)[st], mitte=(x, y), zu=False)
+    for u0, u1 in ((1.2, 5.3), (6.5, t - 7.2), (t - 6.0, t - 5.65), (t + 5.65, t + 6.0), (t + 7.2, t + 11.), (t + 12.2, t + 16.), (t + 17.2, L - 1.7)):
+        if u1 - u0 < .3:
+            continue
+        g0, g1 = G(u0), G(u1)
+        klotz(B, P, u0, u1, 0., max(g0, g1) + .55, -.28, .28, 'torstein', 'us')
+        s0, l = max(g0, g1) + .55, u1 - u0
+        zo = s0 + 2.75
+        B.q([P(u0, s0, 0), P(u1, s0, 0), P(u1, zo, 0), P(u0, zo, 0)], 'eisen', [(0, 0), (l, 0), (l, 1), (0, 1)])
+        B.q([P(u0, zo - .02, 0), P(u1, zo - .02, 0), P(u1, zo + .32, 0), P(u0, zo + .32, 0)], 'spitzen', [(0, 0), (l, 0), (l, 1), (0, 1)])
+        if st == 0:                                               # Mittelgurt mit Ringen
+            B.q([P(u0, s0 + 1.75, .03), P(u1, s0 + 1.75, .03), P(u1, s0 + 2.2, .03), P(u0, s0 + 2.2, .03)], 'ranken', [(0, 0), (l / .45, 0), (l / .45, 1), (0, 1)])
+    # Rankenbogen über dem Tor: zwei Bögen, dazwischen durchbrochenes Rankenwerk, in der Mitte die Krone
+    g, n, h = G(t), (16, 10, 6)[st], 3.05
+    unten = lambda x: g + 3.75 + 1.25 * math.cos(x / h * math.pi / 2)
+    oben = lambda x: unten(x) + .45 + 1.05 * math.cos(x / h * math.pi / 2) ** 2
+    lauf = 0.
+    for i in range(n):
+        x0, x1 = -h + 2 * h * i / n, -h + 2 * h * (i + 1) / n
+        d = math.hypot(x1 - x0, unten(x1) - unten(x0)) / .8
+        B.q([P(t + x0, unten(x0), 0), P(t + x1, unten(x1), 0), P(t + x1, oben(x1), 0), P(t + x0, oben(x0), 0)], 'ranken', [(lauf, 0), (lauf + d, 0), (lauf + d, 1), (lauf, 1)])
+        lauf += d
+        if st < 2:
+            for f, mat in ((unten, 'schwarz'), (oben, 'gold')):
+                klotz(B, lambda q, z, v: P(t + (x0 if q == 0 else x1), f(x0 if q == 0 else x1) + z, v), 0, 1, -.05, .05, -.05, .05, mat, 's')
+    z = oben(0)
+    B.q([P(t - .5, z, 0), P(t + .5, z, 0), P(t + .5, z + 1., 0), P(t - .5, z + 1., 0)], 'ranken', [(0, 0), (1, 0), (1, 1), (0, 1)])
+    if st < 2:
+        x, y, _ = P(t, 0, 0)
+        N.dreh([(.12, z + .9), (.3, z + 1.1), (.24, z + 1.35), (0, z + 1.6)], 'gold', n=7 if st == 0 else 4, mitte=(x, y), zu=False)
+        for s in (-1, 1):                                         # Fahnenmasten hinter dem Gitter
+            x, y, _ = P(t + s * 7.6, 0, -4.)
+            N.dreh([(.13, 3.), (.07, 25.)], 'fahnenmast', n=6 if st == 0 else 4, mitte=(x, y), zu=False)
+
+
 def neuer_palast(B):
+    trakt(B, [(-78., -91.), (-5., -90.), (46., -42.5)], 17.5, 19., 6.4, enden=(False, True), gauben=11., kamine=4, boden=-6.)
+    trakt(B, [(-97., 38.), (-70.5, -30.), (-47., -84.)], 20.5, 18., 7., mat='gelb', dach='ziegel', gauben=8., kamine=4, tore=[(0, .665, 5.6, 5.8)], boden=0.)
+
+
+def hof(B):
+    """Erster Hof mit seinen drei Flügeln, dem Matthiastor und dem Gittertor: eigenes Modell, damit der Atlas hier fünfmal so fein ist wie bei der ganzen Burg"""
+    global F
     st = B.st
     trakt(B, [(-136., -125.5), (-106., -111.5), (-76., -91.)], 17., 20., 6., enden=(True, False), kamine=2, boden=-2.)
-    trakt(B, [(-78., -91.), (-5., -90.), (46., -42.5)], 17.5, 19., 6.4, enden=(False, True), gauben=11., kamine=4, boden=-6.)
+    F = 0.  # der Hof liegt 4 bis 6 m über der Null: tiefer braucht keine Wand zu reichen
     trakt(B, [(-106., -101.), (-130., -57.), (-159., 4.)], 15.5, 21., 5.6, gauben=12., kamine=2, tore=[(0, .575, 5.6, 9.2)], boden=3.)
     trakt(B, [(-171., -70.), (-141., -50.)], 13., 20., 5.2, enden=(True, False), kamine=2, boden=3.)
+    F = -16.
     trakt(B, [(-168., 19.), (-104., 36.)], 24., 20.5, 6.5, enden=(True, True), kamine=3, joch=5.2)
-    trakt(B, [(-97., 38.), (-70.5, -30.), (-47., -84.)], 20.5, 18., 7., mat='gelb', dach='ziegel', gauben=8., kamine=4, tore=[(0, .665, 5.6, 5.8)], boden=0.)
     if st < 2:                                                    # Matthiastor: Triumphbogen vor der Mitte des Westtrakts
         a, b = (-106., -101.), (-130., -57.)
         r = seite([a, b, (-159., 4.)], 15.5 / 2)
@@ -164,24 +303,7 @@ def neuer_palast(B):
         B.q([P(-5., 21.5, .9), P(5., 21.5, .9), P(0, 24.2, .9)], 'torstein')
         B.q([P(5., 21.5, .9), P(5., 21.5, -1.), P(0, 24.2, -1.), P(0, 24.2, .9)], 'torstein')
         B.q([P(-5., 21.5, -1.), P(-5., 21.5, .9), P(0, 24.2, .9), P(0, 24.2, -1.)], 'torstein')
-        # Gitter des Ehrenhofs mit den Kämpfenden Riesen (Sockel und Figurenblock), Durchfahrt 7 m
-        a, b = (-160., -88.), (-137.5, -124.)
-        L = math.dist(a, b)
-        P = B.lage(a, b)
-        t = L * .40
-        for u in (.0, 7., t - 4.3, t + 4.3, t + 11., t + 18., L):
-            tor = abs(abs(u - t) - 4.3) < .1
-            klotz(B, P, u - (1.1 if tor else .55), u + (1.1 if tor else .55), 0., 9.6 if tor else 8.6, -(1.1 if tor else .55), 1.1 if tor else .55, 'torstein', 'u')
-            if tor:
-                x, y, _ = P(u, 0, 0)
-                B.N.dreh([(.95, 9.6), (.8, 10.6), (.95, 11.3), (.6, 12.3), (.35, 12.9), (0, 13.3)], 'figur', n=7 if st == 0 else 4, mitte=(x, y), zu=False)
-        for u0, u1 in ((.5, t - 5.4), (t + 5.4, L - .5)):
-            klotz(B, P, u0, u1, 0., 6.1, -.3, .3, 'torstein', 's')
-            for v in (.02, -.02):
-                f = [P(u0, 6.1, v), P(u1, 6.1, v), P(u1, 8.6, v), P(u0, 8.6, v)]
-                k = max(1, round((u1 - u0) / 3.))
-                uv = [(0, 0), (k, 0), (k, 1), (0, 1)]
-                B.q(f if v > 0 else f[::-1], 'bruestung', uv if v > 0 else uv[::-1])
+    ehrenhof(B)
 
 
 def alter_palast(B):
@@ -251,13 +373,15 @@ def bau(B):
     osten(B)
 
 
-def burg(lib, aus):
-    lat, lon, nord = 50.0906, 14.4005, 0.
-    M = Mal('prague-castle', lib, aus, name='Prager Burg', gross=2.6, atlas=(2048, 1024, 512))
+LAGE = (50.0906, 14.4005, 0.)
+
+
+def stoffe(M):
     stein = dict(hell=.40, farbe=(1.12, 1., .80), schmutz=.36, var=.12, streifen=.30, patina=.05, kante=0, dreck=(.09, .075, .055))
     stoffe_gotik(M, stein, gitterhell=.12)
-    M.foto('stein', 'eu_glatt', 4.8, einfarbig=True, **{**stein, 'hell': .52})
-    M.foto('putz', 'eu_glatt', 4.8, einfarbig=True, **{**stein, 'hell': .40, 'farbe': (1.10, 1., .84)})
+    M.foto('stein', 'eu_glatt', 4.8, einfarbig=True, **{**stein, 'hell': .60})
+    M.foto('putz', 'eu_glatt', 4.8, einfarbig=True, **{**stein, 'hell': .47, 'farbe': (1.12, 1., .82), 'schmutz': .22, 'streifen': .2})
+    M.foto('streifen', 'eu_schildstreifen', 1., bild=True, schmutz=.08, var=.02, streifen=0, patina=0, kante=0, dichte=1.5)
     M.foto('gelb', 'eu_glatt', 4.8, einfarbig=True, **{**stein, 'hell': .46, 'farbe': (1.16, 1., .72)})
     M.foto('quader', 'eu_elbe', 4.8, einfarbig=True, **{**stein, 'hell': .32, 'farbe': (1.20, 1., .68)})
     M.foto('torstein', 'eu_glatt', 4.8, einfarbig=True, **{**stein, 'hell': .30, 'farbe': (1.14, 1., .78)})
@@ -268,17 +392,41 @@ def burg(lib, aus):
     M.farbton('stab', (.44, .42, .37), rau=.7, schmutz=.2, var=.1, streifen=.1, kante=0, dichte=.5)
     M.foto('schiefer', 'roof_slates_02', 2., einfarbig=True, hell=.13, farbe=(.97, 1., 1.02), schmutz=.3, var=.12, streifen=.25, patina=0, kante=0)
     M.foto('ziegel', 'clay_roof_tiles_03', 2.4, einfarbig=True, hell=.19, farbe=(1.85, .74, .50), schmutz=.25, var=.14, streifen=.2, patina=0, kante=0, dreck=(.07, .04, .03))
+    M.foto('eisen', 'eu_glatt', 4.8, einfarbig=True, gitter=(3, .15, .034, .02), dichte=.4, hell=.03, farbe=(1., 1., 1.02), schmutz=.2, var=.05, streifen=0, patina=0, kante=0)
+    M.foto('spitzen', 'eu_glatt', 4.8, einfarbig=True, gitter=(3, .15, .05, 0.), dichte=.4, hell=.34, farbe=(1.45, 1., .32), schmutz=.2, var=.05, streifen=0, patina=0, kante=0)
+    M.foto('ranken', 'eu_glatt', 4.8, einfarbig=True, gitter=(4, 1., .15, .07), dichte=.4, hell=.20, farbe=(1.40, 1., .40), schmutz=.35, var=.2, streifen=.1, patina=0, kante=0)
+    F = lambda n, f, rau=.6: M.farbton(n, f, rau=rau, schmutz=.2, var=.08, streifen=.1, kante=0, dichte=.7)
+    F('schwarz', (.025, .025, .027), .5); F('gold', (.52, .34, .09), .4); F('patina', (.20, .40, .33), .7); F('schild', (.72, .72, .70)); F('schildblau', (.035, .09, .27)); F('fahnenmast', (.60, .60, .58), .5)
     M.farbton('dunkel', (.035, .031, .028), rau=.8, schmutz=.2, var=.15, streifen=.1, kante=0, dichte=.6)
+
+
+def burg(lib, aus):
+    M = Mal('prague-castle', lib, aus, name='Prager Burg', gross=2.6, atlas=(2048, 1024, 512))
+    stoffe(M)
     for st in (0, 1, 2):
         B = Gotik(M, 'burg%d' % st, st)
         bau(B)
         stufe(M, st, B.N, (.08, .5, 1.8))
+    lat, lon, nord = LAGE
     w = weltpunkt(lat, lon, nord)
     ring = [(-179., 14.), (-147., -44.), (-176., -63.), (-168., -78.), (-141., -119.), (-134., -134.), (-88., -112.), (-74., -101.), (-1., -100.5), (53., -52.), (88., -47.), (92., -40.), (125., -16.), (156., 5.), (285., 80.), (347., 106.), (344., 128.), (300., 130.), (268., 118.), (172., 98.),
             (156., 131.), (103., 116.), (121., 71.), (97., 45.), (62., 52.), (-40., 62.), (-66., 46.), (-112., 47.), (-176., 35.)]
-    M.fertig(lat, lon, nord, wikidata='Q193369', name_lokal='Pražský hrad', sicht=8000, hoehe=259., grund=[w(*p) for p in ring])
+    M.fertig(lat, lon, nord, wikidata='Q193369', name_lokal='Pražský hrad', sicht=8000, hoehe=259., licht=[1.55, 1.44, 1.24], grund=[w(*p) for p in ring])
+
+
+def ehrentor(lib, aus):
+    M = Mal('prague-castle-hof', lib, aus, name='Prager Burg, Erster Hof und Tor', gross=2., atlas=(2048, 2048, 512))
+    stoffe(M)
+    for st in (0, 1, 2):
+        B = Gotik(M, 'burghof%d' % st, st)
+        hof(B)
+        stufe(M, st, B.N, (.08, .5, 1.8))
+        if st:  # nur aus der nahen Stufe backen: zwei deckungsgleiche Wände übereinander beschatten sich beim Backen selbst, das gab die hellen und dunklen Flecken auf der Fassade
+            M.stufen[st]['quelle'] = M.stufen[st]['quelle'][:1]
+    M.fertig(*LAGE, name_lokal='Pražský hrad', sicht=8000, hoehe=259., licht=[1.55, 1.44, 1.24], grund=[], eben=[])
 
 
 if __name__ == '__main__':
     a = argumente()
-    burg(a[0], a[1])
+    for w in (a[2].split(',') if len(a) > 2 else ['burg', 'ehrentor']):
+        globals()[w](a[0], a[1])

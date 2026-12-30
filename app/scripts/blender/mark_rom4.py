@@ -341,7 +341,7 @@ def pantheon(lib, aus):
     w = welt(LAT, LON, NORD)
     t0, t1 = math.pi / 2 + math.asin(17.6 / 28.2), math.pi * 2.5 - math.asin(17.6 / 28.2)
     grund = [(28.2 * math.cos(t0 + (t1 - t0) * k / 20), 28.2 * math.sin(t0 + (t1 - t0) * k / 20)) for k in range(21)] + [(17.6, YF + 1.8), (-17.6, YF + 1.8)]
-    M.fertig(LAT, LON, NORD, wikidata='Q99309', name_lokal='Pantheon', sicht=1800., grund=[w(*p) for p in grund], eigen=[[w(*p) for p in rechteck(-XS - 2., YW, XS + 2., YF + 2.15)]])
+    M.fertig(LAT, LON, NORD, wikidata='Q99309', name_lokal='Pantheon', sicht=1800., front=356.25, licht=[2.6, 2.45, 2.2], grund=[w(*p) for p in grund], eigen=[[w(*p) for p in rechteck(-XS - 2., YW, XS + 2., YF + 2.15)]])
 
 
 ALLE = {'pantheon': pantheon}

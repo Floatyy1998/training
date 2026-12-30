@@ -248,7 +248,10 @@ def twig(spec, seed, lib):
     def leaf(p, ang, lfx=lf, k=kind):
         ln = max(.3 * lfx['len'][0], rng.gauss(*lfx['len'])); droop = spec.get('droop', .12) * rng.uniform(.3, 1.6); fold = spec.get('fold', .06) * rng.uniform(.4, 1.4)
         M = Matrix.Translation(Vector(p) + Vector((0, 0, rng.uniform(-.008, .008)))) @ Matrix.Rotation(-ang, 4, 'Z') @ Matrix.Rotation(math.radians(rng.gauss(spec.get('hebe', 0), spec.get('pitch', 16))), 4, 'X') @ Matrix.Rotation(math.radians(rng.gauss(0, spec.get('roll', 22))), 4, 'Y')
-        if k == 'bluete': blossom(M @ Matrix.Rotation(rng.uniform(0, 6.3), 4, 'Z') @ Matrix.Translation((0, 0, rng.uniform(0, .02))), drawn, rng, ln / 2, lfx['col'], lfx.get('core', (.75, .25, .35)))
+        if k == 'bluete' and lfx.get('buendel'):  # Japan: Kirschblüten sitzen in runden Büscheln am Zweig, dazwischen sieht man die Rinde
+            for _ in range(lfx['buendel']):
+                w = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))).normalized() * lfx.get('kugel', .024) * rng.uniform(.5, 1); blossom(Matrix.Translation(Vector(p) + w + Vector((0, 0, .01))) @ Vector((0, 0, 1)).rotation_difference(w + Vector((0, 0, .02))).to_matrix().to_4x4() @ Matrix.Rotation(rng.uniform(0, 6.3), 4, 'Z'), drawn, rng, ln / 2, lfx['col'], lfx.get('core', (.75, .25, .35)))
+        elif k == 'bluete': blossom(M @ Matrix.Rotation(rng.uniform(0, 6.3), 4, 'Z') @ Matrix.Translation((0, 0, rng.uniform(0, .02))), drawn, rng, ln / 2, lfx['col'], lfx.get('core', (.75, .25, .35)))
         elif k == 'spreite':
             blade(M, drawn, ln, ln * lfx.get('ratio', .08), hsv(rng, lfx['col'], *tj), hsv(rng, lfx.get('col2', lfx['col']), *tj), lfx.get('curl', .15), lfx.get('n', 4))
             if lfx.get('rippe'):  # große Blätter: helle Mittelrippe und schräge Adern, die zum Rand laufen

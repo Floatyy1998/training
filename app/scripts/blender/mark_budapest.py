@@ -588,12 +588,12 @@ def arkade(B, s):
             licht(B, P, m, 2.9, 3.9, 8.7, .04, 'tief')
         if st == 0:
             bogenband(B, P, m, 9.1, 1.98, .32, .28, .62)
-            if 4 < i < 10:
-                for x in (-.75, .75):
-                    licht(B, R, m + x, 4.2, 1.1, 4.4, .06, 'glas' if i != 7 else 'holz')
+            for x in (-.75, .75):                                 # gekuppelte Fenster in jeder Achse, darüber das runde Vierpassfenster
+                licht(B, R, m + x, 4.2, 1.1, 4.4, .06, 'glas' if i != 7 else 'holz')
+            q([R(m + .62 * math.cos(math.pi * (k + .5) / 3), 10.2 + .62 * math.sin(math.pi * (k + .5) / 3), .06) for k in range(6)], 'glas')
             if i:
                 x, y, _ = P(m - w / 2, 0, .05)
-                B.N.dreh([(.75, 2.9), (.75, 3.6), (.55, 3.9), (.52, 8.5), (.78, 9.2)], 'stein', n=7, mitte=(x, y), zu=False)
+                B.N.dreh([(.78, 2.9), (.74, 3.8), (.60, 8.5), (.84, 9.2)], 'stein', n=6, mitte=(x, y), zu=False)
         if st < 2 and not gross:
             for x in (-1.5, 0., 1.5):
                 licht(B, P, m + x, 14.3, 1.05, 4.5)
@@ -730,13 +730,13 @@ def bau(B):
 
 def parlament(lib, aus):
     lat, lon, nord = 47.507116, 19.045635, 6.45
-    M = Mal('hungarian-parliament-building', lib, aus, name='Hungarian Parliament Building', gross=3., atlas=(2048, 1024, 512))
+    M = Mal('hungarian-parliament-building', lib, aus, name='Hungarian Parliament Building', gross=3., atlas=(2048, 1536, 512))  # mittlere Stufe größer: Sie allein trägt Gerätestufe 0 und den Blick von Buda
     stein = dict(hell=.86, farbe=(1.05, 1., .94), schmutz=.30, var=.08, streifen=.30, patina=.05, kante=0, dreck=(.10, .085, .070))
     stoffe_gotik(M, stein, gitterhell=.92)
     M.foto('quader', 'eu_hell', 4.8, einfarbig=True, **stein)
     M.foto('fensterg', 'eu_fenster', 4.5, hell=.075, farbe=(1.08, 1., .92), schmutz=.25, var=.12, streifen=.2, kante=0, rau=.75)
     M.foto('buckel', 'eu_quader', 4.8, einfarbig=True, **{**stein, 'hell': .50, 'schmutz': .45})
-    M.foto('warm', 'eu_quader', 4.8, einfarbig=True, **{**stein, 'hell': .46, 'farbe': (1.16, 1., .78), 'schmutz': .4})
+    M.foto('warm', 'eu_quader', 4.8, einfarbig=True, **{**stein, 'hell': .29, 'farbe': (1.17, 1., .76), 'schmutz': .4})  # Rückwand der Arkaden: im Foto deutlich dunkler und wärmer als die Front
     M.foto('pflaster', 'eu_quader', 4.8, einfarbig=True, **{**stein, 'hell': .40, 'streifen': 0, 'dichte': .3})
     M.foto('docke', 'eu_glatt', 4.8, einfarbig=True, gitter=(4, 1., .13, .16), dichte=.5, **{**stein, 'hell': .60})
     M.foto('ziegel', 'clay_roof_tiles_03', 2.4, einfarbig=True, hell=.105, farbe=(1.70, .82, .68), schmutz=.30, var=.14, streifen=.25, patina=.05, kante=0, dreck=(.05, .04, .04))

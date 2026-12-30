@@ -6,7 +6,7 @@ import math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mark import argumente  # noqa: E402
 from mark_teile_asien import Gestellt, MalA, arbeite, boden, kanten, quaderz, rahmen, treppe, welt  # noqa: E402
-from mark_teile_thai import chedi, chofa, dreizack, kolbenturm, loft, palastmauer, pfeiler, prang, redent, ringspitze, saeulengang, stufenturm, thaidach, thaifarben, traufe  # noqa: E402
+from mark_teile_thai import chedi, chofa, dreizack, kolbenturm, loft, pfeiler, prang, redent, ringspitze, saeulengang, stufenturm, thaidach, thaifarben, traufe  # noqa: E402
 
 MITTE = (13.7515, 100.4925)
 UNTEN = -1.6
@@ -201,13 +201,18 @@ def _tempel(M, st):
         um = redent(1., (2, 1, 1)[st])
         loft(N, x, y, [(4.4, UNTEN, 'marmor'), (4.4, 1.6, 'marmor'), (3.3, 1.7, 'gold'), (3.2, 2.7, 'gold'), (2.7, 2.8, 'gold'), (2.6, 3.8, 'gold'), (2.2, 3.9, 'gold'), (2.0, 5., 'gold'), (1.75, 5.1, 'gold'), (1.35, 7.2, 'gold'), (.9, 8.2, 'gold'), (1.0, 8.5, 'gold')], um)
         N.dreh([(.8, 8.4)] + ringspitze(8.5, 16.2, .78, (11, 6, 3)[st]), 'gold', n=(12, 8, 5)[st], mitte=(x, y), zu=False)
+    return N
+
+
+def _ubo(M, st):
+    N = M.netz('ubosot%d' % st)
     _ubosot(N, st)
     _wihan_yot(N, st)
     return N
 
 
 def _hof(M, st):
-    """Was den Hof umschließt: Wandelgang, die acht Prangs, zwei Hallen im Norden, Glockenturm"""
+    """Was den Hof umschließt: Wandelgang, zwei Hallen im Norden, Glockenturm"""
     N = M.netz('phrakaewhof%d' % st)
     _galerie(N, st)
     _halle(N, st, -31.4, 57., 93.5, 5.2, 11.8, 6.6, 6.6, (4.6, 1.4, -.8), feld='orange')
@@ -219,6 +224,11 @@ def _hof(M, st):
             N.quader(13.1 + a * 1.4 - .25, -60.1 + b * 1.4 - .25, 6., 13.1 + a * 1.4 + .25, -60.1 + b * 1.4 + .25, 9.2, 'pweiss', ohne='uo')
     loft(N, 13.1, -60.1, [(2.2, 9.1, 'pweiss'), (2.2, 9.6, 'pweiss'), (1.7, 9.7, 'pweiss'), (1.5, 10.9, 'pweiss'), (1.1, 11., 'pweiss'), (.9, 12.2, 'pweiss'), (.6, 12.3, 'pweiss')], um)
     N.dreh([(.6, 12.2)] + ringspitze(12.3, 17.6, .58, (9, 5, 3)[st]), 'pweiss', n=(10, 7, 5)[st], mitte=(13.1, -60.1), zu=False)
+    return N
+
+
+def _prangs(M, st):
+    N = M.netz('phrakaewprangs%d' % st)
     for (x, y), mat in PRANGS:
         prang(N, x, y, 0., 22., 4.75, st, mat, mat)
     return N
@@ -235,6 +245,7 @@ def _farben(M):
     M.farbton('galerie', (.10, .070, .045), rau=.8, schmutz=.2, var=.25, streifen=0., kante=0., dichte=.25)
 
 
+SCHATTEN = [1.9, 1.8, 1.55]  # weiße Mauern im Schatten: heller Platz und Straße davor werfen Licht zurück
 HOCH = 7.6  # ebener Hof, so hoch wie die Straße vor der Nord- und Ostseite (7,0 bis 8,0 m)
 
 
@@ -247,13 +258,30 @@ def tempel(lib, aus):
     M.fertig(*MITTE, 0., wikidata='Q873844', name_lokal='วัดพระแก้ว', deckt=['wat-phra-kaew'], sicht=5000, hoehe=HOCH, grund=[w(x, y) for x, y in ((-34., -52.), (44., -52.), (44., 63.), (-34., 63.))])
 
 
+def ubosot(lib, aus):
+    """Eigenes Modell, damit die mittlere Stufe unter 8000 Dreiecken bleibt; Ort und Boden wie beim Tempel"""
+    M = MalA('wat-phra-kaew-ubosot', lib, aus, name='Wat Phra Kaew, Halle des Smaragd-Buddha', gross=4., atlas=(2048, 1024, 512))
+    _farben(M)
+    for st in (0, 1, 2):
+        M.stufe(st, _ubo(M, st), kaefig=(.15, .6, 1.5)[st])
+    M.fertig(*MITTE, 0., name_lokal='วัดพระแก้ว', sicht=5000, hoehe=HOCH, eben=[], grund=[])
+
+
+def prangs(lib, aus):
+    M = MalA('wat-phra-kaew-prangs', lib, aus, name='Wat Phra Kaew, die acht Prangs', gross=4., atlas=(2048, 1024, 512))
+    _farben(M)
+    for st in (0, 1, 2):
+        M.stufe(st, _prangs(M, st), kaefig=(.15, .6, 1.5)[st])
+    M.fertig(*MITTE, 0., name_lokal='วัดพระแก้ว', sicht=4000, hoehe=HOCH, eben=[], grund=[])
+
+
 def hof(lib, aus):
-    M = MalA('wat-phra-kaew-hof', lib, aus, name='Wat Phra Kaew, Wandelgang und Prangs', gross=4., atlas=(2048, 1024, 1024))
+    M = MalA('wat-phra-kaew-hof', lib, aus, name='Wat Phra Kaew, Wandelgang', gross=4., atlas=(2048, 1024, 1024))
     _farben(M)
     for st in (0, 1, 2):
         M.stufe(st, _hof(M, st), kaefig=(.15, .6, 1.5)[st])
     w = welt(*MITTE, 0.)
-    M.fertig(*MITTE, 0., name_lokal='วัดพระแก้ว', sicht=4000, grund=[w(x, y) for x, y in ((-61., -78.), (86., -78.), (86., 79.), (-61., 79.))], **boden(w, [(-61., -78.), (86., -78.), (86., 79.), (-61., 79.)], HOCH, 2., 10.))
+    M.fertig(*MITTE, 0., name_lokal='วัดพระแก้ว', sicht=4000, licht=SCHATTEN, grund=[w(x, y) for x, y in ((-61., -78.), (86., -78.), (86., 79.), (-61., 79.))], **boden(w, [(-61., -78.), (86., -78.), (86., 79.), (-61., 79.)], HOCH, 2., 10.))
 
 
 # Außenmauer des Palasts aus der Karte, gegen den Uhrzeigersinn gedreht (Hof links): Ost- und Nordseite an der Strecke, dazu Süden und Westen
@@ -301,53 +329,138 @@ def _tor(N, st, F, h=4.):
             quaderz(N, F, s * 2.05 - .28, s * 2.05 + .28, 1.2, 1.5, UNTEN, 5.3, 'mauer', 'u')
         quaderz(N, F, -2.4, 2.4, 1.2, 1.55, 5.0, 5.4, 'mauer', '')
     x, y, _ = P(0., 0., -1.7)
-    um = redent(1., (2, 2, 1)[st])
+    um = redent(1., (2, 1, 1)[st])
     w = math.atan2(F[2], -F[3])
     c, s = math.cos(w), math.sin(w)
     um = [(a * c - b * s, a * s + b * c) for a, b in um]
     prof = [(2.9, 7.6, 'mauer'), (2.8, 8.4, 'mauer')]
-    for i in range((7, 5, 3)[st]):
-        m = (7, 5, 3)[st]
+    for i in range((7, 4, 3)[st]):
+        m = (7, 4, 3)[st]
         a = i / m
         prof += [((2.75 - 2.1 * a) * 1.06, 8.4 + 5.6 * a, 'mauer'), ((2.75 - 2.1 * a) * .86, 8.4 + 5.6 * (a + .62 / m), 'mauer')]
     loft(N, x, y, prof + [(.55, 14., 'mauer')], um)
     N.dreh([(.55, 13.9)] + ringspitze(14., 18.4, .52, (7, 4, 2)[st]), 'mauer', n=(10, 7, 5)[st], mitte=(x, y), zu=False)
 
 
-def _palast(M, st):
-    N = M.netz('palastmauer%d' % st)
-    ring = MAUER[::-1]
-    n = len(ring)
-    fest = {(min(a, b), max(a, b)) for a, b in ((1, 2), (3, 4), (6, 7), (8, 9), (11, 12), (13, 14))}  # hinter den Bollwerken
+# Boden vor der Mauer, je Mauerstück von Ecke zu Ecke, Meter über dem Meer. An der Strecke liegen die ebenen Streifen bk_pho und bk_nord (mark_streifen.py) auf 7,6 m, nur im Nordwesten steigt das Gelände
+BODEN = [[8.4, 8.1, 7.9, 7.7, 7.6, 7.6, 7.6, 7.6, 7.6]] + [[7.6, 7.6]] * 13 + [[7.6, 7.7, 8.0, 8.6, 9.1, 9.5, 9.9], [9.9, 10.8, 11.3, 11.4, 11.3, 11.1, 10.7, 10.3, 9.7], [9.7, 9.6]]
+KRONE = 4.1  # Höhe der Mauer ohne Zinnen
+BLATT = ([(-.31, 0.), (.31, 0.), (.48, .38), (.40, .66), (.15, .96), (0., 1.22), (-.15, .96), (-.40, .66), (-.48, .38)], [(-.31, 0.), (.31, 0.), (.48, .40), (.27, .84), (0., 1.22), (-.27, .84), (-.48, .40)])
+
+
+def _boden(i, s):
+    """Boden über z 0 am Mauerstück i, s = 0..1 in Richtung der Karte"""
+    if i >= len(BODEN):
+        return 9.6 - HOCH if i < 19 else .6
+    h = BODEN[i]
+    x = max(0., min(.9999, s)) * (len(h) - 1)
+    k = int(x)
+    return h[k] + (h[k + 1] - h[k]) * (x - k) - HOCH
+
+
+def _weisse_mauer(N, i, st, frei=()):
+    """Mauerstück i nach Fotos: dunkler Fuß, weiße Wand, Gesims in zwei Stufen, dicht an dicht große spitze Blattzinnen. Die Mauer folgt dem Boden. In Feldern von 8 m, damit der Atlas fein bleibt. frei: Stellen ohne Hecke (Anteil in Kartenrichtung, Halbbreite)"""
+    a, b = MAUER[(i + 1) % len(MAUER)], MAUER[i]
+    F, L = rahmen(a, b)
+    z0 = lambda u: _boden(i, .5 - u / L)
+    P = lambda u, v, z: (F[0] - F[3] * u + F[2] * v, F[1] + F[2] * u + F[3] * v, z + z0(u))
+    K = KRONE
+    if st == 0:
+        prof = [(.20, -1.6, 'fuss'), (.20, .42, 'fuss'), (.04, .58, 'mauer'), (0., 3.42, 'mauer'), (.13, 3.52, 'mauer'), (.13, 3.64, 'mauer'), (.05, 3.70, 'mauer'), (.05, 3.84, 'mauer'), (.28, 3.96, 'mauer'), (.28, K, 'mauer'), (-1., K, 'mauer'), (-1., -1.6, '')]
+    elif st == 1:
+        prof = [(.18, -1.6, 'fuss'), (.18, .44, 'fuss'), (.02, .56, 'mauer'), (0., 3.60, 'mauer'), (.26, 3.92, 'mauer'), (.26, K, 'mauer'), (-1., K, '')]
+    else:
+        prof = [(.18, -1.6, 'fuss'), (.18, .5, 'mauer'), (.18, K + .7, 'mauer'), (-1., K + .7, 'mauer'), (-1., -1.6, '')]
+    n = max(1, round(L / (8., 12., 24.)[st]))
+    for q in range(n):
+        u0, u1 = -L / 2 + L * q / n, -L / 2 + L * (q + 1) / n
+        e = .003 * (q % 2)  # Felder nicht aneinander kleben, sonst wird daraus ein 100 m langes Stück im Atlas
+        for (v0, h0, m), (v1, h1, _) in zip(prof, prof[1:]):
+            v0, v1 = v0 + e, v1 + e
+            N.flaeche([P(u0, v0, h0), P(u1, v0, h0), P(u1, v1, h1), P(u0, v1, h1)], m)
+    if st == 2:
+        return
+    form = BLATT[st]
+    n = max(1, int(L / 1.02))
+    for q in range(n):
+        u = -L / 2 + L * (q + .5) / n
+        h = z0(u)
+        Q = lambda x, z, v: (F[0] - F[3] * (u + x) + F[2] * v, F[1] + F[2] * (u + x) + F[3] * v, h + K - .03 + z)
+        A, B = [Q(x, z, .06) for x, z in form], [Q(x, z, -.42) for x, z in form]
+        N.flaeche(A, 'zinne')
+        if st == 0:
+            N.flaeche(B[::-1], 'zinne')
+        m = len(form)
+        for k in (range(1, m) if st == 0 else range(m // 2 + 1, m - 1)):  # Flanken; die mittlere Stufe nur auf der Seite, von der der Läufer kommt
+            l = (k + 1) % m
+            N.flaeche([A[k], B[k], B[l], A[l]], 'zinne')
+        if st == 0 and q % 2:  # kleine Schießlöcher unter dem Gesims
+            N.flaeche([(*Q(x, 0., .125)[:2], h + z) for x, z in ((-.09, 3.17), (.09, 3.17), (.09, 3.35), (-.09, 3.35))], 'dunkel')
+    n = max(1, round(L / 8.))
+    for q in range(n):  # niedrige, geschnittene Hecke davor (Foto von der Sanam-Chai-Straße)
+        u0, u1 = -L / 2 + L * q / n + .5, -L / 2 + L * (q + 1) / n - .5
+        if L < 40. or st and i not in (2, 7, 9, 10) or any(abs((.5 - (u0 + u1) / 2 / L) - s) * L < w + 4. for s, w in frei):
+            continue
+        H = [(1.05, -1.6), (1.05, .52), (1.75, .52), (1.75, -1.6)]
+        N.flaeche([P(u0, 1.75, -1.6), P(u1, 1.75, -1.6), P(u1, 1.75, .52), P(u0, 1.75, .52)], 'hecke')
+        N.flaeche([P(u0, 1.75, .52), P(u1, 1.75, .52), P(u1, 1.05, .52), P(u0, 1.05, .52)], 'hecke')
+        for u, k in ((u0, 1), (u1, -1)):
+            N.flaeche([P(u, v, z) for v, z in H][::k], 'hecke')
+
+
+OSTEN = range(5, 14)  # an der Sanam-Chai-Straße; der Rest: Norden mit Zinnen, Süden und Westen nur grob
+AN = {0: (0, 1.), 1: (2, 1.), 2: (5, 1.), 3: (7, 1.), 4: (10, 1.), 5: (13, 1.)}  # Bollwerk -> Mauerstück, an dessen Ende es steht
+
+
+def _palast(M, st, ost):
+    N = M.netz('palastmauer%s%d' % ('ost' if ost else '', st))
     for i in range(len(MAUER)):
-        j = (i + 1) % len(MAUER)
-        a, b = MAUER[j], MAUER[i]  # umgedreht: gegen den Uhrzeigersinn
-        fern = i >= 14  # Süden und Westen sieht die Strecke kaum
-        palastmauer(N, a, b, 0., 4., 2 if fern or (min(i, j), max(i, j)) in fest else st)
-    for r in BURGEN:
-        _burg(N, st, r)
+        if (i in OSTEN) == ost:
+            _weisse_mauer(N, i, 2 if i >= 14 else st, [(t or .5, 5.) for k, t in TORE if k == i])
+    for k, q in enumerate(BURGEN):
+        i, s = AN[k]
+        if (i in OSTEN) == ost:
+            _burg(Gestellt(N, 0., 0., 0., _boden(i, s)), st, q)
     for i, t in TORE:
+        if (i in OSTEN) != ost:
+            continue
         a, b = MAUER[(i + 1) % len(MAUER)], MAUER[i]
         t = t or .5
         p = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
         F, _ = rahmen(a, b)
-        _tor(N, st, (*p, F[2], F[3]))
+        _tor(Gestellt(N, 0., 0., 0., _boden(i, 1. - t)), st, (*p, F[2], F[3]))
     return N
 
 
-def palast(lib, aus):
-    M = MalA('grand-palace', lib, aus, name='Großer Palast, Mauer und Tore', gross=5., atlas=(1024, 1024, 512))
+def _palastfarben(M):
     thaifarben(M)
-    M.farbton('tor', (.115, .026, .020), rau=.7, schmutz=.2, var=.1, streifen=.1, kante=0., dichte=.5)
+    W = dict(einfarbig=True, schmutz=.10, var=.03, streifen=.16, patina=0., kante=0., dreck=(.42, .41, .38), rau=.95, nk=.5)
+    M.foto('mauer', 'plastered_wall', 3., hell=.84, farbe=(1.0, 1., .985), dichte=.8, **W)
+    M.farbton('zinne', (.85, .85, .835), rau=.95, schmutz=.08, var=.03, streifen=.08, kante=0., dichte=1.1, dreck=(.42, .41, .38))
+    M.foto('fuss', 'plastered_wall', 3., hell=.23, farbe=(1.04, 1., .93), dichte=.6, **{**W, 'schmutz': .4, 'var': .1, 'dreck': (.10, .10, .09)})
+    M.foto('hecke', 'Moss002', 1.6, einfarbig=True, hell=.105, farbe=(.80, 1.16, .42), schmutz=.3, var=.3, streifen=0, moos=0, kante=0, dichte=.4, rau=1.)
+    M.farbton('tor', (.185, .034, .024), rau=.7, schmutz=.2, var=.1, streifen=.1, kante=0., dichte=1.)
+
+
+PALASTLICHT = [2.7, 2.55, 2.25]  # die Ostmauer steht nachmittags im eigenen Schatten und soll trotzdem weiß wirken
+
+
+def palast(lib, aus):
+    M = MalA('grand-palace', lib, aus, name='Großer Palast, Mauer und Tore', gross=4., atlas=(2048, 1024, 512))
+    _palastfarben(M)
     for st in (0, 1, 2):
-        M.stufe(st, _palast(M, st), kaefig=(.12, .5, 1.2)[st])
+        M.stufe(st, _palast(M, st, False), kaefig=(.12, .3, 1.2)[st])
     w = welt(*MITTE, 0.)
-    M.fertig(*MITTE, 0., wikidata='Q873823', name_lokal='พระบรมมหาราชวัง', deckt=['grand-palace'], sicht=3000, hoehe=HOCH, grund=[w(*p) for p in sum((_streifen(i) for i in range(len(MAUER))), [])])
+    M.fertig(*MITTE, 0., wikidata='Q873823', name_lokal='พระบรมมหาราชวัง', deckt=['grand-palace'], sicht=3000, hoehe=HOCH, licht=PALASTLICHT, weg=[[w(cx + (x - cx) * 1.2, y0 + (y - y0) * 1.2) for x, y in r] for r in BURGEN for cx, y0 in [(sum(p[0] for p in r) / len(r), sum(p[1] for p in r) / len(r))]], grund=[w(*p) for p in MAUER])
 
 
-def _streifen(i):
-    a, b = MAUER[i], MAUER[(i + 1) % len(MAUER)]
-    return [a]
+def palastost(lib, aus):
+    """Ostmauer an der Strecke als eigenes Modell: so darf auch die kleinste Gerätestufe alle Zinnen zeigen"""
+    M = MalA('grand-palace-ost', lib, aus, name='Großer Palast, Mauer an der Sanam-Chai-Straße', gross=2.5, atlas=(2048, 2048, 512))
+    _palastfarben(M)
+    for st in (0, 1, 2):
+        M.stufe(st, _palast(M, st, True), kaefig=(.12, .3, 1.2)[st])
+    M.fertig(*MITTE, 0., name_lokal='พระบรมมหาราชวัง', sicht=3000, hoehe=HOCH, licht=PALASTLICHT, eben=[], grund=[])
 
 
 if __name__ == '__main__':

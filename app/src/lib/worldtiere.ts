@@ -7,6 +7,7 @@ import type { Zustand } from './tierleib';
 import { anMauer, mauern, mauerPlan, type Stein } from './weidemauer.ts';
 import type { Tier as Stufe } from './worldtier';
 import { weidekarteImBrowser } from './weidekarte.ts';
+import { festeLamas, type Fest } from './worldlama.ts';
 import { HAUS_AB, istStadt, peruBolivien, weideErlaubt, type Umfeld } from './weideland.ts';
 
 /** Westrand und Ostrand des Andenhochlands je Breitengrad (dazwischen wird gemittelt). Nur wo Lamas gehalten werden: Ecuador, Peru, Bolivien, Nordchile, Nordwest-Argentinien */
@@ -54,9 +55,9 @@ export type WeideOpts = {
   /** Darf ab und zu ein Tier langsam über den Weg gehen? Vorgabe nein: Tiere bleiben neben Straßen und Wegen */ queren?: boolean;
   /** Andere Auswahl als nach der Karte, z. B. zum Testen */ arten?: { art: Art; w: number }[];
 };
-type Tierchen = HerdenTier & { /** Hörner und Ohrmarken der Rasse, bleiben beim Tier */ eigen: string[]; art: Art; station: number; hx: number; hz: number; r: number; tx: number; tz: number; v: number; ziel: number; tun: Zustand; t: number; rand: boolean; /** steht in der Stadt: bleibt stehen, schaut nur */ still: boolean; quer: boolean; warte: number; dt: number; gr: number; weg: boolean };
+type Tierchen = HerdenTier & { /** Hörner und Ohrmarken der Rasse, bleiben beim Tier */ eigen: string[]; art: Art; station: number; hx: number; hz: number; r: number; tx: number; tz: number; v: number; ziel: number; tun: Zustand; t: number; rand: boolean; /** steht in der Stadt: bleibt stehen, schaut nur */ still: boolean; quer: boolean; warte: number; dt: number; gr: number; weg: boolean; /** fester Platz auf einer Terrasse: Höhe in der Welt */ fest?: number };
 /** Eine Stelle, an der Tiere stehen. fuehrer: hier steht in der Stadt ein Mensch dabei, mit Blick entlang yaw */
-export type Platz = { fuehrer?: { x: number; z: number; yaw: number }; art: Art; rand: boolean; quer: boolean; /** Trockenmauer der Hirten bei dieser Herde */ mauer: Stein[]; tiere: { x: number; z: number; yaw: number; gr: number; seed: number; tun: Zustand }[] };
+export type Platz = { fuehrer?: { x: number; z: number; yaw: number }; art: Art; rand: boolean; quer: boolean; /** Trockenmauer der Hirten bei dieser Herde */ mauer: Stein[]; tiere: { x: number; z: number; yaw: number; gr: number; seed: number; tun: Zustand; /** fester Platz: Höhe in der Welt */ fest?: number }[] };
 const wurf = (s: number) => { let a = (s * 2654435761) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
 const wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2)), LAENGE: Partial<Record<Art, number>> = { lama: 1.5, alpaka: 1.2, schaf: 1.2, ziege: 1.1, kuh: 2.4, yak: 2.4, dromedar: 3, pferd: 2.3, esel: 1.8 };
 const STATION = 46, STADTRAND = .42;
@@ -100,16 +101,25 @@ function fleck() {
   const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('color', new BufferAttribute(new Float32Array(col), 4)); g.setIndex(idx); return g;
 }
 
+/** Wo in einer Kachel Felsen aus dem Gelände ragen, in Feldern von 2 m. Die Netze selbst gibt die Welt nach dem Hochladen frei, danach kann sie niemand mehr fragen */
+const FELSEN = new WeakMap<object, Set<number>>(), felsFeld = (x: number, z: number) => Math.floor(x / 2) * 1048576 + Math.floor(z / 2);
+export function felsMerken(kachel: object, netze: readonly { pos: ArrayLike<number>; idx: ArrayLike<number>; zelle: number }[]) {
+  const o = FELSEN.get(kachel) ?? new Set<number>(); FELSEN.set(kachel, o);
+  for (const { pos: p, idx, zelle } of netze) { for (let i = 0; i < p.length; i += 3) o.add(felsFeld(p[i], p[i + 2]));
+    if (zelle > 2) for (let t = 0; t < idx.length; t += 3) { const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3, n = Math.min(8, Math.ceil(Math.max(Math.hypot(p[b] - p[a], p[b + 2] - p[a + 2]), Math.hypot(p[c] - p[a], p[c + 2] - p[a + 2])) / 2)); for (let u = 0; u <= n; u++) for (let v = 0; u + v <= n; v++) o.add(felsFeld(p[a] + ((p[b] - p[a]) * u + (p[c] - p[a]) * v) / n, p[a + 2] + ((p[b + 2] - p[a + 2]) * u + (p[c + 2] - p[a + 2]) * v) / n)); } }
+}
+export function imFels(kachel: object, x: number, z: number, r: number): boolean { const o = FELSEN.get(kachel); if (!o?.size) return false; for (let a = Math.floor((x - r) / 2); a <= Math.floor((x + r) / 2); a++) for (let b = Math.floor((z - r) / 2); b <= Math.floor((z + r) / 2); b++) if (o.has(a * 1048576 + b)) return true; return false; }
+
 export function weidetiere(wunsch: WeideOpts) {
   const karte = wunsch.umfeld || wunsch.arten ? null : weidekarteImBrowser(wunsch.lat, wunsch.lon), o: WeideOpts = karte ? { ...wunsch, umfeld: karte.umfeld } : wunsch;
   const group = new Group(); group.name = 'weidetiere'; let tier = o.tier, B = WEIDE[tier], tot = false, bild = 0, scan = 0; const herden = new Map<Art, Herde | null>(), alle: Tierchen[] = [], belegt = new Map<number, Platz | null>();
   let pts = new Float32Array(0), cum = new Float32Array(0), half = 1.6; const zelle = 16, netz = new Map<number, number[]>(), key = (a: number, b: number) => (a + 32768) * 65536 + b + 32768, stationen: { x: number; z: number; tx: number; tz: number }[] = [], auge = new Vector3(), S = o.seed ?? 1, rnd = wurf(S + 99);
-  const pirca = mauern(tier); let steine: Stein[] = []; group.add(pirca.group);
+  let feste = new Map<number, Fest[]>(); const pirca = mauern(tier); let steine: Stein[] = []; group.add(pirca.group);
   const schatten = new InstancedMesh(fleck(), new MeshBasicMaterial({ color: '#000000', vertexColors: true, transparent: true, opacity: .34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), WEIDE[1].tiere), lage = new Matrix4(), quer = new Vector3(), hoch = new Vector3(), laengs = new Vector3();
   schatten.name = 'weide-schatten'; schatten.frustumCulled = false; schatten.renderOrder = 1; schatten.count = 0; schatten.visible = false; group.add(schatten);
   /** Legt je Tier einen Fleck auf den Boden, der Neigung nach */
   function flecken() {
-    let n = 0; if (tier < 2) for (const a of alle) { if (!a.an || n >= WEIDE[1].tiere) continue; const L = a.leib, k = a.gr * Math.max(.05, a.fade), l = (LAENGE[a.art] ?? 1.6) * .62 * k, b = l * .46, s = Math.sin(L.yaw), c = Math.cos(L.yaw), v = o.boden(L.x + s * l, L.z + c * l), z = o.boden(L.x - s * l, L.z - c * l), li = o.boden(L.x + c * b, L.z - s * b), re = o.boden(L.x - c * b, L.z + s * b);
+    let n = 0; if (tier < 2) for (const a of alle) { if (!a.an || n >= WEIDE[1].tiere) continue; const L = a.leib, k = a.gr * Math.max(.05, a.fade), l = (LAENGE[a.art] ?? 1.6) * .62 * k, b = l * .46, s = Math.sin(L.yaw), c = Math.cos(L.yaw), B0 = a.fest === undefined ? o.boden : () => a.fest!, v = B0(L.x + s * l, L.z + c * l), z = B0(L.x - s * l, L.z - c * l), li = B0(L.x + c * b, L.z - s * b), re = B0(L.x - c * b, L.z + s * b);
       quer.set(c * b, (li - re) / 2, -s * b); laengs.set(s * l, (v - z) / 2, c * l); hoch.crossVectors(laengs, quer).normalize(); schatten.setMatrixAt(n++, lage.makeBasis(quer, hoch, laengs).setPosition(L.x, (v + z + li + re) / 4 + .025, L.z)); }
     schatten.count = n; schatten.visible = n > 0; if (n) schatten.instanceMatrix.needsUpdate = true;
   }
@@ -118,7 +128,10 @@ export function weidetiere(wunsch: WeideOpts) {
     raeumen(); pts = Float32Array.from(p); half = breite; const n = pts.length >> 1; cum = new Float32Array(n); netz.clear(); stationen.length = 0; let next = STATION * .5;
     for (let i = 1; i < n; i++) { const x0 = pts[i * 2 - 2], z0 = pts[i * 2 - 1], x1 = pts[i * 2], z1 = pts[i * 2 + 1], l = Math.hypot(x1 - x0, z1 - z0); cum[i] = cum[i - 1] + l; if (l < 1e-4) continue; while (next <= cum[i]) { const f = (next - cum[i - 1]) / l; stationen.push({ x: x0 + (x1 - x0) * f, z: z0 + (z1 - z0) * f, tx: (x1 - x0) / l, tz: (z1 - z0) / l }); next += STATION; }
       for (let a = Math.floor((Math.min(x0, x1) - 8) / zelle); a <= Math.floor((Math.max(x0, x1) + 8) / zelle); a++) for (let b = Math.floor((Math.min(z0, z1) - 8) / zelle); b <= Math.floor((Math.max(z0, z1) + 8) / zelle); b++) { const k = key(a, b); let e = netz.get(k); if (!e) netz.set(k, e = []); e.push(i); } }
+    feste = festeLamas(o.lat, o.lon, stationen);
   }
+  /** Machu Picchu: feste Lamas auf den Terrassen. Auf dem Gelände stehen sie nur, wo gerade frei ist; auf Terrassen gilt ihre eigene Höhe */
+  function festerPlatz(l: Fest[]): Platz { const nn = o.nn ?? o.boden; return { art: 'lama', rand: false, quer: false, mauer: [], tiere: l.filter(f => f.nn || o.frei(f.x, f.z, .8)).map(f => ({ x: f.x, z: f.z, yaw: f.yaw, gr: .92 + (f.seed % 7) * .02, seed: f.seed, tun: f.tun, ...(f.nn ? { fest: f.nn + o.boden(f.x, f.z) - nn(f.x, f.z) } : {}) })) }; }
   /** Abstand zur eigenen Strecke, 99 wenn weit weg */
   function abstand(x: number, z: number) { let d = 99; for (const i of netz.get(key(Math.floor(x / zelle), Math.floor(z / zelle))) ?? []) { const x0 = pts[i * 2 - 2], z0 = pts[i * 2 - 1], dx = pts[i * 2] - x0, dz = pts[i * 2 + 1] - z0, t = Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / (dx * dx + dz * dz || 1))); d = Math.min(d, Math.hypot(x - x0 - dx * t, z - z0 - dz * t)); } return d; }
   /** Steht im Umkreis schon eine Gruppe in der Stadt? */ const stadtNah = (i: number) => { for (const [k, p] of belegt) if (p?.fuehrer && (Math.abs(k - i) * STATION < STADT_AB || Math.hypot(stationen[k].x - stationen[i].x, stationen[k].z - stationen[i].z) < STADT_AB * .5)) return true; return false; };
@@ -126,19 +139,21 @@ export function weidetiere(wunsch: WeideOpts) {
   function herde(art: Art): Herde | null { const h = herden.get(art); if (h !== undefined) return h; herden.set(art, null); ladeTier(art, tier).then(a => { if (tot) return; const n = a.herde(WEIDE[3].tiere, tier); herden.set(art, n); group.add(n.group); belegt.clear(); }).catch(() => { /* Art gibt es noch nicht: dann eben ohne */ }); return null; }
   function stellen(i: number, p: Platz) { const h = herden.get(p.art); if (!h) return; for (const t of p.tiere) { if (alle.filter(a => a.an).length >= B.tiere) return; let a = alle.find(x => !x.an && x.art === p.art && x.fade <= 0); const zub = p.fuehrer ? ['halfter', 'quasten', ...(t.seed % 2 ? ['halsband'] : [])] : p.art === 'lama' || p.art === 'alpaka' ? (t.seed % 100 < (p.rand ? 72 : 34) ? ['quasten', ...(t.seed % 5 < 2 ? ['halsband'] : [])] : []) : p.art === 'kuh' && t.seed % 3 === 0 && o.lat > 45 && o.lat < 48.2 ? ['glocke'] : p.art === 'dromedar' && (p.rand || t.seed % 4 === 0) ? ['halfter', ...(p.rand && t.seed % 4 ? ['decke'] : [])] : []; /* Dromedare am Weg sind Reittiere, in der Herde tragen nur einzelne ein Halfter */
       if (!a) { const sorten = sorteDort(p.art, o.lat, o.lon), neu = h.neu({ seed: t.seed + S, groesse: t.gr, zubehoer: zub, variante: sorten.length ? sorten[(t.seed * 7 + S) % sorten.length | 0] : undefined }); if (!neu) return; a = Object.assign(neu, { art: p.art, eigen: neu.zubehoer.filter(z => !zub.includes(z)) }) as Tierchen; alle.push(a); } else a.zubehoer = [...a.eigen, ...zub];
-      Object.assign(a, { an: true, fade: 0, station: i, hx: t.x, hz: t.z, r: p.rand ? 1.2 : 4.5, tx: t.x, tz: t.z, v: 0, ziel: 0, tun: t.tun, t: 2 + rnd() * 14, rand: p.rand, still: !!p.fuehrer, quer: p.quer, warte: 0, dt: 0, gr: t.gr, weg: false }); const L = a.leib; L.x = t.x; L.z = t.z; L.y = o.boden(t.x, t.z); L.yaw = t.yaw; L.boden = o.boden; L.neu(); } }
+      Object.assign(a, { an: true, fade: 0, station: i, hx: t.x, hz: t.z, r: p.rand ? 1.2 : 4.5, tx: t.x, tz: t.z, v: 0, ziel: 0, tun: t.tun, t: 2 + rnd() * 14, rand: p.rand, still: !!p.fuehrer || t.fest !== undefined, fest: t.fest, quer: p.quer, warte: 0, dt: 0, gr: t.gr, weg: false }); const L = a.leib; L.x = t.x; L.z = t.z; const steht = t.fest === undefined ? o.boden : () => t.fest!; L.y = steht(t.x, t.z); L.yaw = t.yaw; L.boden = steht; L.neu(); } }
   const frei = (a: Tierchen, x: number, z: number) => { const l = LAENGE[a.art] ?? 1.6; if (!o.frei(x, z, l * .5) || anMauer(steine, x, z, l * .5)) return false; for (const b of alle) if (b !== a && b.an && Math.hypot(b.leib.x - x, b.leib.z - z) < l * .95) return false; return true; };
+  /** Am Hang liegt der Wegrand nicht bündig im Gelände. Dort quert niemand, sonst schwebt oder versinkt das Tier auf dem Weg hinüber */
+  const ebenQuer = (x0: number, z0: number, x1: number, z1: number) => { const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / .5); let v = o.boden(x0, z0); for (let i = 1; i <= n; i++) { const y = o.boden(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n); if (Math.abs(y - v) > .07) return false; v = y; } return true; };
   /** Ein Tier: grast, ruht, schaut, geht ein paar Schritte. Wer nah vorbeikommt, wird angeschaut, und wer im Weg stünde, weicht aus */
   function denken(a: Tierchen, dt: number, ich: { x: number; z: number }, tempo: number) {
     const L = a.leib, l = LAENGE[a.art] ?? 1.6, dx = ich.x - L.x, dz = ich.z - L.z, d = Math.hypot(dx, dz); a.t -= dt; L.blick = null;
     if (d < 13 && a.tun !== 'Liegen' ? a.tun !== 'Grasen' || d < 7 : d < 9) L.blick = auge.set(ich.x, o.boden(ich.x, ich.z) + 1.5, ich.z);
-    if (a.t <= 0) { const u = rnd(); a.t = 5 + rnd() * 16; if (a.still) a.tun = u < .55 ? 'Stehen' : 'Umsehen'; else if (a.tun === 'Liegen' && u < .7) a.t += 20; else if (a.quer && u < .5 && !a.ziel && d > 32) { const ab = abstand(L.x, L.z), st = stationen[a.station]; if (st && ab < 9) { const s = Math.sign((L.x - st.x) * st.tz - (L.z - st.z) * st.tx) || 1, w = ab + half + l * .5 + 1.6, x = L.x - st.tz * s * w, z = L.z + st.tx * s * w; if (frei(a, x, z)) { a.tx = x; a.tz = z; a.ziel = 2; a.tun = 'Schritt'; a.t = 60; } } }
+    if (a.t <= 0) { const u = rnd(); a.t = 5 + rnd() * 16; if (a.still) a.tun = a.fest !== undefined && u < .6 ? 'Grasen' : u < .55 ? 'Stehen' : 'Umsehen'; else if (a.tun === 'Liegen' && u < .7) a.t += 20; else if (a.quer && u < .5 && !a.ziel && d > 32) { const ab = abstand(L.x, L.z), st = stationen[a.station]; if (st && ab < 9) { const s = Math.sign((L.x - st.x) * st.tz - (L.z - st.z) * st.tx) || 1, w = ab + half + l * .5 + 1.6, x = L.x - st.tz * s * w, z = L.z + st.tx * s * w; if (frei(a, x, z) && ebenQuer(L.x, L.z, x, z)) { a.tx = x; a.tz = z; a.ziel = 2; a.tun = 'Schritt'; a.t = 60; } } }
       else if (u < .36) { const w = rnd() * 6.283, r = 1 + rnd() * a.r, x = a.hx + Math.cos(w) * r, z = a.hz + Math.sin(w) * r; if (abstand(x, z) > half + l * .5 + .45 && frei(a, x, z)) { a.tx = x; a.tz = z; a.ziel = 1; a.tun = 'Schritt'; a.t = 30; } } else a.tun = u < .78 ? 'Grasen' : u < .92 ? 'Umsehen' : 'Stehen'; }
     let soll = 0, ty = L.yaw; if (a.ziel) { const gx = a.tx - L.x, gz = a.tz - L.z, g = Math.hypot(gx, gz); ty = Math.atan2(gx, gz); soll = a.ziel === 2 ? .95 : .55; if (Math.abs(wrap(ty - L.yaw)) > 1) soll *= .35; if (g < .35) { if (a.ziel === 2) { a.hx = a.tx; a.hz = a.tz; } a.ziel = 0; a.tun = 'Umsehen'; a.t = 3 + rnd() * 5; soll = 0; }
       const vorn = abstand(L.x + Math.sin(L.yaw) * (l * .5 + .5), L.z + Math.cos(L.yaw) * (l * .5 + .5)), hier = abstand(L.x, L.z); // vor der Strecke warten, wenn jemand kommt; mitten darauf zügig weiter
       if (a.ziel === 2 && vorn < half + .3 && hier >= half + .2 && d < Math.max(16, tempo * 6)) { soll = 0; ty = L.yaw; } else if (a.ziel === 2 && hier < half + l * .5) soll = d < 20 ? 2.4 : 1.1; }
     a.v += (soll - a.v) * Math.min(1, dt * 2.2); if (a.v < .03) a.v = 0; const dreh = wrap(ty - L.yaw); if (a.ziel) L.yaw += Math.sign(dreh) * Math.min(Math.abs(dreh), dt * 1.1); const x = L.x + Math.sin(L.yaw) * a.v * dt, z = L.z + Math.cos(L.yaw) * a.v * dt;
-    if (a.v > 0 && a.ziel === 1 && (!o.frei(x, z, l * .4) || anMauer(steine, x, z, l * .4) || abstand(x, z) < half + l * .4)) { a.ziel = 0; a.v = 0; a.tun = 'Stehen'; a.t = 2; } else { L.x = x; L.z = z; } L.y = o.boden(L.x, L.z); L.update(dt, a.v, a.v > 0 ? undefined : a.tun === 'Schritt' ? 'Stehen' : a.tun);
+    if (a.v > 0 && a.ziel === 1 && (!o.frei(x, z, l * .4) || anMauer(steine, x, z, l * .4) || abstand(x, z) < half + l * .4)) { a.ziel = 0; a.v = 0; a.tun = 'Stehen'; a.t = 2; } else { L.x = x; L.z = z; } L.y = a.fest ?? o.boden(L.x, L.z); L.update(dt, a.v, a.v > 0 ? undefined : a.tun === 'Schritt' ? 'Stehen' : a.tun);
   }
   return {
     group, setRoute, abstand,
@@ -146,7 +161,7 @@ export function weidetiere(wunsch: WeideOpts) {
     update(dt: number, ich: { x: number; z: number }, kamera: Vector3, tempo = 3) {
       if (tot || !stationen.length) return; bild++; scan -= dt;
       if (scan <= 0) { scan = .5; const nah: { i: number; d: number }[] = []; stationen.forEach((s, i) => { const d = Math.hypot(s.x - ich.x, s.z - ich.z); if (d < B.weit) nah.push({ i, d }); }); nah.sort((a, b) => a.d - b.d); const da = new Set(alle.filter(a => a.an).map(a => a.station));
-        for (const { i } of nah) { if (da.has(i)) continue; let p = belegt.get(i); if (p === undefined && o.bereit && !o.bereit(stationen[i].x, stationen[i].z)) continue; if (p === undefined && o.umfeld && !o.umfeld(stationen[i].x, stationen[i].z)) continue; if (p === undefined) { p = platz(o, i, stationen[i], half, abstand); if (!p && !stadtNah(i)) p = stadtgruppe(o, i, stationen[i], half, abstand); belegt.set(i, p); } if (!p) continue; if (!herde(p.art)) continue; stellen(i, p); }
+        for (const { i } of nah) { if (da.has(i)) continue; let p = belegt.get(i); if (p === undefined && o.bereit && !o.bereit(stationen[i].x, stationen[i].z)) continue; if (p === undefined && o.umfeld && !o.umfeld(stationen[i].x, stationen[i].z)) continue; if (p === undefined) { p = feste.has(i) ? festerPlatz(feste.get(i)!) : platz(o, i, stationen[i], half, abstand); if (!p && !stadtNah(i)) p = stadtgruppe(o, i, stationen[i], half, abstand); belegt.set(i, p); } if (!p) continue; if (!herde(p.art)) continue; stellen(i, p); }
         steine = []; for (const { i } of nah) { const m = belegt.get(i)?.mauer; if (m?.length) steine = steine.concat(m); } pirca.set(steine);
         for (const a of alle) if (a.an) a.weg = Math.hypot(a.leib.x - ich.x, a.leib.z - ich.z) > B.weit * 1.25; }
       for (const a of alle) { if (!a.an) continue; const L = a.leib, d = Math.hypot(L.x - kamera.x, L.z - kamera.z), jedes = d < 35 ? 1 : d < 90 ? 2 : 4; a.fade = a.weg ? a.fade - dt * 1.5 : Math.min(1, a.fade + dt * 1.2); if (a.weg && a.fade <= 0) { a.an = false; continue; } a.dt += dt; if ((bild + a.station) % jedes === 0) { denken(a, Math.min(a.dt, .1), ich, tempo); a.dt = 0; } }

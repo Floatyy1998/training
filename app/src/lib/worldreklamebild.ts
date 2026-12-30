@@ -1,0 +1,79 @@
+// Leuchtreklame und Ampeln, Teil 2: Zeichnen mit three. Alle Tafeln zusammen sind ein Zeichenaufruf, alle Ampeln ein zweiter. Wo sie hängen und stehen, rechnen worldreklame.ts und worldampel.ts im Faden.
+// Bildschirme wechseln alle paar Sekunden weich ihr Bild. Nachts werfen die Tafeln Farbe auf die Straße (Lichtkarte) und spiegeln sich im feuchten Asphalt (nachtR in worldnacht.ts)
+import { BoxGeometry, BufferAttribute, CircleGeometry, Color, CylinderGeometry, Group, InstancedBufferAttribute, InstancedMesh, LinearMipmapLinearFilter, Matrix4, MeshLambertMaterial, MeshStandardMaterial, SRGBColorSpace, type BufferGeometry, type Camera, type Texture, type Vector3 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Bildlader } from './bildlader';
+import { AMPEL, ampellicht } from './worldampel';
+import { lampenDazu, lampenWeg, SPIEGEL, type Zeitwerte } from './worldnacht';
+import { istAusleger, istSchirm, leuchtetFeld, REKLAME, reklamelampen, SCHIRME, streifenVon } from './worldreklame';
+import { REKLAMEBOGEN, REKLAMEFELDER } from './worldreklamefelder'; import { westlich } from './worldwestlich.ts'; // NY:
+import { weltdatei } from './weltquelle';
+import type { Tier } from './worldtier';
+
+/** Im Spiegelbild zählt die Farbe mehr als das Weiß des Mittels */ const satt = (...[r, g, b, m]: number[]) => { const w = (r + g + b) / 3; return [r, g, b].map(v => Math.max(0, w + (v - w) * 1.9) * m); };
+/** So viele Tafeln und Ampeln gibt es höchstens zugleich */ const TAFELN = 1200, MASTEN = 240, /** so viele Tafeln spiegeln sich zugleich in der Straße */ SPIEGELN: Record<Tier, number> = { 0: 0, 1: 5, 2: SPIEGEL, 3: SPIEGEL };
+const uv = (i: number) => { const f = REKLAMEFELDER[i], q = 1 / REKLAMEBOGEN, r = 3; return [(f[1] + r) * q, (f[2] + r) * q, (f[3] - 2 * r) * q, (f[4] - 2 * r) * q]; };
+
+/** Mast mit Ausleger über die Fahrbahn. Fuß bei 0, die Lichter schauen nach +z. quer: Lichter nebeneinander wie in Ostasien. arm: 1 nach +x (Linksverkehr), sonst -1 */
+export function ampelnetz(quer: boolean, arm: 1 | -1): { netz: BufferGeometry; /** Mitte der drei Lichter: rot, gelb, grün */ lichter: [number, number, number][] } {
+  const teile: BufferGeometry[] = [], GRAU = new Color(quer ? '#a9adae' : '#6d7275'), DUNKEL = new Color(quer ? '#8f9496' : '#1f2224'), SCHWARZ = new Color('#0c0d0e'), LINSE = [new Color('#ff2a12'), new Color('#ffa012'), new Color('#12e89a'), new Color('#ff2a12'), new Color('#12e89a')];
+  const dazu = (g: BufferGeometry, c: Color, linse = 0) => { const n = g.getAttribute('position').count, f = new Float32Array(n * 3); for (let i = 0; i < n; i++) f.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new BufferAttribute(f, 3)); g.setAttribute('aLinse', new BufferAttribute(new Float32Array(n).fill(linse), 1)); teile.push(g); };
+  const lichter: [number, number, number][] = [], kopf = (x: number, y: number, z: number, breit: boolean, merke: boolean) => { const j = .33; dazu(new BoxGeometry(breit ? 1.12 : .36, breit ? .4 : 1.08, .2).translate(x, y, z), DUNKEL);
+    for (let i = 0; i < 3; i++) { /* quer von links nach rechts grün, gelb, rot; senkrecht rot oben */ const lx = breit ? x + (1 - i) * j * 1.03 : x, ly = breit ? y : y + (1 - i) * j; dazu(new CircleGeometry(.125, 14).translate(lx, ly, z + .108), LINSE[i], i + 1); dazu(new CylinderGeometry(.145, .145, .2, 12, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(lx, ly, z + .2), SCHWARZ); if (merke) lichter[i] = [lx, ly, z + .16]; } };
+  dazu(new CylinderGeometry(.075, .1, 5.7, 10).translate(0, 2.85, 0), GRAU); dazu(new CylinderGeometry(.17, .19, .16, 10).translate(0, .08, 0), GRAU); dazu(new CylinderGeometry(.04, .055, 3.3, 8).rotateZ(Math.PI / 2).translate(arm * 1.6, 5.35, 0), GRAU); dazu(new BoxGeometry(.3, .46, .2).translate(0, 1.35, -.14), GRAU);
+  kopf(arm * 2.9, quer ? 5.3 : 5.05, .16, quer, true); if (!quer) kopf(0, 2.85, .22, false, false);
+  // Fußgänger: zwei Felder, sie schauen quer über die Straße
+  dazu(new BoxGeometry(.2, .62, .32).translate(arm * .2, 2.6, 0), DUNKEL); for (const i of [0, 1]) dazu(new BoxGeometry(.012, .2, .2).translate(arm * .306, 2.74 - i * .28, 0), LINSE[3 + i], 4 + i);
+  const netz = mergeGeometries(teile.map(g => { g.deleteAttribute('uv'); return g; }))!; teile.forEach(g => g.dispose()); return { netz, lichter };
+}
+
+export function reklamebild(o: { tier: Tier; lat: number; lon: number; links: boolean; still?: boolean }) {
+  const gruppe = new Group(), tafeln = new Map<object, Float32Array>(), masten = new Map<object, Float32Array>(), uni = { uBogen: { value: null as Texture | null }, uUhr: { value: 0 }, uHell: { value: 0 }, uSchirm: { value: .5 } }; gruppe.name = 'Leuchtreklame'; let tot = false, laedt = false, tier = o.tier, R: InstancedMesh | null = null, A: InstancedMesh | null = null, L: [number, number, number][] = [], M: Float32Array[] = [], uhr = 0;
+  const FELDER = SCHIRME.map(i => `vec4(${uv(i).map(v => v.toFixed(6)).join(', ')})`).join(', ');
+  const stoff = () => { const m = tier < 2 ? new MeshLambertMaterial() : new MeshStandardMaterial({ roughness: .38, metalness: 0, envMapIntensity: .6 }); m.name = 'Reklame';
+    m.onBeforeCompile = s => { Object.assign(s.uniforms, uni);
+      s.vertexShader = 'attribute vec4 aFeld; attribute vec3 aArt; varying vec2 vQ; varying vec4 vFeld; varying vec3 vArt; varying float vVorn;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFeld = aFeld; vArt = aArt; vVorn = max(step(.5, normal.z), step(.5, - normal.z) * step(2.5, aArt.x)); vQ = vec2(normal.z < 0.0 ? .5 - position.x : position.x + .5, .5 - position.y);');
+      s.fragmentShader = `uniform sampler2D uBogen; uniform float uUhr, uHell, uSchirm; varying vec2 vQ; varying vec4 vFeld; varying vec3 vArt; varying float vVorn;
+const vec4 BILDER[${SCHIRME.length}] = vec4[${SCHIRME.length}](${FELDER});
+vec3 bildAus(vec4 f, vec2 q, vec2 gx, vec2 gy) { return textureGrad(uBogen, f.xy + q * f.zw, gx * f.zw, gy * f.zw).rgb; }
+` + s.fragmentShader.replace('#include <map_fragment>', `vec3 rLicht = vec3(0.0); { vec2 gx = dFdx(vQ), gy = dFdy(vQ); if (vArt.x > 1.5 && vArt.x < 2.5) diffuseColor.rgb = bildAus(vFeld, vQ, gx, gy); else if (vVorn < .5) diffuseColor.rgb = vec3(.035, .037, .04); else { vec3 c; float rand = min(min(vQ.x, 1.0 - vQ.x) * vArt.z, min(vQ.y, 1.0 - vQ.y));
+ if (vArt.x > .5 && vArt.x < 1.5) { /* Bildschirm: alle elf Sekunden das nächste Bild, weich überblendet, dazwischen langsam heran */ float t = uUhr / 11.0 + vArt.y, n = floor(t), k = fract(t); vec2 sQ = vFeld.xy + vQ * vFeld.zw, q = .5 + (sQ - .5) * (1.0 - .07 * k), p = sQ; gx *= vFeld.zw; gy *= vFeld.zw; c = mix(bildAus(BILDER[int(mod(n, ${SCHIRME.length}.0))], q, gx, gy), bildAus(BILDER[int(mod(n + 1.0, ${SCHIRME.length}.0))], p, gx, gy), smoothstep(.93, 1.0, k)); vec2 z = sQ * vec2(196.0, 110.0), w = fwidth(z); c *= mix(1.0, .5 + .62 * smoothstep(.55, .2, length(fract(z) - .5)), clamp(1.3 - 2.2 * max(w.x, w.y), 0.0, 1.0)); rLicht = c * uSchirm; diffuseColor.rgb = c * .25; }
+ else { c = bildAus(vFeld, vQ, gx, gy); /* Leuchtkasten: hinten Röhren, zum Rand hin etwas dunkler */ rLicht = c * uHell * (.78 + .22 * smoothstep(0.0, .22, rand)); diffuseColor.rgb = c * .82; }
+ float rahmen = smoothstep(.012, .02, rand); rLicht *= rahmen; diffuseColor.rgb = mix(vec3(.05), diffuseColor.rgb, rahmen); } }`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += rLicht;'); };
+    m.customProgramCacheKey = () => 'reklame2'; return m; };
+  const uhrstand = () => { uni.uUhr.value = uhr = o.still ? 3 : performance.now() / 1000 % 79200; };
+  const tafelnNeu = () => { let n = 0; for (const l of tafeln.values()) n += l.length / REKLAME; if (!n || !uni.uBogen.value) { if (R) R.visible = false; return; }
+    if (!R) { const g = new BoxGeometry(1, 1, 1); g.setAttribute('aFeld', new InstancedBufferAttribute(new Float32Array(TAFELN * 4), 4)); g.setAttribute('aArt', new InstancedBufferAttribute(new Float32Array(TAFELN * 3), 3)); R = new InstancedMesh(g, stoff(), TAFELN); R.name = 'Leuchtreklame'; R.frustumCulled = false; R.receiveShadow = true; R.onBeforeRender = uhrstand; gruppe.add(R); }
+    const F = R.geometry.getAttribute('aFeld'), T = R.geometry.getAttribute('aArt'), m = new Matrix4(); let i = 0; for (const l of tafeln.values()) for (let k = 0; k < l.length && i < TAFELN; k += REKLAME, i++) { const [x, y, z, nx, nz, b, h, t, f] = l.subarray(k, k + REKLAME), /* Shibuya: Streifen eines Bildes */ [f0, si, sn] = streifenVon(f), u = istSchirm(f) ? [si / sn, 0, 1 / sn, 1] : uv(f0); if (sn > 1 && !istSchirm(f)) { u[0] += u[2] * si / sn; u[2] /= sn; } m.set(nz * b, 0, nx * t, x, 0, h, 0, y, -nx * b, 0, nz * t, z, 0, 0, 0, 1); R.setMatrixAt(i, m); F.setXYZW(i, u[0], u[1], u[2], u[3]); T.setXYZ(i, istSchirm(f) ? 1 : !leuchtetFeld(f) ? 2 : istAusleger(f) ? 3 : 0, sn > 1 ? 1.5 : Math.abs(x * 1.7 + z * 2.3) % 6, sn > 1 ? 90 : b / h); }
+    R.count = i; R.visible = i > 0; R.instanceMatrix.needsUpdate = F.needsUpdate = T.needsUpdate = true; };
+  const mastenNeu = () => { M = [...masten.values()]; const n = Math.min(MASTEN, M.reduce((s, l) => s + l.length / AMPEL, 0)); if (!n) { if (A) A.visible = false; return; }
+    if (!A) { const quer = o.lat > 21 && o.lat < 46 && o.lon > 119 && o.lon < 147, q = ampelnetz(quer, o.links ? 1 : -1); L = q.lichter; q.netz.setAttribute('aTakt', new InstancedBufferAttribute(new Float32Array(MASTEN * 2), 2)); const m = new MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .15 }); m.name = 'Ampel';
+      m.onBeforeCompile = s => { Object.assign(s.uniforms, uni); s.vertexShader = 'attribute float aLinse; attribute vec2 aTakt; varying float vLinse; varying vec2 vTakt;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLinse = aLinse; vTakt = aTakt;'); s.fragmentShader = 'uniform float uUhr; varying float vLinse; varying vec2 vTakt;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+ if (vLinse > .5) { float q = fract(uUhr / 44.0 + vTakt.y + vTakt.x * .5) * 44.0, an = q < 17.0 ? 3.0 : q < 20.0 ? 2.0 : 1.0, geh = q < 20.0 ? 4.0 : 5.0, l = floor(vLinse + .5), da = l < 3.5 ? step(abs(l - an), .5) : step(abs(l - geh), .5); totalEmissiveRadiance += diffuseColor.rgb * da * 1.9; diffuseColor.rgb *= mix(.12, 1.0, da); }`); }; m.customProgramCacheKey = () => 'ampel1';
+      A = new InstancedMesh(q.netz, m, MASTEN); A.name = 'Ampeln'; A.count = 0; A.frustumCulled = false; A.castShadow = tier > 0; A.receiveShadow = true; A.onBeforeRender = (_g, _s, k) => { uhrstand(); ampelnNah(k.matrixWorld.elements[12], k.matrixWorld.elements[14]); }; gruppe.add(A); }
+    A.visible = true; wo = [NaN, NaN]; };
+  /* NY2: Auf den kleinen Stufen nur die Ampeln in der Nähe. Am Times Square zeichnete Stufe 0 sonst 41.000 Dreiecke für Ampeln drei Straßen weiter. Die neuen Plätze gehen erst mit dem nächsten Bild an die Grafikkarte, darum gilt auch die neue Zahl erst dann */ let wo = [NaN, NaN], gleich = -1; const NAH: Record<Tier, number> = { 0: 180, 1: 320, 2: 1e9, 3: 1e9 };
+  const ampelnNah = (x: number, z: number) => { if (!A) return; if (gleich >= 0) { A.count = gleich; gleich = -1; } if (Math.hypot(x - wo[0], z - wo[1]) < 20) return; wo = [x, z]; const T = A.geometry.getAttribute('aTakt'), m = new Matrix4(), weit = NAH[tier]; let i = 0;
+    for (const l of M) for (let k = 0; k < l.length && i < MASTEN; k += AMPEL) { if (Math.hypot(l[k] - x, l[k + 2] - z) > weit) continue; m.makeRotationY(l[k + 3]).setPosition(l[k], l[k + 1] - .03, l[k + 2]); A.setMatrixAt(i, m); T.setXY(i, l[k + 4], l[k + 5]); i++; } gleich = i; A.instanceMatrix.needsUpdate = T.needsUpdate = true; };
+  /** Das Bild kommt erst, wenn die erste Tafel da ist: Fast überall auf der Welt wird es nie gebraucht */
+  const lade = () => { if (laedt) return; laedt = true; new Bildlader().loadAsync(weltdatei(`models/moebel/reklame${westlich(o.lon) ? '_west' : '' /* NY: */}${tier < 2 ? '_k' : ''}.webp`), { farbe: true, flipY: false }).then(t => { if (tot) { t.dispose(); return; } t.colorSpace = SRGBColorSpace; t.minFilter = LinearMipmapLinearFilter; t.anisotropy = 8; uni.uBogen.value = t; tafelnNeu(); }, e => console.warn('Leuchtreklame fehlt', e)); };
+  return {
+    gruppe, zahl: () => [R?.visible ? R.count : 0, A?.visible ? /* NY2: aufgestellt, nicht gezeichnet */ Math.min(MASTEN, M.reduce((s, l) => s + l.length / AMPEL, 0)) : 0],
+    /** Was der Faden für eine Kachel gerechnet hat. Gibt zurück, womit es wieder verschwindet */
+    kachel(reklame?: Float32Array | null, ampel?: Float32Array | null): (() => void) | null {
+      if (!reklame?.length && !ampel?.length) return null; const wer = {}; if (reklame?.length) { tafeln.set(wer, reklame); lampenDazu(wer, reklamelampen(reklame)); lade(); tafelnNeu(); } if (ampel?.length) { masten.set(wer, ampel); mastenNeu(); }
+      return () => { if (tafeln.delete(wer)) { lampenWeg(wer); if (!tot) tafelnNeu(); } if (masten.delete(wer) && !tot) mastenNeu(); };
+    },
+    setze(w: Zeitwerte) { uni.uHell.value = w.nacht ? .5 + .42 * w.koepfe : 0; uni.uSchirm.value = w.nacht ? .62 + .5 * w.koepfe : .6; },
+    set(p: { tier: Tier }) { tier = p.tier; wo = [NaN, NaN]; },
+    /** Trägt die Tafeln, die sich gerade am stärksten in der Straße spiegeln, in W ein: je drei Vektoren (Mitte und Stärke; Richtung, halbe Breite, halbe Höhe; Farbe) */
+    spiegeln(W: Float32Array, cam: Camera, staerke: number) {
+      const n = SPIEGELN[tier], e = cam.position; W.fill(0); if (!n || !tafeln.size || !uni.uBogen.value) return; const beste: [number, Float32Array, number, number][] = [];
+      for (const l of tafeln.values()) for (let k = 0; k < l.length; k += REKLAME) { if (!leuchtetFeld(l[k + 8])) continue; const a = e.x - l[k], b = e.z - l[k + 2], d = Math.hypot(a, b); if (d > 130) continue; let v = (a * l[k + 3] + b * l[k + 4]) / Math.max(d, .1); if (istAusleger(l[k + 8])) v = Math.abs(v); if (v < .08) continue; const s = l[k + 5] * l[k + 6] * Math.min(1, v * 2) * Math.min(1, (130 - d) / 40) / (d * d + 250); if (beste.length <= n || s > beste[n][0]) { beste.push([s, l, k, a * l[k + 3] + b * l[k + 4] < 0 ? -1 : 1]); beste.sort((p, q) => q[0] - p[0]); beste.length = Math.min(beste.length, n + 1); } }
+      const letzte = beste.length > n ? beste[n][0] : 0; for (let i = 0; i < Math.min(n, beste.length); i++) { const [s, l, k, r] = beste[i], q = i * 12, schirm = istSchirm(l[k + 8]), m = schirm ? 1.2 : .9, /* welches Bild der Schirm gerade zeigt, wie im Programm oben */ t = schirm ? uhr / 11 + Math.abs(l[k] * 1.7 + l[k + 2] * 2.3) % 6 : 0, f = REKLAMEFELDER[schirm ? SCHIRME[Math.floor(t) % SCHIRME.length] : Math.floor(l[k + 8])]; W.set([l[k], l[k + 1], l[k + 2], staerke * Math.min(1, letzte ? (s / letzte - 1) * 4 : 1) + 1e-5, l[k + 3] * r, l[k + 4] * r, l[k + 5] / 2, l[k + 6] / 2, ...satt(f[5], f[6], f[7], m), 0], q); }
+    },
+    /** Ruft f für die Lichter der nächsten Ampeln: Ort, Farbe (0 rot, 1 gelb, 2 grün) und wohin sie leuchten */
+    lichter(e: Vector3, hoechstens: number, f: (x: number, y: number, z: number, farbe: 0 | 1 | 2, hx: number, hz: number) => void) { let n = 0; for (const l of M) for (let k = 0; k < l.length && n < hoechstens; k += AMPEL) { if (Math.hypot(l[k] - e.x, l[k + 2] - e.z) > 170) continue; const a = ampellicht(uhr, l[k + 4], l[k + 5]), q = L[a], c = Math.cos(l[k + 3]), s = Math.sin(l[k + 3]); if (!q) continue; f(l[k] + q[0] * c + q[2] * s, l[k + 1] + q[1], l[k + 2] - q[0] * s + q[2] * c, a, s, c); n++; } },
+    dispose() { tot = true; for (const k of tafeln.keys()) lampenWeg(k); tafeln.clear(); masten.clear(); for (const m of [R, A]) if (m) { m.geometry.dispose(); (m.material as MeshStandardMaterial).dispose(); m.dispose(); } uni.uBogen.value?.dispose(); gruppe.removeFromParent(); },
+  };
+}

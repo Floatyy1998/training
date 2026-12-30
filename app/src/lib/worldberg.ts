@@ -19,7 +19,8 @@ const NAH = 13, ZELLE = 64;
 export type Berg = { /** Maß der Passstraße an diesem Ort, null wo keine bekannte läuft. tx, tz: Richtung des Wegs, damit eine Querstraße nicht mitzählt */ an: (x: number, z: number, tx?: number, tz?: number) => Mass | null; /** Welcher Pass, '' wenn keiner */ name: string };
 /** Pässe ohne gemessene Breite: Lage des Streckenursprungs und Maß je Höhe (ab so vielen Metern). GESCHÄTZT nach dem Ausbau, nicht am Luftbild nachgemessen: Gavia oberhalb von Santa Apollonia einspurig und ohne Linien, die anderen zweispurig */
 const GESCHAETZT: Record<string, { ort: [number, number]; ab: [hoehe: number, half: number, row: number][] }> = {
-  croixdefer: { ort: [45.235, 6.274], ab: [[-1e3, 2.9, 0]] }, gavia: { ort: [46.301, 10.502], ab: [[-1e3, 3, 0], [1600, 1.95, -1]] }, timmelsjoch: { ort: [46.926, 11.052], ab: [[-1e3, 3.2, 0]] }, pordoi: { ort: [46.485, 11.792], ab: [[-1e3, 3.1, 0]] } };
+  croixdefer: { ort: [45.235, 6.274], ab: [[-1e3, 2.9, 0]] }, gavia: { ort: [46.301, 10.502], ab: [[-1e3, 3, 0], [1600, 1.95, -1]] }, timmelsjoch: { ort: [46.926, 11.052], ab: [[-1e3, 3.2, 0]] }, pordoi: { ort: [46.485, 11.792], ab: [[-1e3, 3.1, 0]] },
+  /* Beide ohne Markierung laut OpenStreetMap (lane_markings=no), die Straße zur Auronzohütte dort mit 5,6 m, das Kitzbüheler Horn geschätzt */ dreizinnen: { ort: [46.598, 12.275], ab: [[-1e3, 2.8, -1]] }, kitzhorn: { ort: [47.465, 12.411], ab: [[-1e3, 2.2, -1]] } };
 
 /** Sucht die Passstraßen in der Nähe der Strecke heraus. null: hier gibt es nichts zu tun */
 export function berg(f: Frame, P: Punkte): Berg | null {

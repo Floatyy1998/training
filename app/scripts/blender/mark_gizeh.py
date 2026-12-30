@@ -998,8 +998,8 @@ def sphinx(lib, aus):
         return k.mix(k.mal(k.spanne(k.rauschen(2.6, 3, sy=.05, versatz=6.1), .5, .74, 0, 1, weich=True), .3), c, (.16, .095, .05))
     M.foto('kopf', 'Rock019', 4.2, einfarbig=True, streu=True, rau=1.75, hell=.265, farbe=(1.58, 1., .57), var=.05, schmutz=.22, dreck=(.13, .085, .05), streifen=0, patina=0., kante=0, nk=.6, mehr=lagen, dichte=2.6)  # feinkörniger, ruhiger Fels: im Gesicht soll die Form sprechen, nicht ein Fleckenmuster
     # Mauerwerk der Restaurierungen an Pranken und Flanken: heller als der Fels darüber (Foto ref/vorn.jpg, Mittagssonne: Pranke Farbton 31, 30 %, Helligkeit 172; Kopftuch 135)
-    M.foto('mauer', 'sandstone_blocks_05', 2.4, einfarbig=True, nk=.45, hell=.43, farbe=(1.48, 1., .68), var=.06, schmutz=.2, dreck=sand, streifen=.1, kante=0, dichte=1.2)
-    M.foto('grund', 'rocky_trail', 3., einfarbig=True, streu=True, hell=.52, farbe=(1.21, 1., .59), var=.07, schmutz=.2, dreck=sand, streifen=0, kante=0, dichte=.4)
+    M.foto('mauer', 'sandstone_blocks_05', 2.4, einfarbig=True, nk=.45, hell=.40, farbe=(1.34, 1., .68), var=.06, schmutz=.2, dreck=sand, streifen=.1, kante=0, dichte=1.2)
+    M.foto('grund', 'rocky_trail', 3., einfarbig=True, streu=True, hell=.48, farbe=(1.30, 1., .66), var=.07, schmutz=.2, dreck=sand, streifen=0, kante=0, dichte=.4)
     M.foto('block', 'sandstone_blocks_05', 3., steine=True, hell=.39, farbe=(1.45, 1., .56), var=.12, schmutz=.3, dreck=sand, streifen=.12, patina=.08, kante=.03, dichte=.8)
     M.foto('granit', 'Granite002B', 1.5, hell=.15, farbe=(1.28, .93, .76), var=.2, schmutz=.45, dreck=sand, streifen=.2, kante=.02, dichte=1.)
     M.winkel, M.rund = 72., True  # runder Fels: lieber wenige, etwas verzerrte Inseln als tausend winzige
@@ -1014,7 +1014,7 @@ def sphinx(lib, aus):
         M.stufe(st, [N, _sphinx_gehege(M, st)], quelle=urbild, kaefig=(.22, .55, 1.3)[st])
     lon = lambda x: 31.137656 + x / (111320 * math.cos(R(29.975282)))
     lat = lambda y: 29.975282 + y / 110950
-    M.fertig(29.975282, 31.137656, 0., hoehe=20., wikidata='Q130958', name_lokal='أبو الهول', deckt=['the-great-sphinx', 'sphinx-temple-of-giza'], sicht=5000, front=90.,
+    M.fertig(29.975282, 31.137656, 0., hoehe=20., wikidata='Q130958', name_lokal='أبو الهول', deckt=['the-great-sphinx', 'sphinx-temple-of-giza'], sicht=5000, front=90., licht=[1.35, 1.22, 1.05],
              # Rund um die Grube liegt das Gelände knapp unter der Oberkante der Wände, am Tempel knapp unter dem Boden; in der Grube selbst wird es ausgeschnitten
              eben={'ring': [[lon(x), lat(y)] for x, y, _ in RAND], 'hoehe': [h for _, _, h in RAND], 'rand': 4, 'saum': 45},
              loch=[[lon(x), lat(y)] for x, y in ((-50, 25), (30, 25), (37, 17), (86, 17), (86, -31), (39, -31), (37, -22), (30, -23), (-50, -23))],

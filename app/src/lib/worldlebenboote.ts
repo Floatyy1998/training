@@ -27,6 +27,9 @@ export function hafenplan(stil: number, lat: number, lon: number): Hafenplan {
 /** Hier warten in Venedig Gondeln: Rialto, Molo am Markusplatz, Bacino Orseolo, Santa Maria del Giglio, Bahnhof, San Tomà */
 export const GONDELN: [number, number][] = [[45.4379, 12.3357], [45.4329, 12.3392], [45.4346, 12.3366], [45.4319, 12.3331], [45.4408, 12.3228], [45.4347, 12.3292]];
 
+/** Kern: Zierbecken, auf denen nie ein Boot liegt: Mitte (Breite, Länge) und halbe Ausdehnung in Metern nach Norden und Osten. Reflecting Pool in Washington */
+export const OHNE_BOOTE: [number, number, number, number][] = [[38.8893, -77.0447, 45, 345]];
+
 export type Liegevorgabe = {
   stil: number; lat: number; lon: number; /** Kachel: x0, z0, x1, z1 */ rand: [number, number, number, number]; /** Wasserflächen: je Fläche ihre Ringe, erster außen, x, z hintereinander */ ufer: number[][][];
   linien: Linie[]; haeuser: ArrayLike<number>[]; strecke(x: number, z: number, r: number): number | null; stadt(x: number, z: number): number; nass(x: number, z: number): boolean; spiegel?(x: number, z: number): number;
@@ -55,6 +58,7 @@ export function bootsfeld(B: Float32Array): (x: number, z: number, luft?: number
 const WEIT = 170;
 export function liegeplaetze(I: Liegevorgabe): Float32Array {
   const P = hafenplan(I.stil, I.lat, I.lon), [x0, z0, x1, z1] = I.rand, aus: number[] = []; if (!I.ufer.length) return new Float32Array(0);
+  /* Kern: */ const leer = OHNE_BOOTE.filter(q => I.ort && Math.abs(q[0] - I.lat) < .1 && Math.abs(q[1] - I.lon) < .1).map(q => [...I.ort!(q[0], q[1]), q[2], q[3]]);
   const nass = wasserfeld(I.ufer), haus = hindernisse(I.haeuser);
   // Uferkanten im Raster, nur echte: auf der einen Seite Wasser, auf der anderen Land. Wo zwei Wasserflächen aneinander stoßen, ist kein Ufer
   const kanten: number[][] = []; for (const f of I.ufer) for (const r of f) { const n = r.length >> 1; for (let i = 0; i < n; i++) { const j = (i + 1) % n, ax = r[i * 2], az = r[i * 2 + 1], bx = r[j * 2], bz = r[j * 2 + 1], l = Math.hypot(bx - ax, bz - az); if (l < .05 || Math.max(ax, bx) < x0 - 30 || Math.min(ax, bx) > x1 + 30 || Math.max(az, bz) < z0 - 30 || Math.min(az, bz) > z1 + 30) continue; const mx = (ax + bx) / 2, mz = (az + bz) / 2, nx = -(bz - az) / l * .15, nz = (bx - ax) / l * .15 /* auch ein dünner Steg ist ein Ufer */; if (nass(mx + nx, mz + nz) && nass(mx - nx, mz - nz)) continue; kanten.push([ax, az, bx, bz]); } }
@@ -67,7 +71,7 @@ export function liegeplaetze(I: Liegevorgabe): Float32Array {
   const setz = new Map<number, number[]>(), Z = 18, key = (a: number, b: number) => (a + 40000) * 80001 + b + 40000;
   /** Ist der Umriss frei? luft: Abstand zu anderen Booten längs */
   const platz = (t: number, x: number, z: number, yaw: number) => {
-    const R = BOOTMASS[BOOTE[t]][0] / 2 + .5; if (x - R < x0 || x + R > x1 || z - R < z0 || z + R > z1 || !I.nass(x, z)) return false; const U = bootsumriss(t, x, z, yaw);
+    const R = BOOTMASS[BOOTE[t]][0] / 2 + .5; if (x - R < x0 || x + R > x1 || z - R < z0 || z + R > z1 || !I.nass(x, z) || leer.some(q => Math.abs(x - q[0]) < q[3] && Math.abs(z - q[1]) < q[2])) return false; const U = bootsumriss(t, x, z, yaw);
     /* erst grob, dann jeder Punkt: Die meisten Stellen scheiden schon an wenigen Punkten aus */ for (const schritt of [7, 1]) for (let i = 0; i < U.length; i += schritt) { const [a, b] = U[i]; if (!nass(a, b) || !abstand(a, b, .3) || !haus(a, b, .15)) return false; }
     const Q = R + 1.6, nah = bruecken.filter(([ax, az, bx, bz, h]) => x > Math.min(ax, bx) - h - Q && x < Math.max(ax, bx) + h + Q && z > Math.min(az, bz) - h - Q && z < Math.max(az, bz) + h + Q);
     for (const [a, b] of bootsumriss(t, x, z, yaw, .2, .8)) if (nah.length && unterBruecke(nah, a, b, .5) || I.strecke(a, b, .9) !== null) return false;

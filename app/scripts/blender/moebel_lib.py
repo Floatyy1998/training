@@ -23,10 +23,12 @@ MATS = {
     'tuch': ('Fabric062', .5, (1.15, 1.13, 1.08), False, .9, 0, 1), 'tuchfest': ('Fabric062', .5, (.95, .93, .86), False, .9, 0, 0), 'tuchblau': ('Fabric062', .6, (.075, .2, .52), False, .8, 0, 0), 'geflecht': ('bamboo_wall_02', .5, (.95, .85, .68), False, .8, 0, 0), 'sitz': ('Fabric076', .3, (.95, .95, .95), False, .7, 0, 1), 'stroh': ('thatch_roof_angled', .9, (2.1, 1.75, 1.15), False, .95, 0, 0),
     'orange': (None, 1, (.72, .25, .02), False, .5, 0, 0), 'rot': (None, 1, (.48, .03, .025), False, .4, 0, 0), 'gelb': (None, 1, (.75, .5, .06), False, .5, 0, 0), 'gruen': (None, 1, (.16, .3, .05), False, .5, 0, 0), 'wasser': (None, 1, (.03, .045, .045), False, .05, 0, 0), 'algen': ('rough_wood', .8, (.16, .19, .09), False, .8, 0, 0), 'licht': (None, 1, (.9, .9, .88), False, .15, 0, 0), 'plan': (None, 1, (.8, .8, .78), False, .5, 0, 0),
 }
-QUELLEN = {}; TEX = ''; OHNE_FARBE = {'guss', 'gussfest', 'zink', 'eisen'}   # Textur nur als Helligkeit
+QUELLEN = {}; TEX = ''; BILDER = {}; BILDORDNER = ''; OHNE_FARBE = {'guss', 'gussfest', 'zink', 'eisen'}   # Textur nur als Helligkeit
 
 def material(name):
     if name in bpy.data.materials: return bpy.data.materials[name]
+    if name in BILDER:   # Bild über die UV des Stücks statt von außen aufgelegt
+        datei, rau, metall, maske, kachel = BILDER[name]; m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; b = nt.nodes['Principled BSDF']; b.inputs['Roughness'].default_value = rau; b.inputs['Emission Color'].default_value = (maske, rau, metall, 1); b.inputs['Emission Strength'].default_value = 1; t = nt.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(os.path.join(BILDORDNER, datei), check_existing=True); u = nt.nodes.new('ShaderNodeUVMap'); u.uv_map = 'rb'; nt.links.new(u.outputs[0], t.inputs[0]); nt.links.new(t.outputs[0], b.inputs['Base Color']); return m
     tex, wide, tint, turn, rau, metall, maske = MATS[name]; m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; b = nt.nodes['Principled BSDF']; b.inputs['Roughness'].default_value = rau; b.inputs['Emission Color'].default_value = (maske, rau, metall, 1); b.inputs['Emission Strength'].default_value = 1
     if not tex: b.inputs['Base Color'].default_value = (*tint, 1); return m
     p = os.path.join(TEX, tex); meta = json.load(open(os.path.join(p, 'meta.json'), encoding='utf-8')); QUELLEN[tex] = dict(quelle=meta.get('quelle', ''), lizenz=meta.get('lizenz', 'CC0 1.0'))
@@ -43,6 +45,17 @@ class Stueck:
         if m not in self.mats: self.mats.append(m)
         return self.mats.index(m)
     def zahl(self): return len(self.bm.faces)
+    def uv(self): return self.bm.loops.layers.uv.get('rb') or self.bm.loops.layers.uv.new('rb')
+    def bild(self, pts, m, uv=((0, 0), (1, 0), (1, 1), (0, 1)), want=None, fest=None):
+        """Fläche mit einem Bild darauf (Schild, Markise): Ecken und ihre Stelle im Bild, unten links zuerst. fest: Feld im Bild des Stücks (0 bis 1), damit die Schrift scharf bleibt"""
+        u = self.uv(); e = self.bm.loops.layers.uv.get('fest') or self.bm.loops.layers.uv.new('fest') if fest else None; f = self.bm.faces.new([self.bm.verts.new(p) for p in pts]); f.material_index = self.mi(m)
+        for l, q in zip(f.loops, uv): l[u].uv = q
+        if fest:
+            for l, q in zip(f.loops, ((0, 0), (1, 0), (1, 1), (0, 1))): l[e].uv = (lerp(fest[0], fest[2], q[0]), lerp(fest[1], fest[3], q[1]))
+        if want is not None:
+            f.normal_update()
+            if f.normal.dot(Vector(want)) < 0: f.normal_flip()
+        return f
     def face(self, pts, m, want=None):
         try: f = self.bm.faces.new([self.bm.verts.new(p) for p in pts])
         except ValueError: return None
@@ -178,12 +191,15 @@ def backe(ob, art, w, h, ss=2):
     a = np.empty(w * h * ss * ss * 4, np.float32); img.pixels.foreach_get(a); bpy.data.images.remove(img); a = a.reshape(h * ss, w * ss, 4)[::-1]; a = a.reshape(h, ss, w, ss, 4).mean((1, 3)); return a[..., :3]
 def entfalte(ob, w, h, rand=.006):
     """UV-Inseln nur für die Erstlinge, Kopien liegen beim Backen außerhalb und bekommen danach deren Platz"""
-    me = ob.data; me.uv_layers.new(name='UVMap'); at = me.attributes.get('orig'); o = np.zeros(len(me.polygons), np.int32); at.data.foreach_get('value', o); nur(ob); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='DESELECT'); bpy.ops.object.mode_set(mode='OBJECT')
-    me.polygons.foreach_set('select', o == 0); me.update(); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_mode(type='FACE'); bpy.ops.uv.smart_project(angle_limit=math.radians(58), island_margin=rand, area_weight=0, correct_aspect=False, scale_to_bounds=False); bpy.ops.uv.select_all(action='SELECT')
+    me = ob.data; me.uv_layers.new(name='UVMap'); me.uv_layers.active = me.uv_layers['UVMap']; me.uv_layers['UVMap'].active_render = True; at = me.attributes.get('orig'); o = np.zeros(len(me.polygons), np.int32); at.data.foreach_get('value', o); nur(ob); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='DESELECT'); bpy.ops.object.mode_set(mode='OBJECT')
+    fe = me.uv_layers.get('fest'); ist = np.zeros(len(me.polygons), bool); fu = None
+    if fe: fu = np.empty(len(me.loops) * 2, np.float32); fe.data.foreach_get('uv', fu); fu = fu.reshape(-1, 2); ist = np.array([fu[p.loop_start:p.loop_start + p.loop_total].any() for p in me.polygons])
+    me.polygons.foreach_set('select', (o == 0) & ~ist); me.update(); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_mode(type='FACE'); bpy.ops.uv.smart_project(angle_limit=math.radians(58), island_margin=rand, area_weight=0, correct_aspect=False, scale_to_bounds=False); bpy.ops.uv.select_all(action='SELECT')
     bpy.ops.uv.average_islands_scale(); bpy.ops.uv.pack_islands(margin=rand, rotate=True, shape_method='CONVEX'); bpy.ops.object.mode_set(mode='OBJECT')
-    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2); uv[:, 0] *= 1; frei = o != 0
+    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2); frei = o != 0
     for i, p in enumerate(me.polygons):
         if frei[i]: uv[p.loop_start:p.loop_start + p.loop_total] = -5
+        elif fe: a = slice(p.loop_start, p.loop_start + p.loop_total); uv[a] = fu[a] * .998 + .001 if ist[i] else uv[a] * (1, float(fu[fu[:, 1] > 0, 1].min()) - .02)
     me.uv_layers.active.data.foreach_set('uv', uv.ravel()); me.update(); return o
 def uebertrage(ob, o):
     """Kopien bekommen die UV ihres Erstlings"""

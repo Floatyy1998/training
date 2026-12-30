@@ -1,21 +1,22 @@
 // Werkstatt für die Menschenfiguren: alle Menschen nebeneinander als Läufer oder Radfahrer, unter Himmel und Sonne der 3D-Welt. Nur zum Entwickeln, gehört nicht zur fertigen Seite
 // Aufruf: /dev/figur.html?sport=run|bike &ids=m01,f03 (ohne Angabe alle, &von=0&bis=8 wählt einen Ausschnitt) &tier=0..3 &v=<Tempo m/s> &t=<Sekunden Bewegung> &crank=<Kurbelwinkel in Grad>
 //   &dreh=<Grad, jede Figur um die Hochachse> &zoom=ganz|halb|gesicht|haende|fuesse &n=<welche Figur für die Nahaufnahme> &um=<Grad, Kamera um das Ziel> &hoch=<m> &fern=1 (Kamera 75 m weg: vereinfachtes Netz) &geist=1
-//   Aussehen: &look=<Text aus dem Profil> oder einzeln &muster=0..3 &ton=0..4|reihe &lang=1 &brille=0 &traeger=1 &hose=1 (lange Laufhose) &kappe=1 &farben=trikot,hose,schuhe,kopf,absetz (ohne #)  &px,py,pz,tx,ty,tz &f=<Brennweite in Grad>
+//   Aussehen: &look=<Text aus dem Profil> oder einzeln &muster=0..3 &ton=0..4|reihe &lang=1 &brille=0 &traeger=1 &hose=1 (lange Laufhose) &kappe=1 &farben=trikot,hose,schuhe,kopf,absetz (ohne #) &looks=<Text,Text,...> (eine Figur je Text) &reihen=<so viele nebeneinander, die übrigen dahinter> &tiefe=<Abstand der Reihen in m> &grenze=<m: ab hier das vereinfachte Netz, statt des Werts der Stufe>  &px,py,pz,tx,ty,tz &f=<Brennweite in Grad>
 import { BackSide, DirectionalLight, FogExp2, HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial, NeutralToneMapping, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer } from 'three';
 import { figure, type Figure } from '../src/lib/avatar';
+import { FAR } from '../src/lib/human';
 import { decode, defaultLook, PEOPLE, type Look } from '../src/lib/look';
 import { look as worldLook } from '../src/lib/worldlook';
 import type { Tier } from '../src/lib/worldtier';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => q.has(k) ? Number(q.get(k)) : d, info = document.getElementById('info')!;
-const W = window as unknown as { __ready?: boolean; __error?: string; __stats?: Record<string, unknown> };
+const W = window as unknown as { __ready?: boolean; __error?: string; __stats?: Record<string, unknown>; __figs?: Figure[] };
 const COLORS = ['#2f5fa8', '#c8372d', '#f0c038', '#8a4fc0', '#e8742c', '#7fb6e6', '#d94f8a', '#f4f6f9', '#1d2b4a', '#cbb27f', '#8fa9bd', '#c98474', '#6b4a35', '#8a93a3', '#14161b', '#c3cad6'];
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 async function main() {
   const sport = q.get('sport') === 'bike' ? 'bike' : 'run', tier = (q.has('tier') ? Math.max(0, Math.min(3, Math.round(num('tier', 3)))) : 3) as Tier, ghost = q.get('geist') === '1', far = q.get('fern') === '1';
-  const all = (q.get('ids')?.split(',') ?? PEOPLE.map(p => p.id)).slice(num('von', 0), num('bis', 99)), gap = num('gap', sport === 'bike' ? 1 : .92), turn = num('dreh', 0) * Math.PI / 180;
+  const looks = q.get('looks')?.split(',') ?? null, all = (looks ? looks.map(l => decode(l, '#c3cad6').person) : q.get('ids')?.split(',') ?? PEOPLE.map(p => p.id)).slice(num('von', 0), num('bis', 99)), proReihe = num('reihen', all.length), gap = num('gap', sport === 'bike' ? 1 : .92), turn = num('dreh', 0) * Math.PI / 180;
   const gl = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); gl.outputColorSpace = SRGBColorSpace; gl.toneMapping = NeutralToneMapping; gl.toneMappingExposure = 1; gl.setPixelRatio(Math.min(devicePixelRatio, 2)); document.body.append(gl.domElement);
   const SUN = new Vector3(-.58, .62, .5).normalize(), L = await worldLook(gl, SUN, true), scene = new Scene(), cam = new PerspectiveCamera(num('f', far ? 2.6 : 30), 1, .05, 20000);
   scene.fog = new FogExp2(L.haze, .00013); scene.environment = L.env; scene.environmentIntensity = .62;
@@ -24,14 +25,15 @@ async function main() {
   const road = L.map.asphalt?.clone() ?? null; if (road) { road.wrapS = road.wrapT = RepeatWrapping; road.repeat.set(40, 40); }
   const ground = new Mesh(new PlaneGeometry(240, 240), new MeshStandardMaterial({ map: road, color: road ? '#ffffff' : '#6d7076', roughness: .95 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
-  const figs: Figure[] = [], width = (all.length - 1) * gap;
+  if (q.has('grenze')) for (const f of FAR as { out: number; back: number }[]) { f.out = num('grenze', 62); f.back = f.out * .9; }
+  const figs: Figure[] = [], width = (Math.min(proReihe, all.length) - 1) * gap;
   all.forEach((id, i) => {
     const color = COLORS[i % COLORS.length], base: Look = q.has('look') ? decode(q.get('look'), color) : { ...defaultLook(color), person: id as Look['person'] }, cols = q.get('farben')?.split(',').map(c => '#' + c);
     const L2: Look = { ...base, person: q.has('look') && !q.has('ids') ? base.person : id as Look['person'], tone: q.get('ton') === 'reihe' ? i % 5 : num('ton', base.tone), pattern: num('muster', q.has('look') ? base.pattern : i % 4), long: q.has('lang') ? q.get('lang') === '1' : base.long, glasses: q.has('brille') ? q.get('brille') === '1' : base.glasses,
       singlet: q.has('traeger') ? q.get('traeger') === '1' : base.singlet, tights: q.has('hose') ? q.get('hose') === '1' : base.tights, cap: q.has('kappe') ? q.get('kappe') === '1' : base.cap, ...(cols ? { jersey: cols[0] ?? base.jersey, shorts: cols[1] ?? base.shorts, shoes: cols[2] ?? base.shoes, head: cols[3] ?? base.head, accent: cols[4] ?? base.accent } : {}) };
-    const f = figure(sport, color, ghost, L2, tier); f.root.position.set(i * gap - width / 2, 0, 0); f.root.rotation.y = turn; f.root.traverse(o => { const m = o as Mesh; if (m.isMesh && !(m.material as MeshStandardMaterial).transparent) m.castShadow = true; }); scene.add(f.root); figs.push(f);
+    const f = figure(sport, color, ghost, looks ? looks[i] : L2, tier); f.root.position.set(i % proReihe * gap - width / 2, 0, -Math.floor(i / proReihe) * num('tiefe', 2.5)); f.root.rotation.y = turn; f.root.traverse(o => { const m = o as Mesh; if (m.isMesh && !(m.material as MeshStandardMaterial).transparent) m.castShadow = true; }); scene.add(f.root); figs.push(f);
   });
-  const ok = await Promise.all(figs.map(f => f.ready));
+  const ok = await Promise.all(figs.map(f => f.ready)); W.__figs = figs;
   // Bewegung bis zum gewünschten Augenblick abspielen, immer in gleichen Schritten, damit jedes Bild gleich aussieht
   const v = num('v', sport === 'bike' ? 8 : 3), t = num('t', sport === 'bike' ? 0 : 1.37), crank = num('crank', 40) * Math.PI / 180;
   if (sport === 'bike') figs.forEach(f => { f.update(crank / (2 * Math.PI), v, 60); f.update(0, v, 60); }); else for (let i = 0; i < Math.round(t * 60); i++) figs.forEach(f => f.update(1 / 60, v));
@@ -51,7 +53,7 @@ async function main() {
   if (q.has('px')) from.set(num('px', 0), num('py', 1.2), num('pz', 5)); if (q.has('tx')) at.set(num('tx', 0), num('ty', 1), num('tz', 0));
   cam.position.copy(from); cam.lookAt(at); cam.updateProjectionMatrix();
   // Für das vereinfachte Netz braucht es ein paar Bilder: erst beim Zeichnen merkt die Figur, wie weit die Kamera weg ist, und lädt es nach
-  for (let i = 0; i < (far ? 30 : 2); i++) { gl.render(scene, cam); if (far) { await sleep(80); figs.forEach(f => f.update(0, v, 60)); } }
+  for (let i = 0; i < (far || q.has('px') || proReihe < all.length ? 30 : 2); i++) { gl.render(scene, cam); if (far || q.has('px') || proReihe < all.length) { await sleep(80); figs.forEach(f => f.update(0, v, 60)); } }
   gl.info.autoReset = false; gl.info.reset(); gl.render(scene, cam);
   W.__stats = { triangles: gl.info.render.triangles, calls: gl.info.render.calls, textures: gl.info.memory.textures, geometries: gl.info.memory.geometries, ok };
   info.textContent = `${sport === 'bike' ? 'Rad' : 'Laufen'} · Stufe ${tier} · ${all.join(' ')} · ${ok.filter(Boolean).length}/${ok.length} geladen · ${gl.info.render.triangles} Dreiecke, ${gl.info.render.calls} Aufrufe, ${gl.info.memory.textures} Bilder`;

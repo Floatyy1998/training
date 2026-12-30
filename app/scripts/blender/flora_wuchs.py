@@ -54,7 +54,7 @@ def weit(r0, lod, stamm, n): return 1 if stamm or n < 3 else 3 if r0 < .016 else
 class Tree:
     def __init__(s, P, seed):
         s.P = P; r = s.rng = random.Random(seed); s.H = r.uniform(*P['H']); s.R = s.H * r.uniform(*P['R']); s.z0 = s.H * P['clear']; s.ph = [r.uniform(0, math.tau) for _ in range(4)]; s.br = []; s.cd = []
-        T = P['trunk']; top = s.H * T.get('top', 1.); n = T.get('segs', 10); lean = T.get('lean', .03); d = Vector((r.uniform(-1, 1) * lean, r.uniform(-1, 1) * lean, 1)).normalized(); p = Vector((0, 0, -.4)); pts = [p.copy()]; seg = (top + .4) / n
+        T = P['trunk']; top = s.H * T.get('top', 1.); n = T.get('segs', 10); lean = T.get('lean', .03); d = Vector((r.uniform(-1, 1) * lean + T.get('neig', 0), r.uniform(-1, 1) * lean, 1)).normalized(); p = Vector((0, 0, -.4)); pts = [p.copy()]; seg = (top + .4) / n
         for i in range(n): d = (d + Vector((r.uniform(-1, 1), r.uniform(-1, 1), 0)) * T.get('wob', .04) + Vector((0, 0, T.get('stiff', .1)))).normalized(); p = p + d * seg; pts.append(p.copy())
         fuss = [Vector((pts[0].x + (pts[1].x - pts[0].x) * (z + .4) / seg, pts[0].y + (pts[1].y - pts[0].y) * (z + .4) / seg, z)) for z in (0., .18, .42) if z + .4 < seg * .9]; pts[1:1] = fuss; n = len(pts) - 1
         r0 = s.H * r.uniform(*T['r']) if isinstance(T['r'], tuple) else s.H * T['r']; fl = T.get('flare', 1.45); tp = T.get('taper', .4)

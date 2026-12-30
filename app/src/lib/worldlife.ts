@@ -1,6 +1,7 @@
 // Leben in der 3D-Welt: Passanten auf Gassen, Gehwegen und Plätzen und Boote auf dem Wasser.
 // Alle Menschen einer Sorte laufen in einem Zeichenaufruf: die Lage der Knochen je Bild steht in einer Textur (aus scripts/blender/leben_leute.py),
 // jeder Mensch liest daraus seine eigene Haltung. So kosten achtzig Passanten kaum mehr als einer. Boote kommen aus scripts/blender/leben_boote.py.
+// Weiter weg ist jeder nur noch ein Bild von sich selbst (worldlebenfern.ts), auf der sparsamsten Stufe alle. Das Gedränge an Ampeln und Zebrastreifen bewegt worldlebenmenge.ts.
 // Wo jemand gehen und fahren kann, kommt je Kachel aus worldleben.ts, wie sich alle bewegen, aus worldlebengang.ts. Hier wird geladen und gezeichnet.
 import { weltdatei } from './weltquelle.ts';
 import { BufferAttribute, BufferGeometry, DataTexture, DoubleSide, DynamicDrawUsage, Group, HalfFloatType, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial, MeshStandardMaterial, NearestFilter, PlaneGeometry, Quaternion, RGBADepthPacking, RGBAFormat, SRGBColorSpace, Vector2, Vector3, type Camera, type Material, type Texture } from 'three';
@@ -11,6 +12,9 @@ import type { Tier } from './worldtier';
 import { hole } from './adresse.ts';
 import { gang, type Fahrer, type Mensch } from './worldlebengang.ts';
 import { sicht } from './worldlebensicht.ts';
+import { fernbild, ferne } from './worldlebenfern.ts';
+import { menge } from './worldlebenmenge.ts';
+import type { Verkehrsnetz } from './worldverkehr.ts';
 import { auswahl, figurwahl, gegend, kleidung, mischung, stoff } from './worldlebenkleidung';
 import { WASSER, type Lebensnetz } from './worldleben.ts';
 import { BOOTE, LIEGT } from './worldlebenboote.ts';
@@ -21,11 +25,11 @@ export type Bob = (x: number, z: number, time: number) => { y: number; pitch: nu
 export type LifeOpts = { tier: Tier; /** Nummer aus worldstyle.ts */ style: number; /** Uhrzeit in Stunden, bestimmt wie viel los ist */ time?: number; lat?: number; lon?: number; /** Höhe über dem Meer und Monat (0 bis 11), bestimmen die Kleidung */ hoehe?: number; monat?: number; /** Abstand zur Mitte der eigenen Strecke, bis etwa 6 m genau */ strecke?: (x: number, z: number) => number; /** So weit neben ihrer Mitte steht und geht niemand */ band?: number; /** Steht ein Haus dazwischen? */ verdeckt?(ax: number, az: number, bx: number, bz: number, genug?: number): boolean; seed?: number; bob?: Bob; base?: string; anisotropy?: number };
 /** Was jede Stufe zeigt. people: höchstens so viele Passanten, reach: bis in diese Entfernung, near: bis hierhin das feine Netz, sorts: verschiedene Menschen (je einer ein Zeichenaufruf und ein Download),
  *  shadow: 0 nur ein dunkler Fleck am Boden, 1 nahe werfen Schatten, 2 alle. boats: höchstens so viele Boote, water: bis in diese Entfernung, crew: Menschen in Booten */
-export const LIFE: Record<Tier, { people: number; /** dazu höchstens so viele an festen Plätzen: Cafétische, Bänke, Gruppen auf dem Platz */ fest: number; reach: number; near: number; sorts: number; shadow: 0 | 1 | 2; boats: number; water: number; crew: boolean }> = {
-  0: { people: 0, fest: 0, reach: 0, near: 0, sorts: 0, shadow: 0, boats: 4, water: 140, crew: false },
-  1: { people: 24, fest: 12, reach: 70, near: 14, sorts: 5, shadow: 0, boats: 8, water: 220, crew: true },
-  2: { people: 48, fest: 60, reach: 90, near: 22, sorts: 10, shadow: 1, boats: 14, water: 320, crew: true },
-  3: { people: 110, fest: 80, reach: 130, near: 42, sorts: 14, shadow: 2, boats: 24, water: 450, crew: true },
+export const LIFE: Record<Tier, { people: number; /** dazu höchstens so viele an festen Plätzen: Cafétische, Bänke, Gruppen auf dem Platz */ fest: number; reach: number; near: number; sorts: number; shadow: 0 | 1 | 2; boats: number; water: number; crew: boolean; /** höchstens so viele im Gedränge an Überwegen, bis in diese Entfernung */ menge: number; mengeWeit: number; /** ab hier nur noch ein Bild */ bild: number }> = {
+  0: { people: 60, fest: 90, reach: 75, near: 0, sorts: 6, shadow: 0, boats: 4, water: 140, crew: false, menge: 130, mengeWeit: 70, bild: 0 },
+  1: { people: 140, fest: 140, reach: 90, near: 10, sorts: 9, shadow: 0, boats: 8, water: 220, crew: true, menge: 300, mengeWeit: 90, bild: 20 },
+  2: { people: 144, fest: 140, reach: 120, near: 18, sorts: 14, shadow: 1, boats: 14, water: 320, crew: true, menge: 340, mengeWeit: 110, bild: 34 },
+  3: { people: 144, fest: 140, reach: 150, near: 36, sorts: 18, shadow: 2, boats: 24, water: 450, crew: true, menge: 400, mengeWeit: 130, bild: 60 },
 };
 // Wie belebt eine Weltgegend ist (Reihenfolge wie STYLES in worldstyle.ts)
 const STYLE_BUSY = [1, 1.2, 1.9, 1.1, .3, 1, .7, 1.6, .9, 1, .5, .8, 1.6, 1.2, 1.4, 1.5, .9, 1.5, 1.7, 1.1, .7, .5];
@@ -38,11 +42,13 @@ type Clip = { start: number; n: number; dur: number; v: number };
 type Lod = { v: number; t: number; pos: number[]; nrm: number[]; uv: number[]; bw: number[]; idx: number[] };
 type Head = { id: string; sex: string; h: number; bones: number; frames: number; clips: Record<string, Clip>; lod: { nah: Lod; fern: Lod }; mat: number[] };
 type Listed = { id: string; sex: string; tags: string[]; /** mittlere Helligkeit von Oberteil und Hose, siehe scripts/leben-tuch.mjs */ tuch?: number[] };
-type Sort = { id: string; sex: string; tags: string[]; h: number; clips: Record<string, Clip>; near: InstancedMesh; far: InstancedMesh; tris: [number, number]; map: Texture; maske: Texture | null; bones: DataTexture; mats: Material[]; half: boolean; weight: number };
+type Sort = { id: string; sex: string; tags: string[]; h: number; clips: Record<string, Clip>; /** null: auf der sparsamsten Stufe gibt es nur das Bild */ netz: { near: InstancedMesh; far: InstancedMesh; map: Texture; maske: Texture | null; bones: DataTexture; mats: Material[] } | null; tris: [number, number]; half: boolean; weight: number };
+/** Bewegungen, solange die Figur selbst nicht geladen ist. Schrittlänge wie in den Dateien */
+const NURBILD: Record<string, Clip> = { geh: { start: 0, n: 16, dur: 1.2, v: 1.214 }, schlender: { start: 0, n: 16, dur: 1.4, v: .926 }, steh: { start: 0, n: 14, dur: 6, v: 0 }, rede: { start: 0, n: 30, dur: 7, v: 0 }, handy: { start: 0, n: 12, dur: 5, v: 0 } };
 type BoatInfo = { len: number; wide: number; tris: number; rough: number; speed: number; crew: { p: number[]; yaw?: number; clip: string; opt?: boolean }[]; oar?: { p: number[]; swing: number } };
 type BoatSort = { info: BoatInfo; mesh: InstancedMesh; oar: InstancedMesh | null; fade: InstancedBufferAttribute; oarFade: InstancedBufferAttribute | null };
 
-const OHNE: readonly [number, number] = [-1, -1], CAP = 208, CELL = 12, UP = new Vector3(0, 1, 0), AX = new Vector3(1, 0, 0), AZ = new Vector3(0, 0, 1);
+const OHNE: readonly [number, number] = [-1, -1], CAP = 300, FLECKEN = 620, CELL = 12, UP = new Vector3(0, 1, 0), AX = new Vector3(1, 0, 0), AZ = new Vector3(0, 0, 1);
 const SKIN = `uniform sampler2D uBones; attribute vec4 aBone; attribute vec4 aAnim; attribute vec2 aTuch; varying float vFade; varying vec4 vOben; varying vec4 vHose;
 vec4 lifeTuch(float z) { if (z < 0.) return vec4(0.); vec3 c = vec3(floor(z / 65536.), floor(mod(z, 65536.) / 256.), mod(z, 256.)) / 255.; return vec4(pow(c, vec3(2.2)), 1.); }
 mat4 lifeBone(float b, float f) { int x = int(b + .5) * 3; int y = int(f + .5); vec4 p = texelFetch(uBones, ivec2(x, y), 0), q = texelFetch(uBones, ivec2(x + 1, y), 0), r = texelFetch(uBones, ivec2(x + 2, y), 0); return mat4(p.x, q.x, r.x, 0., p.y, q.y, r.y, 0., p.z, q.z, r.z, 0., p.w, q.w, r.w, 1.); }
@@ -79,7 +85,7 @@ async function loadSort(base: string, p: Listed, half: boolean, aniso: number): 
     g.setAttribute('uv', new BufferAttribute(new Uint16Array(buf, at + l.uv[0], l.v * 2), 2, true)); g.setAttribute('aBone', new BufferAttribute(new Uint8Array(buf, at + l.bw[0], l.v * 4), 4)); g.setIndex(new BufferAttribute(new Uint16Array(buf, at + l.idx[0], l.t * 3), 1));
     const anim = new InstancedBufferAttribute(new Float32Array(CAP * 4), 4); anim.setUsage(DynamicDrawUsage); g.setAttribute('aAnim', anim); const tuch = new InstancedBufferAttribute(new Float32Array(CAP * 2).fill(-1), 2); tuch.setUsage(DynamicDrawUsage); g.setAttribute('aTuch', tuch);
     const m = new InstancedMesh(g, mat, CAP); m.customDepthMaterial = depth; m.instanceMatrix.setUsage(DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.receiveShadow = true; m.name = 'leben-' + p.id; return m; };
-  return { id: p.id, sex: head.sex, tags: p.tags, h: head.h, clips: head.clips, near: make(head.lod.nah), far: make(head.lod.fern), tris: [head.lod.nah.t, head.lod.fern.t], map, maske, bones, mats: [mat, depth], half, weight: 1 };
+  return { id: p.id, sex: head.sex, tags: p.tags, h: head.h, clips: head.clips, netz: { near: make(head.lod.nah), far: make(head.lod.fern), map, maske, bones, mats: [mat, depth] }, tris: [head.lod.nah.t, head.lod.fern.t], half, weight: 1 };
 }
 
 /** Grobe Temperatur am Tag aus Breite, Höhe über dem Meer und Monat: danach richtet sich, wer eine Jacke trägt */
@@ -103,26 +109,28 @@ export function life(o: LifeOpts) {
   const bilder: Bild[] = [], grad = temperatur(o.lat ?? 45, o.hoehe ?? 0, o.monat ?? new Date().getMonth());
   let waters: Wat[] = [], boats: Boat[] = []; const boatSorts = new Map<string, BoatSort>(); const boatMaps: Texture[] = []; let boatReady = false, boatLoad: Promise<void> | null = null;
   let bootNr = 0; type Boat = { type: string; w: Wat; weg: boolean; s: number; dir: number; lat: number; v: number; x: number; z: number; y: number; yaw: number; moored: boolean; id: number; fade: number; narrow: boolean; turn: number };
-  const counts = { /** Prüfhilfe: Abstand des nächsten Menschen vor der Kamera auf der Strecke */ vorn: 99, people: 0, near: 0, far: 0, boats: 0, crew: 0, tris: 0, calls: 0 };
+  const counts = { /** Prüfhilfe: Abstand des nächsten Menschen vor der Kamera auf der Strecke */ vorn: 99, /** im Gedränge an Überwegen, als Bild gezeichnet, Rechenzeit des Gedränges in ms */ menge: 0, bilder: 0, mengeMs: 0, people: 0, near: 0, far: 0, boats: 0, crew: 0, tris: 0, calls: 0 };
   // Dunkler Fleck unter jedem Menschen: hält die Füße am Boden, auch wo es keine echten Schatten gibt
   const blobTex = (() => { const n = 32, d = new Uint8Array(n * n * 4); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const r = Math.hypot(x - 15.5, y - 15.5) / 15.5, a = Math.max(0, 1 - r); d[(y * n + x) * 4 + 3] = Math.round(255 * a * a * (3 - 2 * a)); } const t = new DataTexture(d, n, n); t.needsUpdate = true; return t; })();
   const blobGeo = new PlaneGeometry(1, 1); blobGeo.rotateX(-Math.PI / 2);
   const blobMat = new MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: .42, color: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const blob = new InstancedMesh(blobGeo, blobMat, CAP); blob.frustumCulled = false; blob.count = 0; blob.instanceMatrix.setUsage(DynamicDrawUsage); blob.renderOrder = 2; blob.name = 'leben-fleck'; group.add(blob);
+  const blob = new InstancedMesh(blobGeo, blobMat, FLECKEN); blob.frustumCulled = false; blob.count = 0; blob.instanceMatrix.setUsage(DynamicDrawUsage); blob.renderOrder = 2; blob.name = 'leben-fleck'; group.add(blob);
 
   // ---------- Menschen laden ----------
-  const shadows = () => { for (const s of sorts) { s.near.castShadow = B.shadow > 0; s.far.castShadow = B.shadow > 1; } };
+  const shadows = () => { for (const s of sorts) if (s.netz) { s.netz.near.castShadow = B.shadow > 0; s.netz.far.castShadow = B.shadow > 1; } };
+  /** Ferne Menschen, ein Zeichenaufruf */ const FE = ferne(base); group.add(FE.mesh);
   /** Wer hier vorkommt und wie oft: nach Weltgegend und Wetter, siehe worldlebenkleidung.ts */ const wo = gegend(o.lat ?? 45, o.lon ?? 10, o.hoehe ?? 0); let anteil: number[] = [];
   async function people() {
     const mine = ++gen; if (!B.sorts) return;
     listed ??= ((await hole(base + 'leute.json').then(r => r.json())) as { leute: Listed[] }).leute; if (dead || mine !== gen) return;
     if (!pick.length) { anteil = mischung(listed, wo, grad); pick = auswahl(listed, wo, grad, rnd); }
-    const half = tier < 2;
-    await Promise.all(pick.slice(0, B.sorts).map(async i => { const p = listed![i], old = sorts.find(s => s.id === p.id); if (old && (old.half === half || half)) return;
+    const half = tier < 2, wahl = pick.slice(0, B.sorts); await FE.lade(wahl.map(i => listed![i]), /* ab 20 m Entfernung reichen drei Viertel der Kante */ tier === 1 ? 480 : 640).catch(() => { /* dann bleiben die Figuren */ }); if (dead || mine !== gen) return;
+    /* Sparsam: nur Bilder */ if (!B.near) { for (const i of wahl) { const p = listed[i]; if (!sorts.some(s => s.id === p.id)) sorts.push({ id: p.id, sex: p.sex, tags: p.tags, h: 1.7, clips: NURBILD, netz: null, tris: [0, 0], half: true, weight: anteil[i] }); } return; }
+    await Promise.all(pick.slice(0, B.sorts).map(async i => { const p = listed![i], old = sorts.find(s => s.id === p.id); if (old?.netz && (old.half === half || half)) return;
       const s = await loadSort(base, p, half, aniso).catch(() => null); if (!s) return; if (dead || mine !== gen) { drop(s); return; }
-      s.weight = anteil[i]; const k = sorts.findIndex(q => q.id === s.id); if (k >= 0) { group.remove(sorts[k].near, sorts[k].far); drop(sorts[k]); sorts[k] = s; } else sorts.push(s); group.add(s.near, s.far); shadows(); }));
+      s.weight = anteil[i]; const k = sorts.findIndex(q => q.id === s.id); if (k >= 0) { const alt = sorts[k].netz; if (alt) group.remove(alt.near, alt.far); drop(sorts[k]); sorts[k] = s; } else sorts.push(s); group.add(s.netz!.near, s.netz!.far); shadows(); }));
   }
-  const drop = (s: Sort) => { s.near.geometry.dispose(); s.far.geometry.dispose(); s.map.dispose(); s.maske?.dispose(); s.bones.dispose(); s.mats.forEach(m => m.dispose()); s.near.dispose(); s.far.dispose(); };
+  const drop = (s: Sort) => { const n = s.netz; if (!n) return; n.near.geometry.dispose(); n.far.geometry.dispose(); n.map.dispose(); n.maske?.dispose(); n.bones.dispose(); n.mats.forEach(m => m.dispose()); n.near.dispose(); n.far.dispose(); };
   const lately: number[] = [];   // die zuletzt gewählten Sorten: wer zusammen steht oder kurz nacheinander kommt, soll kein Zwilling sein
   const sortFor = (x: number, z: number) => { const n = sorts.map(() => 0); for (const a of G.leute) if (a.an) { n[a.sorte]++; const d = Math.hypot(a.x - x, a.z - z); if (d < 22) n[a.sorte] += d < 12 ? 400 : 20; /* kein Zwilling in Sichtweite */ } const k = figurwahl(sorts.map(s => s.id), sorts.map(s => s.weight), n, sorts.length > 4 ? lately : [], wo, rnd(), rnd()); lately.push(k); if (lately.length > 3) lately.shift(); return k; };
 
@@ -145,6 +153,8 @@ export function life(o: LifeOpts) {
 
   // ---------- Eingaben der Welt ----------
   const G = gang({ seed: o.seed, platz: CAP - 16, strecke: o.strecke ?? (() => 99), band: o.band, verdeckt: (a, b, c, d, g) => o.verdeckt?.(a, b, c, d, g) ?? false, neu: m => { if (!sorts.length) return false; m.sorte = sortFor(m.x, m.z); bilder[m.nr] = { clip: '', ph: rnd(), from: -1, blend: 1, tuch: farbig(sorts[m.sorte]) }; return true; } });
+  /** Gedränge an den Überwegen. Seine Bilder stehen unter der Nummer der Person */ const mengenbild = new Map<number, Bild>(), ME = menge({ seed: o.seed, neu: p => { if (!sorts.length) return false; const n = sorts.map(() => 0); for (const q of ME.leute) if (Math.abs(q.x - p.px) < 5 && Math.abs(q.z0 - p.pz) < 5) n[q.sorte]++; p.sorte = figurwahl(sorts.map(s => s.id), sorts.map(s => s.weight), n, [], wo, rnd(), rnd()); mengenbild.set(p.nr, { clip: '', ph: rnd(), from: -1, blend: 1, tuch: farbig(sorts[p.sorte]) }); return true; } });
+  /** Wo gerade Menschen sind, für den Verkehr: x, z hintereinander */ const orte = { n: 0, d: new Float32Array(1600) };
   /** Eine Kachel dazu: Streifen für die Menschen, Linien für die Boote. id: irgendein Objekt, unter dem sie wieder geht */
   function dazu(id: object, n: Lebensnetz) {
     G.dazu(id, n); const neu: Wat[] = [];
@@ -181,26 +191,34 @@ export function life(o: LifeOpts) {
   const M = new Matrix4(), M2 = new Matrix4(), Q = new Quaternion(), Q2 = new Quaternion(), V = new Vector3(), S = new Vector3(), F = new Vector3(), E = new Vector3();
   const nearN: number[] = [], farN: number[] = [];
   function put(si: number, m: Matrix4, clipName: string, ph: number, from: number, blend: number, fade: number, near: boolean, tuch: readonly [number, number]) {
-    const s = sorts[si], mesh = near ? s.near : s.far, n = near ? nearN : farN, i = n[si]; if (i >= CAP) return; const k = s.clips[clipName] ?? s.clips.steh, f = ph * k.n, f0 = Math.floor(f) % k.n, a = mesh.geometry.getAttribute('aAnim') as InstancedBufferAttribute;
+    const s = sorts[si], mesh = near ? s.netz?.near : s.netz?.far; if (!mesh) return; const n = near ? nearN : farN, i = n[si]; if (i >= CAP) return; const k = s.clips[clipName] ?? s.clips.steh, f = ph * k.n, f0 = Math.floor(f) % k.n, a = mesh.geometry.getAttribute('aAnim') as InstancedBufferAttribute;
     (mesh.geometry.getAttribute('aTuch') as InstancedBufferAttribute).setXY(i, tuch[0], tuch[1]); mesh.setMatrixAt(i, m); if (from >= 0 && blend < 1) a.setXYZW(i, from, k.start + f0, blend * blend * (3 - 2 * blend), fade); else a.setXYZW(i, k.start + f0, k.start + (f0 + 1) % k.n, f - Math.floor(f), fade); n[si] = i + 1;
   }
   /** dt in Sekunden. fahrer: wo jeder Läufer oder Radfahrer als Nächstes langkommt, damit ihm niemand im Weg steht */
-  function update(dt: number, cam: Camera, fahrer: Fahrer[] = []) {
+  function update(dt: number, cam: Camera, fahrer: Fahrer[] = [], /** Uhr der Ampeln in Sekunden */ ampeluhr = 0, /** 0 Tag bis 1 Nacht */ nacht = 0) {
     dt = Math.min(dt, .1); clock += dt; cam.getWorldPosition(E); cam.getWorldDirection(F); SI.bild(cam, dt); const fl = Math.hypot(F.x, F.z) || 1, reach = B.reach, fx = F.x / fl, fz = F.z / fl;
-    counts.vorn = 99; counts.people = counts.near = counts.far = counts.boats = counts.crew = counts.tris = counts.calls = 0;
-    for (let i = 0; i < sorts.length; i++) nearN[i] = farN[i] = 0; let blobs = 0;
+    counts.vorn = 99; counts.menge = counts.bilder = 0; counts.people = counts.near = counts.far = counts.boats = counts.crew = counts.tris = counts.calls = 0;
+    for (let i = 0; i < sorts.length; i++) nearN[i] = farN[i] = 0; let blobs = 0; orte.n = 0; FE.beginne();
+    const merke = (x: number, z: number) => { if (orte.n < 800) { orte.d[orte.n * 2] = x; orte.d[orte.n * 2 + 1] = z; orte.n++; } };
+    /** Einen Menschen zeichnen: nah als Figur, fern als Bild */ const zeige = (si: number, b: Bild, c: string, x: number, y: number, z: number, yaw: number, gross: number, fade: number, d: number) => { const S0 = sorts[si], near = d < B.near; if ((d > B.bild || !S0.netz) && c !== 'sitz' && FE.setz(S0.id, x, y, z, yaw, fernbild(c, b.ph), fade, gross, b.tuch[0], b.tuch[1])) counts.bilder++; else { if (!S0.netz) return; M.compose(V.set(x, y, z), Q.setFromAxisAngle(UP, yaw), S.setScalar(gross)); put(si, M, c, b.ph, b.from, b.blend, fade, near, b.tuch); }
+      counts.people++; if (blobs < FLECKEN && (B.shadow === 0 || (!near && B.shadow === 1) || d < 30 || d > B.bild)) { const r = (c === 'sitz' ? 1.1 : .78) * fade; M.compose(V.set(x, y + .025, z), Q.identity(), S.set(r, 1, r)); blob.setMatrixAt(blobs++, M); } };
     let figur = 0; for (const f of fahrer) if (f.v !== undefined) { const l = (f.x - E.x) * fx + (f.z - E.z) * fz; if (l > 1 && l < 14 && Math.abs((f.x - E.x) * fz - (f.z - E.z) * fx) < l * .35 && (!figur || l < figur)) figur = l; }
     if (sorts.length && B.people && G.netze()) {
-      G.bild(dt, { x: E.x, y: E.y, z: E.z, fx, fz, figur }, fahrer, { reichweite: reach, max: B.people, fest: B.fest, dichte: busy * dayFactor(hour) });
-      for (const m of G.leute) { if (!m.an) continue; const S0 = sorts[m.sorte], b = bilder[m.nr], dx = m.x - E.x, dz = m.z - E.z, d = Math.hypot(dx, dz); if (!S0) continue;
+      /* Auf Plätzen stehen mehr, als gehen: Was an Gehenden frei bleibt, dürfen Stehende füllen */ let gehend = 0; for (const m of G.leute) if (m.an && m.fest < 0) gehend++; const stehend = Math.max(B.fest, Math.min(Math.round(B.fest * 1.45), CAP - 24 - gehend));
+      G.bild(dt, { x: E.x, y: E.y, z: E.z, fx, fz, figur }, fahrer, { reichweite: reach, max: B.people, /* nachts leeren sich auch die Plätze */ fest: Math.round(stehend * Math.min(1, dayFactor(hour) * 1.2) * (1 - .4 * nacht)), dichte: busy * dayFactor(hour) * (1 - .35 * nacht) });
+      for (const m of G.leute) { if (!m.an) continue; merke(m.x, m.z); const S0 = sorts[m.sorte], b = bilder[m.nr], dx = m.x - E.x, dz = m.z - E.z, d = Math.hypot(dx, dz); if (!S0) continue;
         const c = S0.clips[m.clip] ? m.clip : 'steh'; if (c !== b.clip) { const k = S0.clips[b.clip]; if (k && m.fade > 0) { b.from = k.start + Math.floor(b.ph * k.n) % k.n; b.blend = 0; } b.clip = c; b.ph = rnd(); }
         // Beim Gehen bestimmt der zurückgelegte Weg den Schritt, so rutscht kein Fuß
         const k = S0.clips[c], g = k.v > 0; b.ph = (b.ph + (g ? m.weg / (k.v * k.dur * m.gross || 1) : dt / k.dur)) % 1; if (b.blend < 1) b.blend = Math.min(1, b.blend + dt * 3);
         // Rund um die Kamera und auf dem Blick zur Figur ist niemand zu sehen, sonst schneidet der Bildrand ihn an (gilt für jede Kamera, auch „Hinten“)
         const fade = Math.min(m.fade, m.nah, 1 - smooth(reach * .84, reach * .98, d)); if (fade <= .01 || !SI.mensch(m.nr, m.x, m.y, m.z, clock, B.shadow > 0)) continue;
-        const near = d < B.near; M.compose(V.set(m.x, m.y, m.z), Q.setFromAxisAngle(UP, m.yaw), S.setScalar(m.gross)); put(m.sorte, M, c, b.ph, b.from, b.blend, fade, near, b.tuch); counts.people++; if (d < counts.vorn && dx * fx + dz * fz > d * .85 && (o.strecke?.(m.x, m.z) ?? 0) < 4) counts.vorn = d;
-        if (blobs < CAP && (B.shadow === 0 || (!near && B.shadow === 1) || d < 30)) { const r = (c === 'sitz' ? 1.1 : .78) * fade; M.compose(V.set(m.x, m.y + .025, m.z), Q.identity(), S.set(r, 1, r)); blob.setMatrixAt(blobs++, M); } }
+        zeige(m.sorte, b, c, m.x, m.y, m.z, m.yaw, m.gross, fade, d); if (d < counts.vorn && dx * fx + dz * fz > d * .85 && (o.strecke?.(m.x, m.z) ?? 0) < 4) counts.vorn = d;
+}
     }
+    if (sorts.length && B.menge) { const t0 = performance.now(); ME.schritt(dt, ampeluhr, { x: E.x, y: E.y, z: E.z, fx, fz, figur }, fahrer, B.menge, B.mengeWeit); if (mengenbild.size > ME.leute.length + 150) { const da = new Set(ME.leute.map(p => p.nr)); for (const nr of mengenbild.keys()) if (!da.has(nr)) mengenbild.delete(nr); }
+      for (const m of ME.leute) { merke(m.x, m.z0); const S0 = sorts[m.sorte], b = mengenbild.get(m.nr), d = Math.hypot(m.x - E.x, m.z0 - E.z); if (!S0 || !b) continue; const c = S0.clips[m.clip] ? m.clip : 'steh'; if (c !== b.clip) { const k = S0.clips[b.clip]; if (k && m.fade > 0) { b.from = k.start + Math.floor(b.ph * k.n) % k.n; b.blend = 0; } b.clip = c; if (c !== 'geh') b.ph = rnd(); }
+        const k = S0.clips[c]; b.ph = (b.ph + (k.v > 0 ? m.weg / (k.v * k.dur * m.gross || 1) : dt / k.dur)) % 1; if (b.blend < 1) b.blend = Math.min(1, b.blend + dt * 4); const fade = Math.min(m.fade, m.nah, 1 - smooth(B.mengeWeit + 22, B.mengeWeit + 40, d)); if (fade <= .01 || !SI.mensch(1e6 + m.nr, m.x, m.y, m.z0, clock, B.shadow > 0)) continue; zeige(m.sorte, b, c, m.x, m.y, m.z0, m.yaw, m.gross, fade, d); counts.menge++; } counts.mengeMs += (performance.now() - t0 - counts.mengeMs) * .05; }
+    FE.ende(); if (FE.zahl()) { counts.calls++; counts.tris += FE.zahl() * 2; }
     // Boote: alle fahren weiter, gezeichnet werden nur die nahen
     const cnt = new Map<string, number>(); let shown = 0;
     if (boatReady) for (const b of boats) { const d = Math.hypot(b.x - E.x, b.z - E.z); if (d > B.water + 60) { if (b.weg) b.fade = 0; continue; } stepBoat(b, dt); const vis = d < B.water && shown < B.boats && !(B.crew ? false : !b.moored && boatSorts.get(b.type)!.info.crew.some(c => !c.opt)) ? 1 - smooth(B.water * .86, B.water * .99, d) : 0;
@@ -209,11 +227,11 @@ export function life(o: LifeOpts) {
         bs.mesh.setMatrixAt(i, M); bs.fade.setX(i, fade); counts.boats++; counts.tris += bs.info.tris;
         const moving = !b.moored, ph = (clock / 2.8 + b.id * .37) % 1;
         if (bs.oar && bs.oarFade && bs.info.oar) { const sw = moving ? Math.sin(ph * 6.283) * bs.info.oar.swing : -.5; M2.compose(V.fromArray(bs.info.oar.p), Q2.setFromAxisAngle(UP, sw), S.setScalar(1)).premultiply(M); bs.oar.setMatrixAt(i, M2); bs.oarFade.setX(i, moving ? fade : 0); }
-        if (B.crew && sorts.length && d < Math.max(reach, 70)) bs.info.crew.forEach((c, ci) => { if (c.opt ? (tier < 2 || hash(b.id, 60 + ci) > (moving ? .7 : .22)) : !moving) return; let si = Math.floor(hash(b.id, 70 + ci) * sorts.length); if (c.clip === 'ruder') { si = sorts.findIndex(s => s.sex === 'm' && !s.tags.includes('buero')); if (si < 0) si = 0; }
+        if (B.crew && sorts.length && d < Math.max(reach, 70)) bs.info.crew.forEach((c, ci) => { if (c.opt ? (tier < 2 || hash(b.id, 60 + ci) > (moving ? .7 : .22)) : !moving) return; let si = Math.floor(hash(b.id, 70 + ci) * sorts.length); if (c.clip === 'ruder') { si = sorts.findIndex(s => s.sex === 'm' && !s.tags.includes('buero') && !s.tags.includes('kind')); if (si < 0) si = 0; }
             M2.compose(V.fromArray(c.p), Q2.setFromAxisAngle(UP, c.yaw ?? 0), S.setScalar(1)).premultiply(M); put(si, M2, c.clip, c.clip === 'ruder' ? ph : (clock / 6 + hash(b.id, 80 + ci)) % 1, -1, 1, fade, d < B.near, c.clip === 'ruder' ? OHNE : farbig(sorts[si], hash(b.id, 90 + ci), hash(b.id, 95 + ci))); counts.crew++; }); }
     if (boats.some(b => b.weg && b.fade <= 0)) boats = boats.filter(b => !b.weg || b.fade > 0);
     for (const [name, bs] of boatSorts) { const n = cnt.get(name) ?? 0; bs.mesh.count = n; bs.mesh.visible = n > 0; bs.mesh.instanceMatrix.needsUpdate = true; bs.fade.needsUpdate = true; if (n) counts.calls++; if (bs.oar && bs.oarFade) { bs.oar.count = n; bs.oar.visible = n > 0; bs.oar.instanceMatrix.needsUpdate = true; bs.oarFade.needsUpdate = true; if (n) counts.calls++; } }
-    sorts.forEach((s, i) => { for (const [mesh, n, t] of [[s.near, nearN[i], s.tris[0]], [s.far, farN[i], s.tris[1]]] as [InstancedMesh, number, number][]) { mesh.count = n; mesh.visible = n > 0; /* sonst kostet auch ein leeres Netz einen Aufruf */ if (!n) continue; mesh.instanceMatrix.needsUpdate = true; (mesh.geometry.getAttribute('aAnim') as InstancedBufferAttribute).needsUpdate = true; (mesh.geometry.getAttribute('aTuch') as InstancedBufferAttribute).needsUpdate = true; counts.calls++; counts.tris += n * t; if (mesh === s.near) counts.near += n; else counts.far += n; } });
+    sorts.forEach((s, i) => { if (s.netz) for (const [mesh, n, t] of [[s.netz.near, nearN[i], s.tris[0]], [s.netz.far, farN[i], s.tris[1]]] as [InstancedMesh, number, number][]) { mesh.count = n; mesh.visible = n > 0; /* sonst kostet auch ein leeres Netz einen Aufruf */ if (!n) continue; mesh.instanceMatrix.needsUpdate = true; (mesh.geometry.getAttribute('aAnim') as InstancedBufferAttribute).needsUpdate = true; (mesh.geometry.getAttribute('aTuch') as InstancedBufferAttribute).needsUpdate = true; counts.calls++; counts.tris += n * t; if (mesh === s.netz.near) counts.near += n; else counts.far += n; } });
     blob.count = blobs; blob.visible = blobs > 0; blob.instanceMatrix.needsUpdate = true; if (blobs) counts.calls++;
   }
 
@@ -223,9 +241,9 @@ export function life(o: LifeOpts) {
     if (p.tier != null && p.tier !== tier) { const up = p.tier > tier; tier = p.tier; B = LIFE[tier]; shadows(); if (!B.people) G.leeren(); else { let n = 0; for (const m of G.leute) if (m.an && ++n > B.people + B.fest) m.raus = true; } if (up) people().catch(() => { /* bleibt bei dem, was da ist */ }); }
   }
   const ready = people().catch(() => { /* ohne Menschen geht es auch */ });
-  return { group, /** fertig, sobald die Menschen der Stufe geladen sind */ ready, /** fertig, sobald auch die Boote da sind */ settled: () => Promise.all([ready, boatLoad?.catch(() => { /* ohne Boote */ })]).then(() => { /* nichts */ }), dazu, fort, /** Feste Plätze einer Kachel, z. B. Bänke: je fünf Zahlen x, y, z, Blickrichtung, Art (0 steht, 1 sitzt, 2 redet) */ fest: G.fest, tueren: G.tueren, herde: G.herde, update, set, leute: G.leute as readonly Mensch[],
+  return { group, /** fertig, sobald die Menschen der Stufe geladen sind */ ready, /** fertig, sobald auch die Boote da sind */ settled: () => Promise.all([ready, boatLoad?.catch(() => { /* ohne Boote */ })]).then(() => { /* nichts */ }), dazu, fort, /** Überwege einer Kachel */ wege: ME.dazu, wegeFort: ME.fort, belegt: ME.belegt, wagen: ME.wagen, orte, gedraenge: ME.leute, /** Feste Plätze einer Kachel, z. B. Bänke: je fünf Zahlen x, y, z, Blickrichtung, Art (0 steht, 1 sitzt, 2 redet) */ fest: G.fest, tueren: G.tueren, herde: G.herde, update, set, leute: G.leute as readonly Mensch[],
     /** Zahlen des letzten Bildes: Menschen, davon nah und fern, Boote, Menschen in Booten, Dreiecke, Zeichenaufrufe (ohne Schatten) */
     stats: () => ({ ...counts, sorts: sorts.length }),
-    dispose() { dead = true; gen++; sorts.forEach(drop); sorts.length = 0; for (const b of boatSorts.values()) { b.mesh.geometry.dispose(); (b.mesh.material as Material).dispose(); b.mesh.dispose(); if (b.oar) { b.oar.geometry.dispose(); (b.oar.material as Material).dispose(); b.oar.dispose(); } } boatSorts.clear(); for (const m of boatMaps) m.dispose(); blobGeo.dispose(); blobMat.dispose(); blobTex.dispose(); blob.dispose(); group.clear(); } };
+    dispose() { dead = true; gen++; FE.dispose(); sorts.forEach(drop); sorts.length = 0; for (const b of boatSorts.values()) { b.mesh.geometry.dispose(); (b.mesh.material as Material).dispose(); b.mesh.dispose(); if (b.oar) { b.oar.geometry.dispose(); (b.oar.material as Material).dispose(); b.oar.dispose(); } } boatSorts.clear(); for (const m of boatMaps) m.dispose(); blobGeo.dispose(); blobMat.dispose(); blobTex.dispose(); blob.dispose(); group.clear(); } };
 }
 export type Life = ReturnType<typeof life>;

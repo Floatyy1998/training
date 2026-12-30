@@ -1,7 +1,8 @@
 # Passanten für die 3D-Welt: Alltagsmenschen aus der Rocketbox-Sammlung (MIT), stark vereinfacht, mit Bewegungen als Knochentabelle.
 # Je Mensch entsteht eine Datei <id>.bin (Netz nah und fern, Knochen je Bild) und ein Bild <id>.webp (halb so groß: <id>.h.webp).
 # Die Seite bewegt damit viele Menschen in einem Zeichenaufruf (Knochen aus einer Textur), ohne ein Gerüst je Mensch.
-# Aufruf: blender -b --factory-startup -P leben_leute.py -- <Ordner mit Figur.fbx und Bildern> <Ordner Bewegungen> <Zielordner> <id> <m|f> [Dreiecke nah] [Dreiecke fern]
+# Aufruf: blender -b --factory-startup -P leben_leute.py -- <Ordner mit Figur.fbx und Bildern> <Ordner Bewegungen> <Zielordner> <id> <m|f> [Dreiecke nah] [Dreiecke fern] [Änderung als JSON]
+# Änderung: kopf: Ordner einer anderen Figur, deren Gesicht diese bekommt (alle Köpfe der Sammlung haben dieselbe Aufteilung im Bild); die Haut des Körpers folgt ihm. grau: 0 bis 1 graues Haar und tiefere Falten. haar: Farbe des Haars [r, g, b] 0 bis 1. haut: Helligkeit der Haut mal so viel
 import bpy, bmesh, sys, os, json, math, struct
 import numpy as np
 from mathutils import Matrix, Vector
@@ -11,6 +12,7 @@ import people_lib as L
 src, anim, out, pid, sex = L.args()[:5]
 NEAR = int(L.args()[5]) if len(L.args()) > 5 else 2600
 FAR = int(L.args()[6]) if len(L.args()) > 6 else 420
+WIE = json.loads(L.args()[7]) if len(L.args()) > 7 else {}
 SIDE = ('Clavicle', 'UpperArm', 'Forearm', 'Hand', 'Thigh', 'Calf', 'Foot', 'Toe0')
 KEEP = ['Bip01 ' + n for n in ('Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head')] + ['Bip01 %s %s' % (s, n) for s in 'LR' for n in SIDE]
 # Name, Datei, Bilder, Dauer des Ausschnitts in Sekunden (0 = ganze Schleife), Beginn als Anteil der Aufnahme
@@ -26,6 +28,10 @@ L.reset()
 name = os.path.basename(src.rstrip('/\\'))
 new = fbx(os.path.join(src, name + '.fbx'), False)
 arm = next(o for o in new if o.type == 'ARMATURE'); ob = next(o for o in new if o.type == 'MESH' and 'hipoly' in o.name)
+for b in arm.data.bones:   # das Gerüst der Kinder heißt Bip02
+    if b.name.startswith('Bip02'): b.name = 'Bip01' + b.name[5:]
+for g in ob.vertex_groups:
+    if g.name.startswith('Bip02'): g.name = 'Bip01' + g.name[5:]
 for o in new:
     if o is not arm and o is not ob: bpy.data.objects.remove(o, do_unlink=True)
 bpy.context.view_layer.update()
@@ -61,13 +67,32 @@ def reduced(tris, hair):
 # ---------- Bild: Körper, Kopf und Haare in einem Atlas ----------
 W, H = 768, 512
 REG = {'body': (0, 0, 512, 512), 'head': (512, 0, 256, 256), 'opacity': (512, 256, 256, 256)}   # Spalte, Zeile (von oben), Breite, Höhe
-def tex(kind):
-    f = [x for x in os.listdir(src) if x.endswith('_%s_color.tga' % kind)]
-    return L.read_image(os.path.join(src, f[0])) if f else None
+def tex(kind, wo=None):
+    d = wo or src; f = [x for x in os.listdir(d) if x.endswith('_%s_color.tga' % kind)]
+    return L.read_image(os.path.join(d, f[0])) if f else None
+HELL = np.array([.3, .59, .11], np.float32)
+def wange(a): h, w = a.shape[:2]; q = a[int(h * .45):int(h * .62), int(w * .36):int(w * .64), :3].reshape(-1, 3); l = q @ HELL; return q[(l > np.percentile(l, 45)) & (l < np.percentile(l, 90))].mean(0)   # Hautton des Gesichts
+def gebiet(h, w):
+    """Wo im Bild des Kopfs das Haar sitzt: überall außer im Gesicht in der Mitte"""
+    y, x = np.mgrid[0:h, 0:w][0] / h, np.mgrid[0:h, 0:w][1] / w; return np.clip((np.hypot((x - .5) / .23, (y - .52) / .27) - .85) / .3, 0, 1)
+def aendere(kind, a):
+    """Anderes Gesicht, andere Haut, graues oder gefärbtes Haar"""
+    alt = tex('head'); neu = tex('head', os.path.join(os.path.dirname(src.rstrip('/\\')), WIE['kopf'])) if WIE.get('kopf') else alt; ton0, ton1 = wange(alt), wange(neu); hf = float(WIE.get('haut', 1)); rgb = a[..., :3].copy()
+    if kind == 'head':
+        rgb = L.resize(neu, a.shape[1], a.shape[0])[..., :3].copy() if neu.shape != a.shape else neu[..., :3].copy(); l = rgb @ HELL; s = float(ton1 @ HELL); dunkel = np.clip((s * .62 - l) / (s * .22), 0, 1) ; haar = dunkel * np.maximum(gebiet(*l.shape), .0)
+        brauen = dunkel * (1 - gebiet(*l.shape)) * (np.mgrid[0:l.shape[0], 0:l.shape[1]][0] / l.shape[0] < .47) * .6
+        if WIE.get('grau'): g = float(WIE['grau']); m = (np.maximum(haar, brauen) * g)[..., None]; q = np.clip(.46 + (l - s * .3) * 1.5, .22, .9)[..., None] * np.array((1, .985, .96), np.float32); k = max(1, l.shape[0] // 64); weich = L.resize(L.resize(l[..., None], l.shape[1] // k, l.shape[0] // k), l.shape[1], l.shape[0])[..., 0]; falte = np.clip(1 + (l - weich) / np.maximum(weich, .05) * .9 * g, .55, 1.35)[..., None]; rgb = rgb * falte * (1 - m) + q * m
+        if WIE.get('haar'): m = haar[..., None]; rgb = rgb * (1 - m) + np.array(WIE['haar'], np.float32) * np.clip(l / max(.02, float(np.average(l, weights=haar + 1e-6))), .4, 1.8)[..., None] * m
+        nichthaar = (1 - haar)[..., None]; rgb = rgb * (1 - nichthaar) + rgb * hf * nichthaar
+    elif kind == 'body':   # nur was denselben Farbton wie das alte Gesicht hat, ist Haut
+        su = lambda c: c / np.maximum(c.sum(-1, keepdims=True), 1e-4); ab = np.abs(su(rgb) - su(ton0)).max(-1); l = rgb @ HELL / float(ton0 @ HELL); m = (np.clip((.055 - ab) / .025, 0, 1) * np.clip((l - .3) / .15, 0, 1) * np.clip((1.75 - l) / .2, 0, 1))[..., None]; rgb = rgb * (1 - m) + np.clip(rgb * (ton1 * hf / ton0), 0, 1) * m
+    elif kind == 'opacity' and (WIE.get('grau') or WIE.get('haar')): l = rgb @ HELL; c = np.array(WIE['haar'], np.float32) if WIE.get('haar') else None; mi = max(.02, float(np.average(l, weights=a[..., 3] + 1e-6))); g = float(WIE.get('grau', 0)); rgb = rgb * (1 - g) + (np.clip(.42 + (l / mi - 1) * .2, .2, .85)[..., None] * np.array((1, .985, .96), np.float32)) * g if c is None else c * np.clip(l / mi, .4, 1.8)[..., None]
+    return np.concatenate([np.clip(rgb, 0, 1), a[..., 3:4]], 2).astype(np.float32)
 atlas = np.zeros((H, W, 4), np.float32); atlas[..., 3] = 1
 for k, (c0, r0, w, h) in REG.items():
     a = tex(k)
     if a is None: continue
+    if WIE: a = aendere(k, a)
     if k == 'opacity':
         al = a[..., 3:4]; rgb = a[..., :3]; lum = rgb @ np.array([.3, .59, .11], np.float32); solid = al[..., 0] > .97
         if not solid.any(): solid = al[..., 0] > .5

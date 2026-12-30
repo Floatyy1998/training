@@ -21,6 +21,7 @@ test('Tierwahl: Unbekanntes und Kaputtes heißt kein Tier und wirft nie', () => 
 test('Tierwahl: alte Rassen und Farben fallen auf das übliche Fell zurück, Name und Leine bleiben', () => {
   for (const v of ['golden-gold', 'schaefer', 'husky-grau', 'dackel-rot', '']) assert.deepEqual(liesTier(`1.hund.${v}.24508f.Bello`), { art: 'hund', variante: 'labrador-gelb', band: '#24508f', name: 'Bello' });
   assert.equal(liesTier('1.hund.labrador-lila.24508f.')!.variante, 'labrador'); assert.equal(modell(liesTier('1.hund.labrador-lila.24508f.')!).variante, 'gelb'); assert.equal(liesTier('1.lama.blau.24508f.')!.variante, LAMAFARBEN[0].id); assert.equal(liesTier('1.giraffe.netz.24508f.')!.variante, '');
+  for (const [alt, neu] of [['gescheckt', 'vornweissbraun'], ['wildfarben', 'creme'], ['constructor', LAMAFARBEN[0].id], ['zukunft', LAMAFARBEN[0].id]]) { const t = liesTier(`1.lama.${alt}.24508f.Paco`)!; assert.deepEqual(t, { art: 'lama', variante: neu, band: '#24508f', name: 'Paco' }); assert.deepEqual(modell(t), { art: 'lama', variante: neu }); assert.deepEqual(liesTier(schreibTier(t)), t); }
   assert.equal(schreibTier(T({ band: 'javascript:1', variante: 'x' })), '1.hund.labrador-gelb.a3222b.'); assert.ok(!varianteOk('hund', 'constructor') && !varianteOk('lama', '__proto__'));
 });
 test('Tierwahl: Kästchen ist zuerst aus, die Wahl wird gemerkt, der Vorschlag der Strecke überschreibt sie nicht', () => {
@@ -31,7 +32,7 @@ test('Tierwahl: Kästchen ist zuerst aus, die Wahl wird gemerkt, der Vorschlag d
 });
 test('Tierwahl: Rassen, Farben und Zugriffsregeln passen zu Modellen und Code', () => {
   for (const r of RASSEN) { const p = JSON.parse(lies(`${DIR}hund_${r.id}.json`)) as { varianten: { id: string; name: string; farbe: string }[]; quellen: { autor?: string; lizenz?: string }[]; anker: object }; assert.deepEqual(p.varianten.map(v => v.id), r.farben.map(f => f.id)); assert.ok('halsband' in p.anker); assert.ok(p.quellen.length > 0); }
-  const lama = JSON.parse(lies(DIR + 'lama.json')) as { varianten: { id: string }[] }; for (const f of LAMAFARBEN) assert.ok(lama.varianten.some(v => v.id === f.id), 'Lama ' + f.id);
+  const lama = JSON.parse(lies(DIR + 'lama.json')) as { varianten: { id: string }[] }; assert.deepEqual(LAMAFARBEN.map(f => f.id).sort(), lama.varianten.map(v => v.id).sort(), 'jedes Lamafell steht zur Wahl'); assert.equal(new Set(LAMAFARBEN.map(f => f.name)).size, LAMAFARBEN.length);
   for (const a of ARTEN) for (const v of a === 'hund' ? RASSEN.flatMap(r => r.farben.map(f => `${r.id}-${f.id}`)) : a === 'lama' ? LAMAFARBEN.map(f => f.id) : ['']) { const f = 'public/' + tierbild({ art: a, variante: v }); assert.ok(existsSync(new URL('../' + f, import.meta.url)), 'Bild fehlt: ' + f); }
   const regeln = lies('firestore.rules'); assert.ok(regeln.includes(`"${TIERFORM.source}"`), 'firestore.rules prüft eine andere Form als der Code'); assert.ok(regeln.includes(`v.size() <= ${TIER_MAX}`));
 });

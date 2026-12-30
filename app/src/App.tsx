@@ -28,6 +28,7 @@ const Screen = lazy(() => import('./pages/Screen').then(m => ({ default: m.Scree
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then(m => ({ default: m.SettingsPage })));
 const Guide = lazy(() => import('./pages/Guide').then(m => ({ default: m.Guide })));
 const Privacy = lazy(() => import('./pages/Privacy').then(m => ({ default: m.Privacy })));
+const Quellen = lazy(() => import('./pages/Quellen').then(m => ({ default: m.Quellen })));
 
 const places = new Map<string, number>();
 export function App() {
@@ -85,9 +86,10 @@ export function App() {
         <Route path="/einstellungen" element={<SettingsPage />} />
         <Route path="/kurzbefehle" element={<Guide />} />
         <Route path="/datenschutz" element={<Privacy />} />
+        <Route path="/quellen" element={<Quellen />} />
         <Route path="*" element={<main className="page"><h1>Hier ist kein Weg.</h1><p>Die Seite gibt es nicht. <Link to="/">Zur Startseite</Link></p></main>} />
       </Routes>
     </Suspense></Boundary>
-    {!riding && <footer className="foot"><span>Karten: OpenFreeMap, © OpenStreetMap-Mitwirkende</span><Link to="/datenschutz">Datenschutz</Link><a href="https://konrad-dinges.de/impressum">Impressum</a></footer>}
+    {!riding && <footer className="foot"><span>Karten: OpenFreeMap, © OpenStreetMap-Mitwirkende</span><Link to="/datenschutz">Datenschutz</Link><Link to="/quellen">Quellen</Link><a href="https://konrad-dinges.de/impressum">Impressum</a></footer>}
   </>;
 }

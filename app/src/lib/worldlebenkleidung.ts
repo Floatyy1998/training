@@ -26,7 +26,7 @@ export const ANTEILE: Record<Gegend, Partial<Record<Kleidung, number>>> = {
   ozeanien: { alltag: 58, leicht: 27, warm: 7, buero: 8 },
 };
 /** Helle Haare: außerhalb von Europa, Nordamerika und Ozeanien fast nie */
-export const BLOND: readonly string[] = ['fa01', 'fa04', 'fa13', 'fa17'];
+export const BLOND: readonly string[] = ['fa01', 'fa04', 'fa13', 'fa17', 'ek02'];
 const HELL: Gegend[] = ['europaNord', 'europaSued', 'nordamerika', 'ozeanien'];
 /** Europäer mit dunklem Haar: In der Türkei und in Lateinamerika fallen sie nicht auf */
 const DUNKEL: readonly string[] = ['fa05', 'fa08', 'fb03', 'ma01', 'ma06', 'ma08'], DUNKEL_DA: Gegend[] = ['tuerkei', 'lateinamerika'];
@@ -39,6 +39,9 @@ export const HEIMAT: Record<string, readonly Gegend[]> = {
   mb02: OST, fa03: OST, ma09: OST, ma10: OST, mb06: [...LATEIN, ...MORGEN, 'suedasien'], fa11: [...LATEIN, ...MORGEN, 'suedasien', ...OST],
   fb01: SUBSAHARA, ma04: SUBSAHARA, ma12: SUBSAHARA, fp02: [...SUBSAHARA, 'lateinamerika'], ma07: LATEIN, ma17: [...LATEIN, ...MORGEN, 'suedasien'], mb05: [...LATEIN, 'afrika', 'suedasien'], ma18: ['afrika', 'karibik', 'lateinamerika'],
   ma15: ['suedasien', 'orient'], fa06: MORGEN, fa10: MORGEN, ma19: MORGEN, ma21: MORGEN,
+  // Dieselben Körper mit anderen Köpfen und Haaren, dazu Ältere und Kinder (scripts/blender/leben_leute.py)
+  sf02: [...OST, 'anden'], oa01: OST, oa02: OST, oa04: [...OST, 'anden'], oa05: OST, ok01: [...OST, 'anden', 'lateinamerika'], oa03: [...LATEIN, 'tuerkei'], sd01: SUBSAHARA, sd02: ['suedasien', ...LATEIN], sd03: ['suedasien', ...LATEIN], or01: MORGEN, ok03: MORGEN,
+  af01: SUBSAHARA, af02: SUBSAHARA, af03: SUBSAHARA, ak01: SUBSAHARA, la02: [...LATEIN, 'suedasien'],
 };
 
 /** Weltgegend aus Breite, Länge und Höhe über dem Meer */
@@ -88,6 +91,7 @@ export function passt(p: { id?: string; tags: readonly string[]; sex?: string },
   if (k === 'warm') f = grad > 27 ? 0 : grad > 21 ? .3 : grad < 12 ? 3 : 1;
   if (k === 'buero' && grad > 26 && g !== 'japan' && g !== 'korea' && g !== 'suedostasien') f = .3;
   if (p.id && !HELL.includes(g) && heimisch(p.id, g)) f = Math.max(f, .25); w *= f;
+  if (p.tags.includes('kind')) w *= .5; // allein unterwegs sind Kinder seltener
   if (p.id && BLOND.includes(p.id)) w *= HELL.includes(g) ? g === 'europaSued' ? .45 : 1 : .15;
   return w;
 }
@@ -100,7 +104,7 @@ export function mischung(leute: readonly Figur[], g: Gegend, grad = 20): number[
 /** Welche Figuren geladen werden, in fester Reihenfolge: Höhere Stufen nehmen nur weitere dazu. Der erste ist ein Mann (Ruderer), die zweite eine Frau. Unter den Geladenen bleibt das Verhältnis zu den anderen gewahrt, Reisende kommen frühestens an fünfter Stelle dazu */
 export function auswahl(leute: readonly Figur[], g: Gegend, grad: number, rnd: () => number): number[] {
   const w = mischung(leute, g, grad), pool = w.map((_, i) => i).filter(i => w[i] > 0), out: number[] = [], zieh = (l: number[]) => { let r = rnd() * l.reduce((a, i) => a + w[i], 0), k = 0; while (k < l.length - 1 && (r -= w[l[k]]) > 0) k++; const i = l[k]; if (i !== undefined) { pool.splice(pool.indexOf(i), 1); out.push(i); } };
-  const da = (i: number) => heimisch(leute[i].id, g), an = ANDERE[g]; zieh(pool.filter(i => da(i) && leute[i].sex === 'm')); zieh(pool.filter(i => da(i) && leute[i].sex === 'f'));
+  const da = (i: number) => heimisch(leute[i].id, g), an = ANDERE[g]; const gross = (i: number) => da(i) && !leute[i].tags.includes('kind'); zieh(pool.filter(i => gross(i) && leute[i].sex === 'm')); zieh(pool.filter(i => gross(i) && leute[i].sex === 'f'));
   while (pool.length) { const andere = out.filter(i => !da(i)).length, hier = pool.filter(da), fremd = pool.filter(i => !da(i)), dran = fremd.length > 0 && (!hier.length || out.length >= 4 && andere < Math.max(1, an * 1.15 * (out.length + 1)) && (andere + 1) / (out.length + 1) < Math.max(.21, an * 1.4)); zieh(dran ? fremd : hier); }
   // Mehr als zwei Reisende lohnen das Laden nicht: Sie machen nur wenige Prozent aus
   if (an >= .1) return out; let n = 0; return out.filter(i => da(i) || ++n <= 2); }

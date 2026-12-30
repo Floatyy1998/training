@@ -27,7 +27,7 @@ try {
     const t = (await p.locator('.analysis').innerText()).replace(/\s+/g, ' '), all = (await p.locator('main').innerText()).replace(/\s+/g, ' '); console.log('      ', t.slice(0, 900));
     if (n === 'rad') { ok('Rad: Kennzahlen', /Intensität \d+ % der FTP/.test(t) && /Arbeit \d+ kJ/.test(t) && /Gleichmäßigkeit 1,\d\d/.test(t) && /Leistung pro kg \d,\d W\/kg/.test(t) && /Steigleistung [\d.]+ m pro Stunde/.test(t)); ok('Rad: Puls-Drift', /Puls-Drift [+−-]?\d+,\d %/.test(t)); ok('Rad: Zeit in Leistungszonen', /Zeit in Leistungszonen/.test(t) && /Zone 4/.test(t)); ok('Rad: beste Leistungen', /Deine besten Leistungen/.test(t) && /1 Min/.test(t) && /5 Min/.test(t)); ok('Rad: Anstieg erkannt', /Anstiege ab km/.test(t)); }
     else { ok('Laufband: Kennzahlen', /Tempo im Schnitt \d,\d km\/h/.test(t) && !/Leistungszonen|FTP/.test(t)); ok('Laufband: Schritte pro Minute oder Puls-Drift', /Schritte pro Minute \d+|Puls-Drift/.test(t)); }
-    ok(n + ': Kilometer mit Puls und schnellstem', /schnellster/.test(all) && /Puls/.test(all)); ok(n + ': passt breit', await wide(p)); await p.screenshot({ path: `${out}/aus-${n}.png`, fullPage: true });
+    ok(n + ': Kilometer mit Puls und schnellstem', /schnellster/.test(all) && /Puls/.test(all)); ok(n + ': passt breit', await wide(p)); await p.waitForTimeout(5000); /* Karte fertig zeichnen lassen */ await p.screenshot({ path: `${out}/aus-${n}.png`, fullPage: true });
     await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(400); ok(n + ': passt am Handy', await wide(p)); await p.screenshot({ path: `${out}/aus-${n}-handy.png`, fullPage: true });
   }
 } catch (e) { ok('Ablauf', false, e.message.slice(0, 400)); await p.screenshot({ path: out + '/aus-fehler.png' }).catch(() => {}); }

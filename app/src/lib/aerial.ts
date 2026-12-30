@@ -115,6 +115,14 @@ export function aerialFor(lat: number, lon: number, o: { unsure?: boolean; now?:
 /** Quellenangaben für den Bildschirm, ohne Doppelte. ids: was compose als used meldet */
 export const credits = (ids: Iterable<string>) => [...new Set([...ids].map(id => [...SOURCES, ...UNSURE].find(s => s.id === id)?.credit).filter((c): c is string => !!c))];
 
+/** Vermerk und Lizenz eines Dienstes, getrennt, damit die Lizenz ein Link sein kann: before + lic. Steht die Lizenz schon im Vermerk, nicht doppelt */
+export type Credit = { before: string; lic: string; link: string };
+export const credited = (s: Source): Credit => ({ before: s.credit.endsWith(s.lic) ? s.credit.slice(0, -s.lic.length) : s.credit + ', ', lic: s.lic, link: s.link });
+/** Dasselbe zu Quellenangaben, wie sie die 2D-Karten sammeln (Region.credit), ohne Doppelte */
+export const licensed = (names: Iterable<string>) => [...new Set(names)].flatMap(n => { const s = SOURCES.find(x => x.credit === n); return s ? [credited(s)] : []; });
+/** Für die Quellenzeile der Karte (MapLibre will HTML) */
+export const creditHtml = (name: string) => licensed([name]).map(c => `${c.before}<a href="${c.link}" target="_blank" rel="noreferrer">${c.lic}</a>, bearbeitet`)[0] ?? name;
+
 // ---- Holen und Zusammensetzen
 type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 type Pic = CanvasImageSource & { width: number; height: number; close?: () => void };

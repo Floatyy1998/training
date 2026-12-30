@@ -175,11 +175,13 @@ export function engen(P: Path, lx: (u: number) => number, lz: (v: number) => num
 }
 
 // ---------- Gipfel ----------
+/** Gipfel mit eigenem Modell (scripts/blender/mark_huayna.py: Huayna Picchu und Huchuy Picchu): Hier wächst keiner, sonst steckt das Modell in einer hellen Felskuppe */
+const EIGENE_GIPFEL = new Set(['granit 2693', 'granit 2479']);
 /** Höhendaten schleifen Gipfel ab: Die Große Zinne fehlt um 300 m. Die Karte kennt ihre Höhe. Darunter wächst hier ein Berg in der Form des Gesteins, senkrecht im Dolomit, flacher im Schiefer.
  *  spitzen: x, z, Höhe laut Karte. weit: So weit neben der Kachel kennt die Karte noch jeden Gipfel, weiter reicht keiner, sonst risse der Rand. Ergebnis: Höhe an der Stelle, h ist die der Daten. null: nichts zu tun */
 export function gipfel(A: Art, roh: (x: number, z: number) => number, spitzen: number[], weit: number, find: Finder): ((x: number, z: number, h: number) => number) | null {
   const l: { x: number; z: number; y: number; fehlt: number; s: number; r: number; /** Halbe Breite der Gipfelfläche */ kern: number }[] = [], art = Math.max(1.1, Math.min(4.2, .5 / A.lehne));
-  for (let i = 0; i < spitzen.length; i += 3) { const x = spitzen[i], z = spitzen[i + 1], y = spitzen[i + 2], h = roh(x, z), fehlt = y - h; if (!(fehlt > 8) || fehlt > 700) continue;
+  for (let i = 0; i < spitzen.length; i += 3) { const x = spitzen[i], z = spitzen[i + 1], y = spitzen[i + 2], h = roh(x, z), fehlt = y - h; if (!(fehlt > 8) || fehlt > 700 || EIGENE_GIPFEL.has(A.name + ' ' + y)) continue;
     // Nur in schroffem Land: Eine sanfte Kuppe bekommt keinen Zacken aufgesetzt
     let tief = Infinity; for (let k = 0; k < 8; k++) tief = Math.min(tief, roh(x + Math.cos(k * .785) * 170, z + Math.sin(k * .785) * 170)); const hang = (h + Math.min(fehlt, 60) - tief) / 170; if (hang < .5) continue;
     // Fehlen nur ein paar Meter, reicht eine Kuppe. Steht der nächste Gipfel dicht daneben, sind es schmale Türme
@@ -360,8 +362,8 @@ const feld = (j: FelsJob, m: number, rand: number, wert: number): Feld => { cons
 const lies = (f: Feld, x: number, z: number) => { const fx = Math.max(0, Math.min(f.w - 1.001, (x - f.ox) / f.m)), fz = Math.max(0, Math.min(f.h - 1.001, (z - f.oz) / f.m)), a = Math.floor(fx), b = Math.floor(fz), s = fx - a, t = fz - b, i = b * f.w + a, v = f.v; return (v[i] * (1 - s) + v[i + 1] * s) * (1 - t) + (v[i + f.w] * (1 - s) + v[i + f.w + 1] * s) * t; };
 /** Jede Zelle im Umkreis r um die Strecke a-b: Abstand, Lage auf ihr (0 bis 1) und auf welcher Seite (über 0: links) */
 function strich(f: Feld, ax: number, az: number, bx: number, bz: number, r: number, je: (i: number, d: number, t: number, links: number) => void) {
-  const a0 = Math.max(0, Math.ceil((Math.min(ax, bx) - r - f.ox) / f.m)), a1 = Math.min(f.w - 1, Math.floor((Math.max(ax, bx) + r - f.ox) / f.m)), b0 = Math.max(0, Math.ceil((Math.min(az, bz) - r - f.oz) / f.m)), b1 = Math.min(f.h - 1, Math.floor((Math.max(az, bz) + r - f.oz) / f.m)), ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 1e-9;
-  for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { const px = f.ox + a * f.m - ax, pz = f.oz + b * f.m - az, t = Math.max(0, Math.min(1, (px * ex + pz * ez) / l2)), d = Math.hypot(px - ex * t, pz - ez * t); if (d <= r) je(b * f.w + a, d, t, ez * px - ex * pz); }
+  const a0 = Math.max(0, Math.ceil((Math.min(ax, bx) - r - f.ox) / f.m)), a1 = Math.min(f.w - 1, Math.floor((Math.max(ax, bx) + r - f.ox) / f.m)), b0 = Math.max(0, Math.ceil((Math.min(az, bz) - r - f.oz) / f.m)), b1 = Math.min(f.h - 1, Math.floor((Math.max(az, bz) + r - f.oz) / f.m)), ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 1e-9, weit = r * r * 1.000001;
+  for (let b = b0; b <= b1; b++) { /* nur die Spalten, in deren Nähe die Linie auf dieser Höhe überhaupt kommt */ const zz = f.oz + b * f.m - az; let u0 = 0, u1 = 1; if (Math.abs(ez) > 1e-6) { const p = (zz - r) / ez, q = (zz + r) / ez; u0 = Math.max(0, Math.min(p, q)); u1 = Math.min(1, Math.max(p, q)); if (u0 > u1 + 1e-6) continue; } const s0 = Math.max(a0, Math.ceil((ax + Math.min(ex * u0, ex * u1) - r - f.ox) / f.m - 1e-3)), s1 = Math.min(a1, Math.floor((ax + Math.max(ex * u0, ex * u1) + r - f.ox) / f.m + 1e-3)); for (let a = s0; a <= s1; a++) { const px = f.ox + a * f.m - ax, pz = f.oz + b * f.m - az, t = Math.max(0, Math.min(1, (px * ex + pz * ez) / l2)), sx = px - ex * t, sz = pz - ez * t; /* Math.hypot ist teuer, die meisten Zellen des Kastens liegen klar daneben */ if (sx * sx + sz * sz > weit) continue; const d = Math.hypot(sx, sz); if (d <= r) je(b * f.w + a, d, t, ez * px - ex * pz); } }
 }
 /** Zellen zwischen den Rändern einer Fläche */
 function fuelle(f: Feld, ringe: number[][], je: (i: number) => void) {
@@ -376,6 +378,7 @@ const TIEF = 22;
 const GITTER: [number, number][][] = [[], [], [[6, 2], [130, 4], [1e9, 8]], [[4, 1], [60, 2], [300, 4], [1e9, 8]]];
 const BLOCK = 32;
 
+/** Kern: eigene Hülle: Wer nur noch diese Höhe braucht, hält nicht alle anderen Felder (50 bis 70 MB) fest */ const dachHoehe = (dach: Feld) => (x: number, z: number) => lies(dach, x, z);
 export function felsen(j: FelsJob): Felsen | null {
   const A = j.art, { hart, treppe } = schichten(A), { G, xs, zs, hs, P } = j, [kw, kt, kb] = A.kluft, [w0, w1] = A.welle, AMP = A.bank[1] + A.beule + A.rau + A.platte[1], [PB, PT, PH] = A.platte;
   // Höhendaten im Raster von 8 m, dazu Steigung und wie bewegt die Gegend ist
@@ -387,7 +390,7 @@ export function felsen(j: FelsJob): Felsen | null {
   if (!j.fels.length && !j.klippen.length && !ENG.length && hoechst < (A.pfeiler ? .3 : A.hang[0])) return null;
   // Unter Wald und Wiese schaut Fels erst an deutlich steileren Hängen heraus. Nicht bei Türmen: deren Wände sind in den Höhendaten zu flach
   let wuchs: Feld | null = null; if (j.gruen?.length && A.kuppe[2] < .8 && !A.sand) { wuchs = feld(j, 8, 40, 0); for (const f of j.gruen) fuelle(wuchs, f.r, k => { wuchs!.v[k] = Math.max(wuchs!.v[k], f.k); }); }
-  const F0 = feld(j, 2, 24, 0), neu = (wert: number): Feld => ({ ...F0, v: new Float32Array(F0.v.length).fill(wert) });
+  const F0 = feld(j, 2, 24, 0), neu = (wert: number): Feld => ({ ...F0, v: new Float32Array(F0.v.length).fill(wert) }), /** Kern: überall derselbe Wert, vier Zahlen statt 4 MB. Nur für lies(), nicht zum Beschreiben */ eben = (wert: number): Feld => ({ ...F0, w: 2, h: 2, v: new Float32Array(4).fill(wert) });
   // Weich gezogene Höhe im Raster von 2 m, ohne die Facetten der Höhendaten
   const roh = neu(0); { const { w, h, v } = R8; for (let b = 0; b < roh.h; b++) for (let a = 0; a < roh.w; a++) { const fx = (roh.ox + a * 2 - R8.ox) / 8, fz = (roh.oz + b * 2 - R8.oz) / 8, x = Math.round(fx), z = Math.round(fz), s = fx - x, t = fz - z, wx = [.5 * (.5 - s) ** 2, .75 - s * s, .5 * (.5 + s) ** 2], wz = [.5 * (.5 - t) ** 2, .75 - t * t, .5 * (.5 + t) ** 2]; let y = 0; for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) y += v[Math.max(0, Math.min(h - 1, z + q)) * w + Math.max(0, Math.min(w - 1, x + p))] * wx[p + 1] * wz[q + 1]; roh.v[b * roh.w + a] = y; } }
   if (j.heran) { const q = feld(j, 24, 48, 0); let da = false; for (let b = 0; b < q.h; b++) for (let a = 0; a < q.w; a++) { const x = q.ox + a * 24, z = q.oz + b * 24, f = j.find(x, z, 250); if (!f || f.dist < 30) continue; const h = lies(R8, x, z), v = (j.heran(x, z, h) - h) * weich(30, 70, f.dist); if (Math.abs(v) > .1) da = true; q.v[b * q.w + a] = v; } if (da) for (let b = 0; b < roh.h; b++) for (let a = 0; a < roh.w; a++) roh.v[b * roh.w + a] += lies(q, roh.ox + a * 2, roh.oz + b * 2); }
@@ -399,10 +402,10 @@ export function felsen(j: FelsJob): Felsen | null {
   const platz = neu(30); for (const { pts, halb } of j.wege) for (let i = 2; i < pts.length; i += 2) strich(platz, pts[i - 2], pts[i - 1], pts[i], pts[i + 1], halb + 12, (k, d) => { if (d - halb < platz.v[k]) platz.v[k] = d - halb; });
   for (const r of j.frei) { for (let i = 0, n = r.length, q = n - 2; i < n; q = i, i += 2) strich(platz, r[q], r[q + 1], r[i], r[i + 1], 12, (k, d) => { if (d - 1.5 < platz.v[k]) platz.v[k] = d - 1.5; }); fuelle(platz, [r], k => { platz.v[k] = Math.min(platz.v[k], -4); }); }
   // Abstand zum Rand der Felsflächen, innen positiv
-  const flaeche = neu(-TIEF); if (j.fels.length) { const rand = neu(TIEF); for (const f of j.fels) { fuelle(flaeche, f, k => { flaeche.v[k] = TIEF; }); for (const r of f) for (let i = 0, n = r.length, q = n - 2; i < n; q = i, i += 2) strich(rand, r[q], r[q + 1], r[i], r[i + 1], TIEF, (k, d) => { if (d < rand.v[k]) rand.v[k] = d; }); } for (let k = 0; k < rand.v.length; k++) flaeche.v[k] = flaeche.v[k] > 0 ? rand.v[k] : -rand.v[k]; }
+  const flaeche = j.fels.length ? neu(-TIEF) : eben(-TIEF); if (j.fels.length) { const rand = neu(TIEF); for (const f of j.fels) { fuelle(flaeche, f, k => { flaeche.v[k] = TIEF; }); for (const r of f) for (let i = 0, n = r.length, q = n - 2; i < n; q = i, i += 2) strich(rand, r[q], r[q + 1], r[i], r[i + 1], TIEF, (k, d) => { if (d < rand.v[k]) rand.v[k] = d; }); } for (let k = 0; k < rand.v.length; k++) flaeche.v[k] = flaeche.v[k] > 0 ? rand.v[k] : -rand.v[k]; }
   // Klippen: Abstand (auf der hohen Seite positiv), Höhe der Wand und wo sie die Strecke einfassen
   /** Nur wo Türme zum Gestein gehören, wächst Fels frei über die Höhendaten hinaus. Sonst endet eine Wand auf der Höhe des Landes hinter ihr */ const TURM = A.kuppe[2] >= .8;
-  const klippe = neu(-TIEF), hoehe = neu(0), /** Höhe des Landes gut 25 m hinter der Kante */ krone: Feld | null = TURM ? null : { ...F0, v: roh.v.slice() }, enge = neu(0), /** Hier läuft die Strecke oben an einer Klippe entlang */ kante = neu(0); { const nah = neu(1e3), /** An einer Ecke der Linie sind zwei Stücke gleich nah. Auf welcher Seite man steht, sagt das Stück, das man klarer von der Seite sieht */ klar = neu(0);
+  const KL = j.klippen.some(l => l.length >= 4), leer = KL ? neu : eben, klippe = leer(-TIEF), hoehe = leer(0), /** Höhe des Landes gut 25 m hinter der Kante */ krone: Feld | null = TURM ? null : KL ? { ...F0, v: roh.v.slice() } : roh, enge = leer(0), /** Hier läuft die Strecke oben an einer Klippe entlang */ kante = leer(0); if (KL) { const nah = neu(1e3), /** An einer Ecke der Linie sind zwei Stücke gleich nah. Auf welcher Seite man steht, sagt das Stück, das man klarer von der Seite sieht */ klar = neu(0);
     for (const l of j.klippen) { const n = l.length / 2; if (n < 2) continue; let ganz = 0, ob = 0; const s = [0]; for (let i = 1; i < n; i++) s.push(ganz += Math.hypot(l[i * 2] - l[i * 2 - 2], l[i * 2 + 1] - l[i * 2 - 1])); const zu = Math.hypot(l[0] - l[n * 2 - 2], l[1] - l[n * 2 - 1]) < 1, innen = (i: number) => l[i * 2] > j.x0 && l[i * 2] < j.x1 && l[i * 2 + 1] > j.z0 && l[i * 2 + 1] < j.z1, A0 = !zu && innen(0), A1 = !zu && innen(n - 1);
       const an = (x: number, z: number) => lies(roh, x, z); let sprung = 0; for (let i = 1; i < n; i++) { const dx = l[i * 2] - l[i * 2 - 2], dz = l[i * 2 + 1] - l[i * 2 - 1], q = Math.hypot(dx, dz) || 1, mx = (l[i * 2] + l[i * 2 - 2]) / 2, mz = (l[i * 2 + 1] + l[i * 2 - 1]) / 2; sprung += an(mx + dz / q * 22, mz - dx / q * 22) - an(mx - dz / q * 22, mz + dx / q * 22) > 0 ? q : -q; }
       // Links ist oben. Behaupten die Höhendaten klar das Gegenteil, ist die Linie falsch herum gezeichnet
@@ -531,7 +534,7 @@ export function felsen(j: FelsJob): Felsen | null {
     // In feuchten Klammen wachsen Farne unten in den Wänden
     if (A.moos > .3) for (const E of ENG) { let c0 = 0; for (let i = 4; i < E.length && c0 < 900; i += 4) { const ax = E[i - 4], az = E[i - 3], dx = E[i] - ax, dz = E[i + 1] - az, L = Math.hypot(dx, dz) || 1; if (E[i - 1] < 4) continue; for (let k = 0; k < L / .8; k++) for (const s of [-1, 1]) { const nr = i * 97 + k * 2 + s, r = zahl(nr, 951), t = (k + zahl(nr, 952)) * .8 / L, px = ax + dx * t, pz = az + dz * t; if (t > 1 || !drin(px, pz) || r > .75 * voll * weich(.3, .6, rausch(px / 5 + s * 40, pz / 5))) continue; const h = 2.8 * zahl(nr, 953) ** 1.6, W = E[i - 2] + (E[i + 2] - E[i - 2]) * t; let y = NaN; for (let o = W - 1.5; o < W + 4; o += .35) { const x = px - dz / L * s * o, z = pz + dx / L * s * o; saeule(x, z, 1); if (y !== y) y = S.g + h; if (!S.an || dichte(x, y, z, 1) <= 0) continue; if (lies(weg, x, z) > j.half + .8) { aus.push({ x, y: y - .12, z, art: 'farn', gross: .7 + .9 * zahl(nr, 954) }); c0++; } break; } } } }
     return aus; };
-  return { hoch: (x, z) => lies(dach, x, z), oben, stand, bewuchs, netze, schlucht };
+  return { hoch: dachHoehe(dach), oben, stand, bewuchs, netze, schlucht };
 
   function netze(): FelsNetz[] {
     const T = GITTER[j.tier], aus: FelsNetz[] = []; if (!T.length) return aus;

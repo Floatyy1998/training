@@ -43,6 +43,10 @@ const ALPEN_DEUTSCH: Box[] = [[45.97, 46.35, 7.55, 8.1], [46.35, 47.95, 7.55, 8.
 /** ohne Cortina, Fassatal, Nonstal und Bormio */
 const ALPEN_WELSCH: Box[] = [[46.3, 46.62, 11.98, 12.35], [46.3, 46.52, 11.6, 11.9], [46.2, 46.44, 10.4, 11.12], [46.44, 46.6, 10.05, 10.5]];
 /** Belebte Einkaufsviertel Japans (Shibuya, Shinjuku, Ginza, Akihabara, Ikebukuro, Ueno, Namba, Umeda, Sakae, Susukino, Tenjin, Sannomiya): hier stehen schmale Geschäftshäuser mit Schildertürmen */
+/** Ladenstraßen mit eigenem Bausatz (scripts/blender/ladenzeile.py): Altstadt von Hanoi, Yanaka Ginza in Tokio */ export const LADENVIERTEL: Record<'hanoi' | 'yanaka', Box[]> = { hanoi: [[21.0298, 21.0415, 105.8445, 105.8545]], yanaka: [[35.7272, 35.7284, 139.7636, 139.7674]] };
+/** Korea (scripts/blender/korea.py). mitte: Altstadt von Seoul mit Bürotürmen, dort keine Wohnscheiben; hang: Hangviertel von Busan (Dalmaji, Gamcheon, Yeongdo, Choryang, Bosu) mit farbigen Wänden */ export const KOREA_ORTE: Record<'mitte' | 'hang', Box[]> = { mitte: [[37.555, 37.5795, 126.965, 127.02]], hang: [[35.155, 35.17, 129.165, 129.195], [35.088, 35.107, 129, 129.021], [35.07, 35.1, 129.04, 129.075], [35.1, 35.135, 129.01, 129.036]] };
+/** Sydney (scripts/blender/australien.py): Strandvororte von Watsons Bay bis Maroubra, Manly, dazu die innere Stadt ohne die Bürotürme */ export const SYDNEY: Record<'strand' | 'stadt', Box[]> = { strand: [[-33.955, -33.835, 151.235, 151.3], [-33.815, -33.77, 151.27, 151.31]], stadt: [[-33.955, -33.8, 151.1, 151.31]] };
+/** Bondi: Badeorte und Hafenstädte im Süden Australiens (Newcastle, Wollongong, Perth, Adelaide, Melbourne an der Bucht): nah am Wasser stehen dieselben Ziegel- und Putzhäuser wie in Sydney. Tasmanien und der Norden bleiben beim Holzhaus */ const AUSKUESTE: Box[] = [[-39.3, -28.3, 113, 154]];
 const ZENTREN: Box[] = [[35.655, 35.673, 139.694, 139.7125], [35.686, 35.698, 139.692, 139.707], [35.666, 35.678, 139.757, 139.772], [35.695, 35.705, 139.768, 139.776], [35.725, 35.734, 139.704, 139.717], [35.706, 35.714, 139.771, 139.778], [34.66, 34.679, 135.495, 135.508], [34.698, 34.71, 135.49, 135.505], [35.163, 35.176, 136.9, 136.912], [43.052, 43.063, 141.348, 141.36], [33.585, 33.595, 130.394, 130.407], [34.688, 34.697, 135.187, 135.198]];
 /** Innsbruck, Hall, Kufstein, Bozen, Brixen, Meran, Sterzing */
 /** Französische Alpen samt Aostatal-Rand und welschem Wallis; NICHT_FR: Susatal und Sestriere (Piemont) */
@@ -105,26 +109,33 @@ export const REGELN: Regel[] = [
   { fuer: '*', nur: STRANDGEGEND, kit: 'hochhaus_strand', h: [24, 60], ufer: [0, 299], nicht: KEIN_STRAND }, { fuer: '*', nur: ['mittelmeer'], kit: 'hochhaus_strand', h: [27, 60], ufer: [0, 299] },
   // ---- Bund in Shanghai: europäischer Stein der 1920er, auch wo die Häuser zehn Geschosse haben (steht vor den Hochhäusern)
   { fuer: '*', nur: ['ostasien'], kit: 'gruenderzeit_int', wo: BUND, h: [12, 60] },
+  // ---- Korea: weiße Wohnscheiben mit Nummer statt Bürotürmen; Türme über 110 m und die Altstadt von Seoul bleiben Hochhäuser
+  { fuer: '*', nur: ['ostasien'], kit: 'korea_apt', wo: [KOREA], nicht: KOREA_ORTE.mitte, h: [24, 110], f: [180, 1e9], anteil: .88 },
   // ---- überall
-  { fuer: '*', kit: 'hochhaus', h: [40, 999], ausser: ['osteuropa'] }, { fuer: '*', kit: 'hochhaus', h: [30, 40], com: true, city: [.45, 1], anteil: .7 },
+  { fuer: '*', kit: 'hochhaus', h: [40, 999], ausser: ['osteuropa'] }, { fuer: '*', kit: 'hochhaus', h: [30, 40], com: true, city: [.45, 1], anteil: .7, nicht: ZENTREN },
   { fuer: '*', kit: 'gewerbe_hof', f: [900, 3000], kurz: [14, 999], h: [0, 9], city: [0, .12], hof: false, setze: [4.5, 6.5], nurOffen: true },
   { fuer: '*', kit: 'gewerbe_markt', f: [900, 1e9], kurz: [14, 999], h: [0, 12], com: true, city: [0, .5], hof: false, anteil: .55, setze: [5, 7], nurOffen: true },
   { fuer: '*', kit: 'gewerbe_alt', f: [2500, 1e9], kurz: [14, 999], h: [0, 16], city: [.35, .75], hof: false, anteil: .33, setze: [9, 12], nurOffen: true },
   { fuer: '*', kit: 'gewerbe', f: [1200, 1e9], kurz: [16, 999], h: [0, 16], city: [0, .6], hof: false, setze: [7, 11], nurOffen: true },
   { fuer: '*', kit: 'alpen_stadt', wo: ALPEN_STAEDTE, h: [7.5, 25], city: [.35, 1] },
   // ---- Japan
-  { fuer: 'japan', kit: 'japan_city', wo: ZENTREN, h: [8, 40], nurOffen: true, setze: [12, 28] }, { fuer: 'japan', kit: 'japan_city', h: [10.5, 40], city: [.45, 1], com: true, nurOffen: true, setze: [12, 24] }, { fuer: 'japan', kit: 'japan_city', h: [16, 40], city: [.6, 1], anteil: .5 },
-  { fuer: 'japan', kit: 'japan_haus', h: [0, NIEDRIG], f: [0, 170], lang: [0, 17], setze: [5.4, 9.5] },
+  /* Yanaka Ginza: die Kachel richtet sich nach ihrer Mitte und zählt den Westteil der Gasse zu Tokio statt zu den alten Vierteln. Darum steht die Regel bei beiden */ { fuer: 'japan', kit: 'japan_ginza', wo: LADENVIERTEL.yanaka, weg: [0, 18], h: [0, 17], f: [0, 1500], setze: [5.4, 6.4] },
+  { fuer: 'japan', kit: 'japan_city', wo: ZENTREN, h: [5, 40], nurOffen: true, /* sechs bis zwölf Geschosse */ setze: [21, 38] }, { fuer: 'japan', kit: 'japan_city', h: [10.5, 40], city: [.45, 1], com: true, nurOffen: true, setze: [12, 24] }, { fuer: 'japan', kit: 'japan_city', h: [16, 40], city: [.6, 1], anteil: .5 },
+  { fuer: 'japan', kit: 'japan_haus', h: [0, NIEDRIG], f: [0, 170], lang: [0, 17], setze: [5.4, 9.5], /* keine Holzhäuser an der Kreuzung von Shibuya */ nicht: ZENTREN },
   /* Wohngassen in Tokio: die Karte kennt dort fast keine Höhen, geschätzt wären es 11 m und damit nie ein Wohnhaus. Kleine Grundrisse außerhalb der Zentren werden zur Hälfte Wohnhäuser; Nakamise bleibt Ladenstraße */ { fuer: 'japan', kit: 'japan_haus', h: [0, NIEDRIG], f: [0, 110], lang: [0, 14], nurOffen: true, anteil: .5, nicht: [...ZENTREN, [35.709, 35.716, 139.793, 139.799]], setze: [5.4, 9.5] },
+  /* Yanaka Ginza: nur die Häuser direkt an der Einkaufsgasse, die Wohngassen dahinter behalten ihre Bausätze */ { fuer: 'machiya', kit: 'japan_ginza', wo: LADENVIERTEL.yanaka, weg: [0, 18], h: [0, 17], f: [0, 1500], setze: [5.4, 6.4] },
   { fuer: 'machiya', kit: 'machiya_mauer', kurz: [0, 2.2], lang: [6, 999], setze: [2.3, 2.3] },
   { fuer: 'machiya', kit: 'machiya_kura', f: [25, 70], form: [1, 1.6], h: [0, 7.5], weg: [16, 999], anteil: .17, setze: [4.6, 6] },
   { fuer: 'machiya', kit: 'machiya', h: [0, 7.9], f: [0, 650], setze: [5, 7.2] }, { fuer: 'machiya', kit: 'machiya', h: [7.9, 9.5], f: [0, 650], setze: [5.6, 7.2], anteil: .96 }, { fuer: 'machiya', kit: 'japan_haus', h: [0, 9], f: [0, 220], lang: [0, 20], setze: [5.4, 9] }, { fuer: 'machiya', kit: 'japan' },
   // ---- Ostasien: die alten Sätze nur für niedrige Häuser
   { fuer: 'ostasien', kit: 'ostasien_jiufen', wo: [[25, 25.16, 121.8, 121.9]], h: [0, 9.2] }, /* Hongkong und Macau: eigener Satz statt Taiwan */ { fuer: 'ostasien', kit: 'ostasien_hongkong', wo: [[22.1, 22.6, 113.5, 114.5]] },
-  { fuer: 'ostasien', kit: 'ostasien_taiwan', wo: TAIWAN }, /* Hanok nur in den alten Vierteln (Bukchon, Jeonju, Gyeongju, Hahoe) und auf dem Land, nicht jede Garage in Busan */ { fuer: 'ostasien', kit: 'ostasien_hanok', wo: [[37.572, 37.59, 126.968, 126.993], [35.81, 35.82, 127.146, 127.158], [35.828, 35.843, 129.205, 129.222], [36.535, 36.542, 128.51, 128.522]], h: [0, 5.6], f: [0, 500], setze: [3.1, 3.1] }, { fuer: 'ostasien', kit: 'ostasien_hanok', wo: [KOREA], h: [0, 4.6], f: [0, 260], city: [0, .15] }, { fuer: 'ostasien', kit: 'ostasien_korea', wo: [KOREA] },
+  { fuer: 'ostasien', kit: 'ostasien_taiwan', wo: TAIWAN }, /* Hanok nur in den alten Vierteln (Bukchon, Jeonju, Gyeongju, Hahoe) und auf dem Land, nicht jede Garage in Busan */ { fuer: 'ostasien', kit: 'ostasien_hanok', wo: [[37.572, 37.59, 126.968, 126.993], [35.81, 35.82, 127.146, 127.158], [35.828, 35.843, 129.205, 129.222], [36.535, 36.542, 128.51, 128.522]], h: [0, 5.6], f: [0, 500], setze: [3.1, 3.1] }, { fuer: 'ostasien', kit: 'ostasien_hanok', wo: [KOREA], h: [0, 4.6], f: [0, 260], city: [0, .15] }, /* Korea: Hangviertel, Läden mit Schildern, sonst Villa-Häuser (3 bis 6 Geschosse); ostasien_korea nur noch für den Rest */ { fuer: 'ostasien', kit: 'korea_hang', wo: KOREA_ORTE.hang, h: [0, 10], f: [0, 260], com: false, anteil: .75 }, { fuer: 'ostasien', kit: 'korea_laden', wo: [KOREA], com: true, h: [0, 40], f: [0, 1400] }, { fuer: 'ostasien', kit: 'korea_laden', wo: [KOREA], city: [.5, 1], weg: [0, 14], h: [0, 40], f: [0, 1400], anteil: .6 }, /* ab sieben Geschossen Geschäftshaus statt Villa */ { fuer: 'ostasien', kit: 'korea_laden', wo: [KOREA], h: [21, 40], f: [0, 1800] }, { fuer: 'ostasien', kit: 'korea_villa', wo: [KOREA], h: [0, 21], f: [0, 1800] },
+  /* Auffangzeile: passt der Hochhaus-Satz nicht mehr in die Kachel, käme sonst der allgemeine Satz mit chinesischen Schildern */ { fuer: 'ostasien', kit: 'korea_apt', wo: [KOREA], h: [40, 999] }, { fuer: 'ostasien', kit: 'korea_laden', wo: [KOREA] },
+  { fuer: 'ostasien', kit: 'ostasien_korea', wo: [KOREA] },
   /* Altstädte in Jiangnan (Suzhou, Zhouzhuang, Tongli, Wuzhen, Xitang, Hongcun, Hefang-Straße): die Karte kennt dort kaum Höhen, geschätzt würden Wohnblöcke daraus */ { fuer: 'ostasien', kit: 'ostasien_jiangnan', wo: [[31.29, 31.338, 120.605, 120.645], [31.112, 31.1225, 120.84, 120.853], [31.155, 31.1675, 120.705, 120.725], [30.738, 30.7545, 120.473, 120.495], [30.94, 30.9525, 120.88, 120.9], [30, 30.0105, 117.978, 117.99], [30.237, 30.2455, 120.158, 120.175]], h: [0, 9], f: [0, 900], setze: [3.4, 6.6], nurOffen: true },
   { fuer: 'ostasien', kit: 'ostasien_jiangnan', wo: [[24, 34, 105, 123]], h: [0, 8], f: [0, 600] }, { fuer: 'ostasien', kit: 'ostasien_hutong', wo: [[34, 44, 97, 126]], h: [0, 7.2], f: [0, 900], setze: [3, 5.6], nurOffen: true },
   // ---- Südostasien
+  /* Altstadt von Hanoi: Röhrenhäuser mit offenen Läden */ { fuer: 'suedostasien', kit: 'suedostasien_hanoi', wo: LADENVIERTEL.hanoi, h: [0, 24], f: [0, 900], setze: [7, 17.4] },
   { fuer: 'suedostasien', kit: 'suedostasien_hoian', wo: [[15.86, 15.9, 108.3, 108.35], [19.87, 19.91, 102.12, 102.16]], h: [0, 9], setze: [3.6, 7.2] },
   { fuer: 'suedostasien', kit: 'suedostasien_alt', wo: [[1.27, 1.32, 103.83, 103.87], [5.4, 5.43, 100.32, 100.35], [2.18, 2.21, 102.23, 102.26], [7.87, 7.9, 98.37, 98.4]], h: [0, 13] },
   { fuer: 'suedostasien', kit: 'suedostasien_bali', wo: [[-9, -7.9, 114.4, 115.8]], h: [0, 8] }, { fuer: 'suedostasien', kit: 'suedostasien_dorf', city: [0, .22], h: [0, 6.5], f: [0, 260] },
@@ -143,6 +154,8 @@ export const REGELN: Regel[] = [
   { fuer: 'tropen', kit: 'tropen_kolonial', wo: [KARIBIK], alt: true, city: [.35, 1], h: [5.6, 13], anteil: .6 }, { fuer: 'tropen', kit: 'tropen_palm', wo: PAZIFIK, city: [0, .12], h: [0, 5.2], f: [0, 140], anteil: .22, setze: [3, 4] }, { fuer: 'tropen', kit: 'tropen_pazifik', wo: PAZIFIK, city: [0, .35], h: [0, 5.2], f: [0, 260], setze: [3, 4.4] },
   { fuer: 'tropen', kit: 'tropen_beton', h: [7.8, 40] }, { fuer: 'tropen', kit: 'tropen_beton', f: [260, 1e9] }, { fuer: 'tropen', kit: 'tropen_beton', city: [.25, 1], anteil: .6 }, { fuer: 'tropen', kit: 'tropen_beton', anteil: .25 },
   // ---- Wüste, Nordafrika, Naher Osten
+  // Gizeh: Kairo ist rohe Ziegel zwischen Betonrahmen, fünf bis elf Geschosse. Die Karte nennt dort fast nie eine Höhe
+  { fuer: 'wueste', kit: 'wueste', wo: [[29.9, 30.16, 31.13, 31.36]], f: [55, 1500], nurOffen: true, anteil: .88, setze: [16, 34] },
   { fuer: 'wueste', kit: 'nordamerika', wo: [[24, 50, -130, -95]] }, { fuer: 'wueste', kit: 'nordamerika_aus', wo: [[-48, -10, 110, 180]] },
   { fuer: 'wueste', kit: 'wueste_weiss', wo: [[30, 37.6, 8.4, 11.6], [30.5, 33.6, 11.6, 25]] }, { fuer: 'wueste', kit: 'wueste_medina', wo: [[15, 37.4, -18, 8.4]], setze: [3.4, 9.5] },
   { fuer: 'wueste', kit: 'wueste_stein', wo: ISRAEL_ARABIEN }, { fuer: 'wueste', kit: 'wueste_dorf', wo: [[10, 27, 24, 36]], city: [0, .35], h: [0, 9.5], setze: [3.2, 7] },
@@ -202,6 +215,9 @@ export const REGELN: Regel[] = [
   // ---- Osteuropa
   { fuer: 'osteuropa', kit: 'osteuropa_balkan', wo: BALKAN, h: [0, 9.5], setze: [5.2, 8.8] }, { fuer: 'osteuropa', kit: 'osteuropa_balkan', wo: [[39.6, 43.9, 19, 28.6]], city: [0, .3], h: [0, 9.5], f: [0, 260], setze: [5.2, 7.8], anteil: .8 }, { fuer: 'osteuropa', kit: 'osteuropa_dorf', h: [0, NIEDRIG], f: [0, 250], setze: [2.8, 5.8] }, ...(['osteuropa_platte_kyr', 'osteuropa_platte'].flatMap((kit, i): Regel[] => { const wo = i ? undefined : KYRILLISCH; return [{ fuer: 'osteuropa', kit, wo, h: [23, 52], com: false }, { fuer: 'osteuropa', kit, wo, h: [11, 40], lang: [28, 999], kurz: [9, 17], hof: false }]; })), { fuer: 'osteuropa', kit: 'hochhaus', h: [40, 999] }, { fuer: 'osteuropa', kit: 'osteuropa_kyr', wo: KYRILLISCH },
   // ---- Nordamerika, Australien, Neuseeland, Hawaii
+  /* Sydney: Strandpavillons, Ladenzeilen mit Vordach, Federation- und Art-déco-Blöcke unter roten Ziegeln statt Holzhäusern */ { fuer: 'nordamerika', kit: 'australien_pavillon', wo: SYDNEY.strand, ufer: [0, 160], h: [0, 8], f: [260, 1e9] }, { fuer: 'nordamerika', kit: 'australien_laden', wo: SYDNEY.stadt, com: true, h: [0, 15], f: [0, 1500], weg: [0, 40] },
+  { fuer: 'nordamerika', kit: 'australien_haus', wo: SYDNEY.stadt, h: [0, 6.6], f: [0, 420] }, { fuer: 'nordamerika', kit: 'australien_fed', wo: SYDNEY.stadt, h: [0, 13], anteil: .45 }, { fuer: 'nordamerika', kit: 'australien_deco', wo: SYDNEY.stadt, h: [0, 30] },
+  /* Bondi: übrige Küste */ { fuer: 'nordamerika', kit: 'australien_laden', wo: AUSKUESTE, ufer: [0, 299], com: true, h: [0, 15], f: [0, 1500], weg: [0, 40] }, { fuer: 'nordamerika', kit: 'australien_haus', wo: AUSKUESTE, ufer: [0, 299], h: [0, 6.6], f: [0, 420], anteil: .8 }, { fuer: 'nordamerika', kit: 'australien_fed', wo: AUSKUESTE, ufer: [0, 299], h: [6, 13], anteil: .5 }, { fuer: 'nordamerika', kit: 'australien_deco', wo: AUSKUESTE, ufer: [0, 299], h: [6, 24] },
   { fuer: 'nordamerika', kit: 'nordamerika_aus', wo: [[-48, -10, 110, 180], [18.5, 22.6, -161, -154.5]], h: [0, 11] },
   { fuer: 'nordamerika', kit: 'nordamerika_stadt', wo: [[40.55, 40.92, -74.1, -73.7], [42.3, 42.41, -71.16, -71], [39.9, 40.05, -75.25, -75.1], [38.85, 38.95, -77.08, -76.95], [41.8, 41.95, -87.72, -87.6]], h: [6.5, 40], weg: [6, 999] },
   { fuer: 'nordamerika', kit: 'nordamerika_main', com: true, city: [.25, 1], h: [0, 16], weg: [0, 60] }, { fuer: 'nordamerika', kit: 'nordamerika_sf', wo: [[36, 51, -125, -121]], city: [.3, 1], h: [5, 18] },
@@ -247,15 +263,128 @@ const STOFFREGELN: Stoffregel[] = [
 /** Gegenden, in denen ein hoher Museums-, Kirchen- oder Amtsbau in Stein steht, und Gegenden, in denen der Block Lateinamerikas nichts verloren hat */
 const STEIN_WEST = /^(nordamerika|london|mitteleuropa|gruenderzeit|osteuropa|paris|amsterdam|norden)/, KUEHL = /^(nordamerika|london|mitteleuropa|gruenderzeit|osteuropa|paris|amsterdam|norden|alpen|japan|machiya|ostasien|fachwerk)/;
 const HANDEL = /_laden$|_main$|_markt$|^gewerbe|^japan_city$|^hochhaus$/;
-const inBox = (b: Box, lat: number, lon: number) => lat >= b[0] && lat < b[1] && lon >= b[2] && lon < b[3], im = (v: Von | undefined, x: number) => !v || x >= v[0] && x < v[1];
+const inBox = (b: Box, lat: number, lon: number) => lat >= b[0] && lat < b[1] && lon >= b[2] && lon < b[3];
+/** Einkaufsviertel in Japan (Shibuya, Shinjuku, Ginza, Akihabara, Namba …): Geschäftshäuser Wand an Wand */
+export const imZentrum = (lat: number, lon: number) => ZENTREN.some(b => inBox(b, lat, lon));
+const im = (v: Von | undefined, x: number) => !v || x >= v[0] && x < v[1];
 export type Wahl = { kit: string; /** Wandhöhe, vom Bausatz begrenzt */ h: number };
 /** Die Zahl, mit der eine Regel mit Anteil würfelt. Sie hängt am Namen der Regel (Gegend, Bausatz, die wievielte davon) und nicht an ihrem Platz in der Liste: Sonst würfelte jede neue Zeile die halbe Welt neu aus.
  *  Die Regeln vom 28.12.2026 behalten ihre alten Zahlen, neue bekommen eine aus ihrem Namen. Hier nichts ändern oder nachtragen */
 const ALTWURF: Record<string, number> = { '*|hochhaus|1': 5, '*|gewerbe_markt|0': 7, '*|gewerbe_alt|0': 8, 'japan|japan_city|2': 13, 'japan|japan_haus|1': 15, 'machiya|machiya_kura|0': 17, 'machiya|machiya|1': 19, 'suedasien|suedasien_sandstein|1': 39, 'suedasien|suedasien_kueste|0': 42, 'himalaya_stadt|himalaya_newar|1': 49, 'tropen|tropen_kolonial|1': 52, 'tropen|tropen_palm|0': 53, 'tropen|tropen_beton|2': 57, 'tropen|tropen_beton|3': 58, 'london|london_laden|0': 70, 'amsterdam|amsterdam_lager|0': 80, 'amsterdam|gruenderzeit_linden|0': 81, 'amsterdam|gruenderzeit_alt_cz|0': 82, 'amsterdam|gruenderzeit_alt|0': 84, 'amsterdam|gruenderzeit_alt_hu|0': 86, 'amsterdam|gruenderzeit_neu|0': 88, 'amsterdam|gruenderzeit_neu|2': 91, 'amsterdam|gruenderzeit_neu|4': 94, 'amsterdam|gruenderzeit_neu|6': 97, 'amsterdam|gruenderzeit_neu|8': 100, 'amsterdam|gruenderzeit_neu|10': 103, 'amsterdam|gruenderzeit_neu|12': 106, 'amsterdam|gruenderzeit_neu|14': 109, 'amsterdam|gruenderzeit_neu|16': 112, 'amsterdam|gruenderzeit_neu|18': 115, 'amsterdam|gruenderzeit_neu|20': 118, 'amsterdam|gruenderzeit_neu|22': 121, 'amsterdam|gruenderzeit_neu|24': 124, 'amsterdam|gruenderzeit_neu|26': 127, 'amsterdam|gruenderzeit_neu|28': 130, 'amsterdam|gruenderzeit_neu|30': 133, 'amsterdam|gruenderzeit_neu|32': 136, 'amsterdam|amsterdam_nord_laden|0': 143, 'amsterdam|amsterdam_nord_laden|1': 144, 'amsterdam|fachwerk_trauf|0': 147, 'amsterdam|fachwerk_trauf|1': 148, 'amsterdam|amsterdam_laden|0': 152, 'amsterdam|amsterdam_laden|1': 153, 'mitteleuropa|fachwerk_elsass|0': 155, 'mitteleuropa|fachwerk_elsass|1': 156, 'mitteleuropa|fachwerk_schiefer|0': 157, 'mitteleuropa|fachwerk_schiefer|1': 158, 'mitteleuropa|fachwerk_schiefer|2': 159, 'mitteleuropa|fachwerk_hessen|0': 160, 'mitteleuropa|fachwerk_hessen|1': 161, 'mitteleuropa|fachwerk_hessen|2': 162, 'mitteleuropa|fachwerk_hessen|3': 163, 'mitteleuropa|fachwerk_hessen|4': 164, 'mitteleuropa|fachwerk_hessen|5': 165, 'mitteleuropa|fachwerk_trauf|0': 166, 'mitteleuropa|fachwerk_trauf|1': 167, 'mitteleuropa|fachwerk_trauf|2': 168, 'mitteleuropa|fachwerk_trauf|3': 169, 'mitteleuropa|fachwerk_trauf|4': 170, 'mitteleuropa|fachwerk_trauf|5': 171, 'mitteleuropa|fachwerk_trauf|6': 172, 'mitteleuropa|fachwerk_trauf|7': 173, 'mitteleuropa|fachwerk|0': 174, 'mitteleuropa|fachwerk|1': 175, 'mitteleuropa|fachwerk|2': 176, 'mitteleuropa|fachwerk|3': 177, 'mitteleuropa|fachwerk|4': 178, 'mitteleuropa|fachwerk|5': 179, 'mitteleuropa|fachwerk|6': 180, 'mitteleuropa|fachwerk|7': 181, 'mitteleuropa|alpen_markt|0': 184, 'mitteleuropa|gruenderzeit_linden|0': 188, 'mitteleuropa|gruenderzeit_alt_cz|0': 189, 'mitteleuropa|gruenderzeit_alt|0': 191, 'mitteleuropa|gruenderzeit_alt_hu|0': 193, 'mitteleuropa|gruenderzeit_neu|0': 195, 'mitteleuropa|gruenderzeit_neu|2': 198, 'mitteleuropa|gruenderzeit_neu|4': 201, 'mitteleuropa|gruenderzeit_neu|6': 204, 'mitteleuropa|gruenderzeit_neu|8': 207, 'mitteleuropa|gruenderzeit_neu|10': 210, 'mitteleuropa|gruenderzeit_neu|12': 213, 'mitteleuropa|gruenderzeit_neu|14': 216, 'mitteleuropa|gruenderzeit_neu|16': 219, 'mitteleuropa|gruenderzeit_neu|18': 222, 'mitteleuropa|gruenderzeit_neu|20': 225, 'mitteleuropa|gruenderzeit_neu|22': 228, 'mitteleuropa|gruenderzeit_neu|24': 231, 'mitteleuropa|gruenderzeit_neu|26': 234, 'mitteleuropa|gruenderzeit_neu|28': 237, 'mitteleuropa|gruenderzeit_neu|30': 240, 'mitteleuropa|gruenderzeit_neu|32': 243, 'alpen|alpen_markt|0': 254, 'alpen|alpen_markt|1': 255, 'paris|paris_alt|1': 263, 'paris|paris_brique|0': 264, 'mittelmeer|mittelmeer_stein|0': 272, 'norden|norden_kueste|0': 285, 'norden|norden_torv|0': 286, 'osteuropa|osteuropa_balkan|1': 292, 'lateinamerika|lateinamerika_boca|1': 308, 'lateinamerika|lateinamerika_mexiko|1': 315, 'welt|welt_flach|0': 335 };
 export const WURF: number[] = (() => { const zahl = new Map<string, number>(); return REGELN.map(r => { const k = r.fuer + '|' + r.kit, n = zahl.get(k) ?? 0, name = k + '|' + n; zahl.set(k, n + 1); let h = 7; for (let c = 0; c < name.length; c++) h = (h * 31 + name.charCodeAt(c)) % 9973; return ALTWURF[name] ?? h; }); })();
+// NY2: Manhattan, Hoboken und Brooklyn zwischen Heights und Dumbo: nie ein Holzhaus. Eigene kleine Wahl statt Zeilen in REGELN, weil dort die Zeilen für alle Gegenden zuerst greifen und das Holzhaus der Gegend immer als letzter Ausweg anhängt.
+/** Rechtecke im schrägen Raster der Insel. haus: ganz Manhattan und die Ziegelviertel gegenüber. glas: Midtown um Times Square, Park Avenue und Rockefeller Center, Finanzviertel, Hudson Yards. loft: SoHo und Tribeca, Meatpacking, Ladies' Mile. turm: Garment District mit seinen steinernen Werkstatttürmen */
+export const NEWYORK: Record<'haus' | 'glas' | 'loft' | 'turm', Box[]> = {
+  haus: [[40.7, 40.728, -74.02, -73.971], [40.728, 40.76, -74.0125, -73.965], [40.76, 40.79, -74.004, -73.938], [40.79, 40.82, -73.982, -73.928], [40.82, 40.88, -73.962, -73.915], /* Hoboken */ [40.73, 40.76, -74.045, -74.018], /* Brooklyn */ [40.683, 40.706, -74.004, -73.975]],
+  glas: [[40.7525, 40.7655, -73.9925, -73.966], [40.7485, 40.7525, -73.985, -73.968], [40.7025, 40.7135, -74.017, -74.004], [40.7515, 40.7568, -74.0065, -73.9975]],
+  loft: [[40.7135, 40.7285, -74.0115, -73.9915], [40.7385, 40.7425, -74.0095, -74.003], [40.7365, 40.7465, -73.997, -73.986]],
+  turm: [[40.7465, 40.7525, -73.9965, -73.984]],
+};
+/** Der beste Bausatz zuerst, dahinter Ausweichplätze aus anderen Bildsätzen (auf Stufe 0 sind es nur zwei je Kachel). null: hier gelten die Regeln oben */
+function newYork(g: Gebaeude, basis: string, da: Verzeichnis): Wahl[] | null {
+  if (basis !== 'nordamerika' || !NEWYORK.haus.some(b => inBox(b, g.lat, g.lon)) || !da.nordamerika_stadt) return null;
+  const in_ = (n: 'glas' | 'loft' | 'turm') => NEWYORK[n].some(b => inBox(b, g.lat, g.lon)), u = (g.los * 71.37 + .7) % 1, glas = in_('glas'), loft = in_('loft'), turm = in_('turm'), l: string[] = [];
+  /* Museum, Kirche, Amt: Stein statt Glas, niedrig Ziegel */ const ernst = g.turm || !!g.art && WUERDIG.has(g.art); if (ernst) { if (g.h >= 40 && g.art && HOCH_ERLAUBT.has(g.art) && !g.turm) l.push('hochhaus_ny'); else if (g.h >= 25 || g.h >= 13 && g.f > 900) l.push('gruenderzeit_int'); l.push('nordamerika_stadt', 'gruenderzeit_int'); }
+  else if (g.h >= 40) l.push(...(u < (g.h >= 130 ? .8 : glas ? .62 : .22) ? ['hochhaus', 'hochhaus_ny'] : ['hochhaus_ny', 'hochhaus']), 'nordamerika_stadt');
+  else if (g.h >= 25) l.push(...(loft && u < .5 ? ['nordamerika_loft'] : !glas && !turm && u < .35 ? ['nordamerika_stadt'] : glas && u < .35 ? ['hochhaus'] : []), 'hochhaus_ny', 'nordamerika_stadt');
+  /* In Midtown sind auch die Sockel der Schilder und die alten Theaterbauten Stein und Beton */ else if ((glas || turm) && g.h >= 16 && g.f > 260) l.push('hochhaus_ny', 'nordamerika_stadt');
+  /* Dicht an der Strecke (High Line zwischen den Häusern) wäre für die Freitreppe kein Platz; eingeschossig ist es ein Laden */ else if (g.weg < 6 || g.h < 6.5 && !g.wohn) l.push(loft ? 'nordamerika_loft' : 'nordamerika_main', 'nordamerika_stadt');
+  else l.push(...(loft && u < .7 || turm && u < .4 ? ['nordamerika_loft'] : g.com && !g.wohn && u < .3 ? ['nordamerika_main'] : []), 'nordamerika_stadt');
+  const aus: Wahl[] = []; for (const kit of [...l, 'nordamerika_stadt', 'nordamerika_main', ...(ernst ? [] : ['hochhaus_ny'])]) if (da[kit] && !aus.some(o => o.kit === kit)) aus.push({ kit, h: g.park && !g.bekannt ? Math.min(g.h, 6) : g.bekannt ? g.h : Math.max(g.h, 9) });
+  return aus;
+}
+// NY2 Ende
+// Korea2: Anfang. Altstadt von Seoul (Bukchon, Samcheong, Insadong, Jongno) und Haeundae in Busan. Eigene kleine Wahl wie bei New York: Die Karte kennt dort fast keine Höhen, geschätzt wurden aus Hanok und Ladenzeilen Wohnscheiben.
+/** hanok: Viertel mit [Rechteck, Anteil der kleinen Häuser ohne bekannte Höhe, die Hanok werden]; Anteile nach Straßenfotos geschätzt. mitte: hier steht nie eine Wohnscheibe. busan: Haeundae bis Suyeong. blau: Marine City und Centum City, dort Glastürme schon ab 60 m */
+export const KOREA2: { hanok: [Box, number][]; palast: Box[]; mitte: Box; busan: Box; blau: Box[] } = {
+  hanok: [[[37.5768, 37.5905, 126.9822, 126.9895], .85], [[37.5765, 37.592, 126.9787, 126.9822], .6], [[37.5725, 37.5768, 126.9868, 126.9915], .7], [[37.5715, 37.5768, 126.9815, 126.9868], .42]],
+  /* Gyeongbokgung, Changdeokgung mit Changgyeonggung, Jongmyo, Unhyeongung: Nebenbauten im Palast sind Hallen mit Ziegeldach, nie Mietshäuser mit Läden */ palast: [[37.5759, 37.5832, 126.9742, 126.9793], [37.5776, 37.5845, 126.989, 126.9965], [37.5735, 37.5776, 126.9925, 126.9965], [37.5752, 37.5765, 126.9867, 126.9877]],
+  mitte: [37.555, 37.592, 126.965, 127.02], busan: [35.145, 35.18, 129.105, 129.19], blau: [[35.152, 35.1612, 129.138, 129.1535], [35.165, 35.18, 129.12, 129.137]],
+};
+function korea2(g: Gebaeude, da: Verzeichnis): Wahl[] | null {
+  if (da.ostasien_hanok && !g.turm && g.f <= 900 && !(g.bekannt && g.h > 12) && KOREA2.palast.some(b => inBox(b, g.lat, g.lon))) return ['ostasien_hanok', 'korea_villa'].filter(k => da[k]).map(kit => ({ kit, h: g.f > 260 ? 3.9 : 3.1 }));
+  const S = inBox(KOREA2.mitte, g.lat, g.lon); if (!S && !inBox(KOREA2.busan, g.lat, g.lon) || !da.korea_laden || g.turm || g.park || g.art && WUERDIG.has(g.art) && (g.art === 'sakral' || g.h < 24)) return null;
+  const u = (g.los * 53.17 + .31) % 1, v = (g.los * 17.71 + .13) % 1, laden = g.com || g.city > .5 && g.weg < 14, l: [string, number][] = []; let h = g.h;
+  if (S) {
+    const viertel = KOREA2.hanok.find(([b]) => inBox(b, g.lat, g.lon)), klein = g.f <= 260 && g.kurz <= 17;
+    if (viertel && (g.bekannt ? g.h <= 5.6 && g.f <= 500 : g.h <= 5.6 && g.f <= 500 || klein && u < viertel[1])) l.push(['ostasien_hanok', 3.1]);
+    /* Ohne Höhe in der Karte: in den alten Vierteln zwei bis vier Geschosse, sonst bis sechs, erst große Grundrisse sind Bürohäuser */
+    if (!g.bekannt) h = g.f < 700 ? Math.min(h, (viertel ? 7 : 10) + (viertel ? 6.5 : 9) * v) : Math.min(h, 45);
+    if (h >= 55 && (/* direkt am Weg bleibt das Bürohaus mit Läden und Schildern */ g.weg > 45 && u < (h >= 90 ? .97 : h >= 60 ? .85 : .5) || /* die Glastürme hinter dem Eckturm Dongsipjagak */ inBox([37.574, 37.5765, 126.978, 126.9815], g.lat, g.lon))) l.push(['hochhaus_korea', h]);
+    if (h >= 30 || h >= 20 && g.f >= 420) l.push(['korea_buero', h]);
+    else l.push([laden ? 'korea_laden' : u < .3 ? 'korea_laden' : 'korea_villa', h]);
+  } else {
+    /* Haeundae: Glastürme in Blau, dazwischen weiße Wohnscheiben und Hotels; schmale Häuser ohne Höhe sind Fischlokale und Motels, keine Nadeln von 55 m */
+    if (!g.bekannt && g.art === 'kultur' && g.f < 900) h = 6.4; /* Pavillons am Strand, etwa das Meeresaquarium */ else if (!g.bekannt && g.f < 420 && h > 21) h = 8 + 13 * v; const blau = KOREA2.blau.some(b => inBox(b, g.lat, g.lon));
+    if (h >= 110 || h >= 60 && (blau || u < .4) || h >= 36 && (blau ? u < .6 : u > .55 && /* Strandfront von Haeundae */ g.lat < 35.1625 && g.lon > 129.153)) l.push(['hochhaus_korea', h]);
+    if (h < 24) return /* Hang von Dalmaji: bunte Häuser nach den Regeln oben */ h < 10 && KOREA_ORTE.hang.some(b => inBox(b, g.lat, g.lon)) ? null : [...(laden || u < .5 ? ['korea_laden', 'korea_villa'] : ['korea_villa', 'korea_laden'])].filter(k => da[k]).map(kit => ({ kit, h }));
+    l.push(['korea_apt', h]);
+  }
+  for (const k of ['korea_buero', 'korea_laden', 'korea_villa']) if (k !== 'korea_buero' || h >= 24) l.push([k, h]);
+  const aus: Wahl[] = []; for (const [kit, hoehe] of l) if (da[kit] && !aus.some(o => o.kit === kit)) aus.push({ kit, h: hoehe }); return aus;
+}
+// Korea2: Ende
+// Salzburg2: Anfang. Altstadt von Salzburg an beiden Ufern (Mirabell, Linzer Gasse, Getreidegasse, Residenz, Kaiviertel, Nonntal). Eigene kleine Wahl wie bei New York: Nach den Regeln oben stehen hier fünf Bausätze aus drei Bildsätzen, und auf Stufe 0 bleiben davon Bauernhäuser mit bunten Läden und Ziegeldächer übrig.
+/** Bürgerhäuser an Inn und Salzach: glatter blasser Putz, niedriges dunkles Dach. Nur zwei Bildsätze, darum sieht Stufe 0 dieselben Häuser wie Stufe 1 */
+export const SALZBURG: Box = [47.7935, 47.8066, 13.034, 13.0585];
+/** Die vier Kacheln, in denen die Altstadt liegt. Rundum gilt dieselbe kleine Wahl: Ein dritter Bildsatz aus den Vororten nähme der Altstadt sonst auf Stufe 0 ihren Platz weg */
+const SALZBURG_KACHELN: Box = [47.7836, 47.8133, 13.0298, 13.0738];
+function salzburg2(g: Gebaeude, da: Verzeichnis): Wahl[] | null {
+  if (!inBox(SALZBURG_KACHELN, g.lat, g.lon) || !da.gruenderzeit_sbg) return null;
+  const alt = inBox(SALZBURG, g.lat, g.lon), u = (g.los * 41.93 + .17) % 1, klein = g.f < 70 || !alt && (g.h < 9.5 || g.f < 260) || g.h < 6.5 && g.f < 260 || g.h < 9 && g.f < 240 && g.city < .3, l = klein ? ['mitteleuropa_neutral', 'gruenderzeit_sbg'] : u < (alt ? .07 : .55) && !g.art || g.h >= 25 && !g.turm && !(g.art && WUERDIG.has(g.art)) ? ['gruenderzeit_neu', 'gruenderzeit_sbg', 'mitteleuropa_neutral'] : ['gruenderzeit_sbg', 'mitteleuropa_neutral'];
+  /* Ohne Höhe in der Karte: in der Altstadt drei bis fünf Geschosse, Schuppen und Parkbauten bleiben niedrig */ const h = g.bekannt ? g.h : g.park ? Math.min(g.h, 6) : klein || !alt ? g.h : Math.max(g.h, 11 + 5 * ((g.los * 17.71 + .13) % 1));
+  return l.filter(k => da[k]).map(kit => ({ kit, h }));
+}
+// Salzburg2: Ende
+// Madrid2: Anfang. Marokko: flache Häuser aus rotem Stampflehm, keine Türme. Über der Medina von Marrakesch steht nur die Koutoubia
+/** Der Kasten von wueste_medina in REGELN, und die Altstadt von Marrakesch innerhalb der Stadtmauer */
+export const MAGHREB: Box = [15, 37.4, -18, 8.4], MARRAKESCH: Box = [31.612, 31.6445, -8.0005, -7.9715];
+/** Haushöhe ohne Angabe in der Karte: ein bis zwei Geschosse und Brüstung. Der Wert für Wüstenstädte (bis 21 m) machte aus 4 bis 6 m breiten Häusern glatte Schäfte. pick: Zufall 0 bis 1 */
+export const medinaHoehe = (lat: number, lon: number, bekannt: boolean, pick: number, h: number) => bekannt || !inBox(MAGHREB, lat, lon) || h <= 4 ? h : Math.min(h, 4 + 5 * pick);
+function marrakesch(g: Gebaeude, da: Verzeichnis): Wahl[] | null {
+  if (!inBox(MARRAKESCH, g.lat, g.lon) || !da.wueste_medina) return null; /* auch mit bekannter Höhe: Hotels und Museen der Altstadt haben höchstens drei Geschosse */ const h = g.bekannt ? Math.max(3.4, Math.min(11.5, g.h)) : medinaHoehe(g.lat, g.lon, false, g.los, Math.max(g.h, 4 + 5 * g.los));
+  return ['wueste_medina', 'wueste_dorf'].filter(k => da[k]).map(kit => ({ kit, h }));
+}
+/** Der Retiro in Madrid. Ohne Angabe in der Karte sind seine Häuser Pavillons und Büchereien (Casa de Vacas), keine Wohnblöcke mit fünf Geschossen */
+export const RETIRO: Box = [40.4093, 40.4193, -3.6876, -3.6781];
+const imRetiro = (g: Gebaeude): Gebaeude => g.bekannt || g.h <= 6.6 || !inBox(RETIRO, g.lat, g.lon) ? g : { ...g, h: 4.4 + 2.2 * g.los };
+// Madrid2: Ende
+// Tuerkei: Anfang. Istanbul und die ganze Türkei (scripts/blender/tuerkei.py). Eigene kleine Wahl wie bei New York: Das Land liegt in vier Gegenden (Mittelmeer, Kykladen, Osteuropa, Wüste), und deren Häuser tragen italienische, griechische oder kyrillische Schilder. Alle fünf Spielarten teilen einen Bildsatz, darum stehen auf Stufe 0 dieselben Häuser wie auf Stufe 1
+/** Umriss des Landes in Rechtecken, ohne Lesbos, Chios, Samos, Kos, Rhodos, Bulgarien, Georgien, Armenien, Syrien. Schmale Streifen an der Grenze fehlen */
+const TUERKEI: Box[] = [[40.75, 41.95, 26.6, 29.3], [41.62, 41.72, 26.5, 26.6], [39.45, 40.75, 26.05, 28.4], [38.65, 39.45, 26.65, 28.4], [38, 38.65, 26.24, 28.4], [37.82, 38, 26.9, 28.4], [37.3, 37.82, 27.1, 28.4], [36.93, 37.3, 27.2, 28.4], [36.69, 36.93, 27.36, 28.4], [36.47, 36.69, 28, 28.4],
+  [36, 37.1, 28.4, 36.2], [35.95, 36.65, 35.8, 36.5], [36.85, 37.1, 36.2, 38], [37.1, 39.9, 28.4, 42.3], [37.25, 39.9, 42.3, 44], [39.9, 41.2, 28.4, 43.45], [41.2, 42.15, 28.7, 41.4], [41.2, 41.45, 41.4, 42.9]], KASTELLORIZO: Box = [36.1, 36.16, 29.54, 29.63];
+/** Viertel mit eigener Bauweise. stein: Beyoğlu samt Galata, Karaköy und Taksim; Sirkeci und Eminönü; Kadıköy, Alsancak in Izmir, Ulus in Ankara. holz: Sultanahmet, Süleymaniye und Zeyrek, Kuzguncuk, die Holzstädte Anatoliens. balat: Balat und Fener. han: Großer Basar, Ägyptischer Basar mit Tahtakale, Kemeraltı in Izmir, Koza Han in Bursa. bruch: Dörfer aus Naturstein in Kappadokien, Mardin, Alaçatı. weiss: Bodrum, hier gelten die weißen Häuser der Ägäis weiter */
+export const TUERKEI_ORTE: Record<'stein' | 'holz' | 'balat' | 'han' | 'bruch' | 'weiss', Box[]> = {
+  stein: [[41.0203, 41.046, 28.9655, 28.992], [41.0095, 41.0185, 28.9725, 28.983], [41.0125, 41.0185, 28.964, 28.9725], [40.985, 40.995, 29.022, 29.032], [38.427, 38.443, 27.135, 27.152], [39.938, 39.946, 32.852, 32.862]],
+  holz: [[40.999, 41.0095, 28.9695, 28.985], [41.0125, 41.0215, 28.9545, 28.964], [41.0285, 41.0385, 29.024, 29.036], [41.243, 41.256, 32.68, 32.7], [40.165, 40.18, 31.9, 31.93], [39.762, 39.768, 30.518, 30.528], [40.648, 40.656, 35.826, 35.84], [39.935, 39.943, 32.862, 32.87], [36.881, 36.888, 30.701, 30.71], [40.17, 40.18, 29.168, 29.176]],
+  balat: [[41.0265, 41.0385, 28.9405, 28.9545]],
+  han: [[41.0082, 41.0125, 28.9635, 28.9712], [41.0155, 41.0175, 28.9685, 28.9722], [38.417, 38.423, 27.129, 27.136], [40.183, 40.1855, 29.06, 29.066]],
+  bruch: [[38.58, 38.68, 34.78, 34.95], [37.305, 37.32, 40.725, 40.75], [38.275, 38.29, 26.365, 26.385]], weiss: [[36.95, 37.14, 27.2, 27.6]],
+};
+export const inTuerkei = (lat: number, lon: number) => TUERKEI.some(b => inBox(b, lat, lon)) && !inBox(KASTELLORIZO, lat, lon);
+function tuerkei(g: Gebaeude, da: Verzeichnis): Wahl[] | null {
+  if (!da.tuerkei_beton || !inTuerkei(g.lat, g.lon)) return null; const in_ = (n: keyof typeof TUERKEI_ORTE) => TUERKEI_ORTE[n].some(b => inBox(b, g.lat, g.lon)); if (in_('weiss') && g.h < 25) return null;
+  const u = (g.los * 61.73 + .23) % 1, v = (g.los * 17.71 + .13) % 1, ernst = g.turm || !!g.art && WUERDIG.has(g.art), l: [string, number][] = []; let h = g.h;
+  const fest = (a: number, b: number) => { if (!g.bekannt) h = Math.min(Math.max(g.h, a), a + (b - a) * v); };
+  /* Hochhäuser in Levent oder Ankara; Wohntürme bis 40 m bleiben Beton mit Balkonen */ if (g.h >= 40 && !g.turm && (!ernst || HOCH_ERLAUBT.has(g.art!))) l.push(['hochhaus', h]);
+  /* Hallen am Stadtrand */ else if (!ernst && !g.beiStaette && !g.wohn && !g.hof && g.f >= 1200 && g.kurz >= 16 && g.city < .4 && g.h < 16) l.push(['gewerbe', g.bekannt ? h : 7 + 4 * v]);
+  else if (g.h >= 25) l.push(ernst ? ['tuerkei_stein', h] : ['tuerkei_beton', h]);
+  else if (in_('han') && g.h < 14 && u < .8) { fest(7.4, 9); l.push(['tuerkei_han', h]); }
+  else if (in_('balat') && !ernst) { if (g.h < 14.5 && g.f < 260 && u < .8) { if (u < .56) { fest(8.4, 11); l.push(['tuerkei_balat', h]); } else { fest(6.4, 9.6); l.push(['tuerkei_holz', h]); } } }
+  /* Über drei Geschossen ist in Sultanahmet ein Haus aus Stein oder Beton, meist ein Hotel */ else if (in_('holz') && !ernst && (g.bekannt ? g.h < 11.5 : g.f < 420) && u < .74) { fest(6.4, 9.6); l.push(['tuerkei_holz', h]); }
+  else if (in_('bruch') && g.h < 10 && !ernst) l.push(['mittelmeer_stein', h]);
+  if (!l.length) { const alt = in_('stein'), neben = in_('holz') || in_('balat') || in_('han');
+    /* Dörfer und Vorstadthäuser */ if (!ernst && !alt && !neben && g.h < NIEDRIG && g.city < .35 && g.f < 260 && u < .7) l.push(['mittelmeer_dorf_tr', h]);
+    else if (alt ? ernst || u < .8 || g.f > 420 : neben ? ernst || u < .5 : ernst && g.h < 25 && g.f < 2500 && u < .5) l.push(['tuerkei_stein', h]);
+    /* Große Häuser in Sirkeci und Beyoğlu sind Kontorhäuser und Hans aus Stein (f > 420). Im Kern jeder Stadt steht hier und da ein Haus von 1920 */ else l.push([!ernst && g.city > .75 && g.h < 14 && u > .93 ? 'tuerkei_stein' : 'tuerkei_beton', h]); }
+  if (g.stoff === 'holz' && g.h < 13 && !ernst) l.unshift(['tuerkei_holz', h]);
+  const aus: Wahl[] = []; for (const [kit, hoehe] of [...l, ['tuerkei_beton', h], ['tuerkei_stein', h]] as [string, number][]) if (da[kit] && !aus.some(o => o.kit === kit)) aus.push({ kit, h: g.park && !g.bekannt ? Math.min(hoehe, 6) : hoehe }); return aus;
+}
+// Tuerkei: Ende
 /** Alle Bausätze, die zu diesem Haus passen, der beste zuerst. basis: Gegend laut kitAt. Jede Regel würfelt mit eigener Zahl, bleibt aber für dasselbe Haus gleich */
 export function wahl(g: Gebaeude, basis: string, da: Verzeichnis): Wahl[] {
   if (g.staette) return [];
+  /* NY2: */ const ny = newYork(g, basis, da); if (ny) return ny; /* Salzburg2: */ const sb = salzburg2(g, da); if (sb) return sb; /* Tuerkei: */ const tr = tuerkei(g, da); if (tr) return tr; /* Madrid2: */ const mk = marrakesch(g, da); if (mk) return mk; g = imRetiro(g); /* Korea2: */ if (basis === 'ostasien') { const k2 = korea2(g, da); if (k2) return k2; }
   const out: Wahl[] = [], nimm = (kit: string, h: number) => { if (da[kit] && !out.some(o => o.kit === kit)) out.push({ kit, h }); }, form = g.lang / Math.max(.1, g.kurz);
   const durch = (gegend: string) => {
     REGELN.forEach((r, i) => {
@@ -292,8 +421,8 @@ export function auswahl(da: Verzeichnis, tier: number) {
   /** liste: je Haus die passenden Bausätze und sein Gewicht (nahe Häuser zählen mehr). basis: Gegend, ihr Bildsatz ist immer dabei. Antwort: je Haus die Wahl oder null, wenn es gar keinen Bausatz gibt */
   return (liste: { w: Wahl[]; gewicht: number }[], basis: string): (Wahl | null)[] => {
     const offen = new Set<string>(), want = new Map<string, number>(), zahl = new Map<string, number>(), oben = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
-    let sum = 0; for (const l of liste) if (l.w[0]) { const s = da[l.w[0].kit].satz; want.set(s, (want.get(s) ?? 0) + l.gewicht * /* steht nur im Ortskern und prägt ihn: Auf Stufe 0 bliebe sonst kein Platz dafür */ (/^fachwerk/.test(s) ? 2 : 1)); sum += l.gewicht; }
-    if (da[basis]) offen.add(da[basis].satz);
+    let sum = 0; for (const l of liste) if (l.w[0]) { const s = da[l.w[0].kit].satz; want.set(s, (want.get(s) ?? 0) + l.gewicht * /* steht nur im Ortskern und prägt ihn: Auf Stufe 0 bliebe sonst kein Platz dafür */ (/^fachwerk/.test(s) ? 2 : s === 'ostasien_hanok' ? 4 : 1)); sum += l.gewicht; }
+    /* NY2: Der Bildsatz der Gegend belegt nur dann einen Platz, wenn hier die Hälfte der Häuser ihn überhaupt haben darf (in Manhattan darf es keines) */ if (da[basis] && liste.filter(l => l.w.some(q => q.kit === basis)).length * 2 >= liste.length) offen.add(da[basis].satz);
     for (const [s, n] of oben(want)) if (offen.size === 0 || offen.size < max && (n > 24 && n > sum * .05 || n > 150)) offen.add(s);
     const aus = liste.map(l => { const t = l.w.find(q => offen.has(da[q.kit].satz)); if (t) zahl.set(t.kit, (zahl.get(t.kit) ?? 0) + l.gewicht); return t ?? null; }), viel = oben(zahl)[0]?.[0];
     /* Passt nichts von dem, was offen ist, nimmt das Haus, was hier am häufigsten steht */

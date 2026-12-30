@@ -32,12 +32,12 @@ export async function funde(x: number, y: number, N: number): Promise<Fund[]> {
   return out;
 }
 /** Feste Plätze (models/typ/stellen, erzeugt von scratchpad/mark/stellen.mjs): Reihen, die in keiner Karte einzeln stehen, etwa die Sphingen von Luxor oder die Säulen von Karnak. k: Kompassrichtung der Vorderseite, h: Höhe in Metern, 0 Nennmaß, ab: Fuß so viele Meter über dem Gelände */
-export type Fest = { typ: string; u: number; v: number; k: number; h: number; ab: number };
-let STELLEN: Promise<Set<string>> = Promise.resolve(new Set()); const FESTE = new Map<string, Promise<[string, number, number, number, number?, number?][]>>();
+export type Fest = { typ: string; u: number; v: number; k: number; h: number; ab: number; /** Angkor: Fuß in Metern über dem Meer, wo der Platz auf einem Modell liegt */ y?: number };
+let STELLEN: Promise<Set<string>> = Promise.resolve(new Set()); const FESTE = new Map<string, Promise<[string, number, number, number, number?, number?, number?][]>>();
 export async function feste(x: number, y: number, N: number): Promise<Fest[]> {
   const da = await STELLEN, out: Fest[] = []; if (!da.size) return out; const la = (v: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + v) / N))) / RAD, lo = (u: number) => (x + u) / N * 360 - 180;
-  for (let a = Math.floor(la(1)); a <= Math.floor(la(0)); a++) for (let o = Math.floor(lo(0)); o <= Math.floor(lo(1)); o++) { const k = feldName(a, o); if (!da.has(k)) continue; let q = FESTE.get(k); if (!q) FESTE.set(k, q = hol<[string, number, number, number, number?, number?][]>(`stellen/${k}.json`, []));
-    for (const [typ, lat, lon, komp, h = 0, ab = 0] of await q) { const u = (lon + 180) / 360 * N - x, v = (1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2 * N - y; if (u >= 0 && u < 1 && v >= 0 && v < 1) out.push({ typ, u, v, k: komp, h, ab }); } }
+  for (let a = Math.floor(la(1)); a <= Math.floor(la(0)); a++) for (let o = Math.floor(lo(0)); o <= Math.floor(lo(1)); o++) { const k = feldName(a, o); if (!da.has(k)) continue; let q = FESTE.get(k); if (!q) FESTE.set(k, q = hol<[string, number, number, number, number?, number?, number?][]>(`stellen/${k}.json`, []));
+    for (const [typ, lat, lon, komp, h = 0, ab = 0, hoehe] of await q) { const u = (lon + 180) / 360 * N - x, v = (1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2 * N - y; if (u >= 0 && u < 1 && v >= 0 && v < 1) out.push({ typ, u, v, k: komp, h, ab, y: hoehe }); } }
   return out;
 }
 const innen = (r: P2[], x: number, z: number) => { let k = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > z !== r[j][1] > z && x < (r[j][0] - r[i][0]) * (z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) k = !k; return k; };

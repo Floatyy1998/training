@@ -1,8 +1,8 @@
 # Straßenmöbel für die 3D-Welt: Laternen, Bänke, Räder, Autos, Masten, Marktstände und mehr, siehe moebel_stuecke.py und moebel_autos.py.
 # Alle Stücke teilen sich ein Bild (moebel.webp: Rot, Grün, Blau feste Farbe. Deckkraft 1 heißt nur feste Farbe, darunter kommt (1 - Deckkraft) / .75 mal die eigene Farbe des Stücks dazu. So verliert keine feste Farbe beim Packen ihren Wert)
 # und ein Wertebild (moebel.w.webp: Rot Schatten in Ecken, Grün Rauheit, Blau Metall). Je Stück drei Fassungen: nah, mittel, fern.
-# Ergebnis: moebel.bin (Netze, je Punkt 16 Byte), moebel.json (Verzeichnis, Quellen), moebel.webp, moebel.w.webp und die halben Größen moebel.h.webp, moebel.wh.webp.
-# Aufruf: blender -b --factory-startup -P moebel.py -- <lib/tex> <Zielordner> [Ordner für Vorschaubilder] [Name,Name nur diese]
+# Ergebnis: moebel.bin (Netze, je Punkt 16 Byte), moebel.json (Verzeichnis, Quellen), moebel.webp, moebel.w.webp. Die kleinen Größen für Stufe 0 und 1 (.k, .wk, .m, .wm) macht danach scripts/moebel-klein.mjs.
+# Aufruf: blender -b --factory-startup -P moebel.py -- <lib/tex> <Zielordner> [Ordner für Vorschaubilder] [Name,Name nur diese] [Buch: moebel, strasse, kutsche] [Figuren] [models/leben] [Tafelbilder]
 import bpy, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import moebel_lib as B
@@ -10,8 +10,9 @@ from moebel_lib import *
 import moebel_stuecke as ST, moebel_autos as AU, moebel_boote as BO
 ST.STUECKE.update(BO.STUECKE)
 for n in ('topf', 'kasten', 'auslage', 'stand', 'kisten', 'cafe', 'cafe_schirm'): ST.STUECKE.pop(n, None)   # kommen aus moebel_ware.py mit eigenem Bild (public/models/moebel/ware.*)
+if len(L.args()) > 4 and L.args()[4] != 'moebel': import moebel_strasse as MS; MS.start(L.args()); ST.STUECKE.clear(); BO.STUECKE.clear(); (None if L.args()[4] == 'verkehr' else AU.AUTOS.clear() if isinstance(AU.AUTOS, dict) else AU.AUTOS.__delitem__(slice(None))); (lambda V: ST.STUECKE.update(V.buch()))(__import__('moebel_verkehr')) if L.args()[4] == 'verkehr' else ST.STUECKE.update(MS.buch(L.args()[4]))   # eigenes Buch: Mopeds, Schilder, Markisen, Kutsche
 
-A = L.args(); B.TEX, OUT = A[0], A[1]; SCHAU = A[2] if len(A) > 2 else None; NUR = A[3].split(',') if len(A) > 3 else None
+A = L.args(); B.TEX, OUT = A[0], A[1]; SCHAU = A[2] if len(A) > 2 else None; NUR = A[3].split(',') if len(A) > 3 and A[3] else None; BUCH = A[4] if len(A) > 4 else 'moebel'
 L.reset(); sc = bpy.context.scene; L.gpu(); sc.render.engine = 'CYCLES'; sc.cycles.use_denoising = False; os.makedirs(OUT, exist_ok=True)
 welt = bpy.data.worlds.new('w'); sc.world = welt; welt.use_nodes = True
 def boden(z=0): me = bpy.data.meshes.new('boden'); me.from_pydata([(-9, -9, z), (9, -9, z), (9, 9, z), (-9, 9, z)], [], [(0, 1, 2, 3)]); o = bpy.data.objects.new('boden', me); sc.collection.objects.link(o); return o
@@ -54,6 +55,8 @@ def nachmalen(name, P, col, val):
         col[m] = a[m]; val[m, 0] = 0
     if name == 'briefkasten': m = (y < -.156) & (np.abs(x) < .13) & (z > .86) & (z < 1.04); col[m & (np.floor(z / .02) % 2 == 0) & (np.abs(x) < .1)] = (.4, .4, .4)
 
+    if BUCH != 'moebel':   # Straßenstaub an Fahrzeugen und Ware, Regenläufer an Schildern und Markisen
+        q = AU.rausch(x + y * .7, z, .3, 13); s = AU.rausch((x + y * .7) * 9, z * .5, .3, 17); hs = name.startswith(('schild', 'hoch', 'markise', 'plane')); D = .05 * q + .16 * np.clip(s - .45, 0, 1) if hs else np.clip(1 - z / .5, 0, 1) ** 1.5 * (.08 + .42 * q) + .03 * q; val[..., 1] = np.clip(val[..., 1] + D * .5, 0, 1); return D
     if name in BO.STUECKE: return BO.nachmalen(name, x, y, z, col, val, AU.rausch)
     # Straßenschmutz: unten am stärksten, dazu Schlieren von oben
     if name in ('automat', 'schaltkasten', 'briefkasten', 'hydrant', 'poller', 'amsterdammer', 'eimer', 'haltestelle', 'laterne_mast', 'laterne_alt', 'laterne_krone'):
@@ -62,7 +65,8 @@ def nachmalen(name, P, col, val):
 
 namen = [n for n in ST.STUECKE if not NUR or n in NUR]; autos = [n for n in AU.AUTOS if not NUR or n in NUR]
 # Platz im gemeinsamen Bild: hohe Felder zuerst, zeilenweise
-F = [(n, ST.STUECKE[n][1], ST.STUECKE[n][2]) for n in namen] + [(n, 1024 if n in ('auto_klein', 'auto_kombi', 'auto_hoch') else 768, 1024 if n in ('auto_klein', 'auto_kombi', 'auto_hoch') else 768) for n in autos] + [(n + '.fern', FERN, FERN) for n in namen]; F.sort(key=lambda f: (-f[2], -f[1])); BW = 4096 if not NUR else 2048; platz = {}; x = y = zh = 0
+GR_AUTO = sys.modules['moebel_verkehr'].GROESSE if BUCH == 'verkehr' else dict(auto_klein=1024, auto_kombi=1024, auto_hoch=1024)
+F = [(n, ST.STUECKE[n][1], ST.STUECKE[n][2]) for n in namen] + [(n, GR_AUTO.get(n, 768), GR_AUTO.get(n, 768)) for n in autos] + [(n + '.fern', FERN, FERN) for n in namen]; F.sort(key=lambda f: (-f[2], -f[1])); BW = 4096 if not NUR else 2048; platz = {}; x = y = zh = 0
 offen = []   # Lücken neben niedrigeren Feldern derselben Zeile: x, y, Breite, Höhe
 for n, w, h in F:
     l = next((q for q in offen if q[2] >= w and q[3] >= h), None)
@@ -82,17 +86,20 @@ def licht(n, wasser): grund.location.z = -30 if wasser else -.002; sc.cycles.sam
 for n in namen:
     plan, w, h, teil = ST.STUECKE[n]; fass = []
     for fein in (True, False):
-        ob = plan(fein).fertig(); ob.name = n; feld = n if fein else n + '.fern'; bw, bh = (w, h) if fein else (FERN, FERN); o = entfalte(ob, bw, bh, .004 if fein else .02)
+        ob = plan(fein).fertig(); ob.name = n
+        if BUCH != 'moebel' and not fein and (nt_ := sum(len(p.vertices) - 2 for p in ob.data.polygons)) > (GR := 2200 if BUCH == 'kutsche' else 720 if BUCH == 'verkehr' else 460 if BUCH == 'moped' and not n.startswith(('mo_korb', 'mo_zwei', 'mo_kasten')) else 340): nur(ob); mo = ob.modifiers.new('d', 'DECIMATE'); mo.ratio = GR / nt_; mo.use_collapse_triangulate = True; bpy.ops.object.modifier_apply(modifier='d'); ob.data.attributes['orig'].data.foreach_set('value', np.zeros(len(ob.data.polygons), np.int32))   # nach dem Vereinfachen gibt es keine gleichen Teile mehr
+        feld = n if fein else n + '.fern'; bw, bh = (w, h) if fein else (FERN, FERN); o = entfalte(ob, bw, bh, .004 if fein else .02)
         licht(1, False); col = backe(ob, 'DIFFUSE', bw, bh); val = backe(ob, 'EMIT', bw, bh); P = orte(ob, bw, bh); licht(64 if fein else 32, n in ('bricola', 'palina') or n in BO.STUECKE); ao = backe(ob, 'AO', bw, bh, 1); staub = nachmalen(n, P, col, val); lege(feld, col, val, ao, staub); uebertrage(ob, o); uvum(ob, feld); fass.append(ob); ob.hide_render = True
-    ob = fass[0].copy(); ob.data = fass[0].data.copy(); sc.collection.objects.link(ob); nur(ob); mo = ob.modifiers.new('d', 'DECIMATE'); mo.ratio = teil; mo.use_collapse_triangulate = True; bpy.ops.object.modifier_apply(modifier='d'); ob.hide_render = True; netze[n] = [fass[0], ob, fass[1]]; print('STUECK', n, [sum(len(p.vertices) - 2 for p in q.data.polygons) for q in netze[n]], flush=True)
+    q0 = fass[0 if teil else 1]; ob = q0.copy(); ob.data = q0.data.copy(); sc.collection.objects.link(ob); nur(ob)   # teil 0: Schilder und Markisen aus losen Flächen gingen beim Vereinfachen kaputt, dort gilt die ferne Fassung schon in der Mitte
+    mo = ob.modifiers.new('d', 'DECIMATE'); mo.ratio = teil or 1; mo.use_collapse_triangulate = True; bpy.ops.object.modifier_apply(modifier='d'); ob.hide_render = True; netze[n] = [fass[0], ob, fass[1]]; print('STUECK', n, [sum(len(p.vertices) - 2 for p in q.data.polygons) for q in netze[n]], flush=True)
 for n in autos:
     N = platz[n][2]; obs = [AU.bau(n, k) for k in range(3)]; ob = obs[0]; col, val, staub = AU.male(n, N); halb = ob.copy(); halb.scale.x = -1; sc.collection.objects.link(halb); 
     for q in obs[1:]: q.hide_render = True
-    licht(64, False); ao = backe(ob, 'AO', N, N, 1); lege(n, col, val, ao, staub); bpy.data.objects.remove(halb)
+    licht(64, False); ao = backe(ob, 'AO', N, N, 1); ao = sys.modules['moebel_verkehr'].hell(n, ao) if BUCH == 'verkehr' else ao; lege(n, col, val, ao, staub); bpy.data.objects.remove(halb)
     for q in obs:   # zweite Hälfte spiegeln, sie teilt sich das Bild
         bm = bmesh.new(); bm.from_mesh(q.data); g = bmesh.ops.duplicate(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:]); vs = [e for e in g['geom'] if isinstance(e, bmesh.types.BMVert)]; fs = [e for e in g['geom'] if isinstance(e, bmesh.types.BMFace)]
         for v in vs: v.co.x *= -1
-        bmesh.ops.reverse_faces(bm, faces=fs); bmesh.ops.remove_doubles(bm, verts=[v for v in bm.verts if abs(v.co.x) < 1e-4], dist=1e-4); bm.to_mesh(q.data); bm.free(); q.data.set_sharp_from_angle(angle=math.radians(40)); uvum(q, n); q.hide_render = True
+        bmesh.ops.reverse_faces(bm, faces=fs); bmesh.ops.remove_doubles(bm, verts=[v for v in bm.verts if abs(v.co.x) < 1e-4], dist=1e-4); bm.to_mesh(q.data); bm.free(); BUCH == 'verkehr' and sys.modules['moebel_verkehr'].zusatz(n, q, obs.index(q)); q.data.set_sharp_from_angle(angle=math.radians(40)); uvum(q, n); q.hide_render = True
     netze[n] = obs; print('AUTO', n, [sum(len(p.vertices) - 2 for p in q.data.polygons) for q in obs], flush=True)
 
 # ---------- Schreiben ----------
@@ -105,15 +112,15 @@ for n, obs in netze.items():
     buch[n] = e
 # Erst alles unter einem anderen Namen schreiben, dann umbenennen, das Verzeichnis zuletzt: Wer die Welt gerade offen hat, bekommt nie eine halbe Datei
 neben = lambda n: os.path.join(OUT, 'neu-' + n)
-with open(neben('moebel.bin'), 'wb') as d: d.write(daten)
-L.write_webp(farbe, neben('moebel.webp'), 86); L.write_webp(L.resize(werte, BW // 2, BH // 2), neben('moebel.w.webp'), 84); L.write_webp(L.resize(farbe, BW // 2, BH // 2), neben('moebel.h.webp'), 84); L.write_webp(L.resize(werte, BW // 4, BH // 4), neben('moebel.wh.webp'), 82)
-with open(neben('moebel.json'), 'w', encoding='utf-8') as d: json.dump(dict(bytes=len(daten), gebaut='scripts/blender/moebel.py', lizenz='eigene Modelle; Texturen CC0 1.0', bild=[BW, BH], texturen=B.QUELLEN, netze=buch), d, ensure_ascii=False, separators=(',', ':'))
-for n in ('moebel.webp', 'moebel.w.webp', 'moebel.h.webp', 'moebel.wh.webp', 'moebel.bin', 'moebel.json'): os.replace(neben(n), os.path.join(OUT, n))
+with open(neben(BUCH + '.bin'), 'wb') as d: d.write(daten)
+L.write_webp(farbe, neben(BUCH + '.webp'), 86); L.write_webp(L.resize(werte, BW // 2, BH // 2), neben(BUCH + '.w.webp'), 84)
+with open(neben(BUCH + '.json'), 'w', encoding='utf-8') as d: json.dump(dict(bytes=len(daten), gebaut='scripts/blender/moebel.py', lizenz='eigene Modelle; Texturen CC0 1.0' + ('; Menschen: Microsoft Rocketbox, MIT (siehe ../rocketbox-LICENSE.txt)' if BUCH in ('strasse', 'kutsche', 'moped') else ''), bild=[BW, BH], texturen=B.QUELLEN, netze=buch), d, ensure_ascii=False, separators=(',', ':'))
+for n in (BUCH + e for e in ('.webp', '.w.webp', '.bin', '.json')): os.replace(neben(n), os.path.join(OUT, n))
 print('FERTIG', len(daten), 'Byte Netze,', sum(e[0]['m'] for e in buch.values()) // 3, 'Dreiecke nah', flush=True)
 
 # ---------- Vorschau ----------
 if SCHAU:
-    os.makedirs(SCHAU, exist_ok=True); grund.location.z = 0; pm = bpy.data.materials.new('schau'); pm.use_nodes = True; nt = pm.node_tree; b = nt.nodes['Principled BSDF']; t = nt.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(os.path.join(OUT, 'moebel.webp')); v = nt.nodes.new('ShaderNodeTexImage'); v.image = bpy.data.images.load(os.path.join(OUT, 'moebel.w.webp')); v.image.colorspace_settings.name = 'Non-Color'; s = nt.nodes.new('ShaderNodeSeparateColor'); mx = nt.nodes.new('ShaderNodeMixRGB'); mx.blend_type = 'MULTIPLY'; mx.inputs[0].default_value = 1; ad = nt.nodes.new('ShaderNodeMixRGB'); ad.blend_type = 'ADD'; ad.inputs[0].default_value = 1; aa = nt.nodes.new('ShaderNodeMixRGB'); aa.blend_type = 'MULTIPLY'; aa.inputs[0].default_value = .5; um = nt.nodes.new('ShaderNodeMath'); um.operation = 'SUBTRACT'; um.inputs[0].default_value = 1; ml = nt.nodes.new('ShaderNodeMath'); ml.operation = 'MULTIPLY'; ml.inputs[1].default_value = 1 / .75; t.image.alpha_mode = 'CHANNEL_PACKED'; oi = nt.nodes.new('ShaderNodeObjectInfo')
+    os.makedirs(SCHAU, exist_ok=True); grund.location.z = 0; pm = bpy.data.materials.new('schau'); pm.use_nodes = True; nt = pm.node_tree; b = nt.nodes['Principled BSDF']; t = nt.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(os.path.join(OUT, BUCH + '.webp')); v = nt.nodes.new('ShaderNodeTexImage'); v.image = bpy.data.images.load(os.path.join(OUT, BUCH + '.w.webp')); v.image.colorspace_settings.name = 'Non-Color'; s = nt.nodes.new('ShaderNodeSeparateColor'); mx = nt.nodes.new('ShaderNodeMixRGB'); mx.blend_type = 'MULTIPLY'; mx.inputs[0].default_value = 1; ad = nt.nodes.new('ShaderNodeMixRGB'); ad.blend_type = 'ADD'; ad.inputs[0].default_value = 1; aa = nt.nodes.new('ShaderNodeMixRGB'); aa.blend_type = 'MULTIPLY'; aa.inputs[0].default_value = .5; um = nt.nodes.new('ShaderNodeMath'); um.operation = 'SUBTRACT'; um.inputs[0].default_value = 1; ml = nt.nodes.new('ShaderNodeMath'); ml.operation = 'MULTIPLY'; ml.inputs[1].default_value = 1 / .75; t.image.alpha_mode = 'CHANNEL_PACKED'; oi = nt.nodes.new('ShaderNodeObjectInfo')
     for a, c in ((v.outputs[0], s.inputs[0]), (t.outputs[1], um.inputs[1]), (um.outputs[0], ml.inputs[0]), (ml.outputs[0], mx.inputs[1]), (oi.outputs['Color'], mx.inputs[2]), (t.outputs[0], ad.inputs[1]), (mx.outputs[0], ad.inputs[2]), (ad.outputs[0], aa.inputs[1]), (s.outputs[0], aa.inputs[2]), (aa.outputs[0], b.inputs['Base Color']), (s.outputs[1], b.inputs['Roughness']), (s.outputs[2], b.inputs['Metallic'])): nt.links.new(a, c)
     uvm = nt.nodes.new('ShaderNodeUVMap'); ma = nt.nodes.new('ShaderNodeMapping'); ma.inputs['Scale'].default_value = (1, -1, 1); ma.inputs['Location'].default_value = (0, 1, 0); nt.links.new(uvm.outputs[0], ma.inputs[0]); nt.links.new(ma.outputs[0], t.inputs[0]); nt.links.new(ma.outputs[0], v.inputs[0])
     gm = bpy.data.materials.new('grund'); gm.use_nodes = True; gm.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (.32, .31, .3, 1); grund.data.materials.append(gm); grund.scale = (9, 9, 1)
@@ -121,10 +128,11 @@ if SCHAU:
     so = bpy.data.objects.new('sonne', bpy.data.lights.new('sonne', 'SUN')); so.data.energy = 3.2; so.data.angle = .01; so.rotation_euler = Vector((.45, -.6, .66)).to_track_quat('Z', 'Y').to_euler(); sc.collection.objects.link(so); cam = bpy.data.objects.new('kamera', bpy.data.cameras.new('kamera')); sc.collection.objects.link(cam); sc.camera = cam; sc.cycles.samples = 40; sc.cycles.use_denoising = True; sc.render.resolution_x, sc.render.resolution_y = 1800, 900; sc.view_settings.view_transform = 'Standard'; sc.view_settings.exposure = .5
     T0 = dict(hocker=(.02, .12, .5), lampions=(.55, .015, .01), zweige=(.55, .015, .01), laterne_krone=(.047, .018, .016), amsterdammer=(.078, .012, .013), haengelampe=(.023, .026, .027), lastenrad=(.024, .026, .03), rad_frei=(.009, .009, .01), laterne_alt=(.03, .06, .045), eimer=(.05, .09, .07), poller=(.03, .032, .035), bank=(.32, .19, .1), auto_klein=(.35, .02, .02), auto_kombi=(.3, .33, .36), auto_stufe=(.03, .06, .15), auto_hoch=(.09, .13, .1), boot_offen=(.03, .09, .22), boot_plane=(.35, .05, .03), boot_ruder=(.03, .07, .05), hausboot=(.1, .16, .13), transporter=(.9, .9, .9), kei=(.75, .8, .72), roller=(.5, .05, .04), rad=(.02, .05, .12), topf=(.7, .04, .06), kasten=(1, 1, 1), cafe=(.45, .04, .03), cafe_schirm=(.82, .76, .62), briefkasten=(.85, .5, .01), automat=(.75, .75, .75), stand=(.5, .05, .03), palina=(.05, .12, .4), hydrant=(.6, .04, .03))
     alle = namen + autos; gr = [['laterne_alt', 'laterne_krone', 'laterne_mast', 'laterne_holz', 'mast_beton', 'mast_trafo', 'mast_knaeuel', 'mast_holz', 'mast_dose'], ['bank', 'bank_stein', 'eimer', 'poller', 'amsterdammer', 'briefkasten', 'topf', 'kasten', 'tonkrug'], ['rad', 'rad_frei', 'lastenrad', 'roller', 'buegel', 'hydrant', 'schaltkasten', 'automat', 'kisten'], ['hocker', 'auslage', 'cafe', 'cafe_schirm', 'stand', 'haltestelle'], ['bricola', 'palina', 'brunnen', 'trog', 'wegkreuz', 'heuballen'], autos, list(BO.STUECKE), ['haengelampe', 'lampions', 'zweige', 'tafel']]
+    if BUCH != 'moebel': gr = MS.GRUPPEN; T0.update(MS.TON)
     for gi, g in enumerate(gr):
         g = [n for n in g if n in alle]
         if not g: continue
-        for fern in ((0, 1, 2) if gi in (2, 5) and not NUR else (0,)):
+        for fern in ((0, 1, 2) if gi in (2, 5) and not NUR or BUCH in ('kutsche', 'moped') else (0,)):
             x = 0; hoch = 0; zeig = []
             for n in g: ob = netze[n][fern].copy(); ob.data = ob.data.copy(); ob.data.materials.clear(); ob.data.materials.append(pm); ob.color = (*T0.get(n, (1, 1, 1)), 1); sc.collection.objects.link(ob); ob.hide_render = False; ob.hide_set(False); b0 = [min(v.co[k] for v in ob.data.vertices) for k in range(3)]; b1 = [max(v.co[k] for v in ob.data.vertices) for k in range(3)]; dr = math.radians(35 if n not in ('laterne_mast', 'automat', 'haltestelle', 'stand') else 20); br = (b1[0] - b0[0]) * math.cos(dr) + (b1[1] - b0[1]) * math.sin(dr); ob.rotation_euler.z = dr; x += br / 2 + .25; auf = 1. - b0[2] if n in ('haengelampe', 'lampions', 'zweige', 'tafel') else 0; b1[2] += auf; ob.location = (x, 0, auf); x += br / 2 + .15; hoch = max(hoch, b1[2]); zeig.append(ob)
             for ob in zeig: me = ob.data; me.uv_layers.active.data; 

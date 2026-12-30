@@ -46,6 +46,15 @@ function stahl(fein: number, ton = '#3a4145'): Flat {
   const B = 2, H = 1, Z = zeichner(B, H), C = rgb(ton), h = B / 2; Z.kiste([-h, H - .05, -.03], [h, H, .03], C, fein > 1 ? 'zZY' : 'zZYy'); Z.kiste([-h, .1, -.015], [h, .13, .015], C, fein > 1 ? 'zZ' : 'zZYy'); Z.kiste([-h, 0, -.03], [-h + .05, H - .05, .03], C, 'xXzZ');
   const n = [17, 8, 0][fein], d = [.01, .012, 0][fein]; for (let i = 0; i < n; i++) { const x = -h + .05 + (B - .05) * (i + 1) / (n + 1); Z.kiste([x - d, .13, -d], [x + d, H - .05, d], C, 'xXzZ'); } return Z.fertig();
 }
+/** Brüstung der Engelsbrücke in Rom: gedrungene Pfosten und schwere Deckplatte aus Travertin, in den Öffnungen ein geschmiedetes Rautengitter. 2,1 m breit, 1,04 m hoch */
+function travertin(fein: number): Flat {
+  const B = 2.1, H = 1.04, Z = zeichner(B, H), C = rgb('#d2c5aa'), D = rgb('#b9ab8f'), HELL = rgb('#ddd2ba'), E = rgb('#2f3230'), h = B / 2, p = .4, T = .2, u = .17, o = H - .2, S = fein > 1 ? 'zZ' : 'zZY';
+  Z.kiste([-h, 0, -T - .02], [h, u, T + .02], D, 'zZY'); Z.kiste([-h, o, -T - .07], [h, H, T + .07], HELL, 'zZYy');
+  for (const [a, b] of [[-h, -h + p], [h - p, h]]) { Z.kiste([a, u, -T], [b, o, T], C, 'xXzZ'); if (fein < 2) { Z.kiste([a, u, -T - .05], [b + (a < 0 ? .05 : 0), u + .12, T + .05], C, S + 'xX'); Z.kiste([a - (a < 0 ? 0 : .05), o - .1, -T - .04], [b + (a < 0 ? .05 : 0), o, T + .04], C, 'zZyxX'); } }
+  const w = h - p, n = [7, 4, 0][fein], d = o - u; if (!n) { Z.kiste([-w, u + d * .46, -.02], [w, u + d * .54, .02], E, 'zZ'); for (const x of [-.36, 0, .36]) Z.kiste([x - .02, u, -.02], [x + .02, o, .02], E, 'zZ'); return Z.fertig(); }
+  for (let i = 0; i <= n; i++) for (const s of [-1, 1]) { /* schräge Stäbe, an den Rändern der Öffnung gekappt */ const m = -w + 2 * w * i / n, x0 = m - s * d / 2, x1 = m + s * d / 2, a = Math.max(-w, Math.min(w, x0)), b = Math.max(-w, Math.min(w, x1)); if (Math.abs(a - b) < .02) continue; Z.rohr([[a, u + (a - x0) * s, 0], [b, u + (b - x0) * s, 0]], .014, fein ? 3 : 4, E); }
+  return Z.fertig();
+}
 /** Brüstung der Tower Bridge: blauer Rahmen, weiße Platte mit zwei Vierpässen, daneben ein schmaler Pfosten mit roter Nische. 2,2 m breit, 1,12 m hoch */
 function tower(fein: number): Flat {
   const B = 2.2, H = 1.12, Z = zeichner(B, H), BL = rgb('#2f5e92'), DU = rgb('#234b78'), WE = rgb('#dcdcd8'), GR = rgb('#a9adb0'), RO = rgb('#c01812'), h = B / 2, p = -h + .46, T = .07;
@@ -104,4 +113,11 @@ export const umrissVon = (n: string): (() => Flat) | null => FERN[n] ?? (n.start
 
 /** Bis zu diesem Abstand in Metern gilt die feine, die mittlere und die grobe Form, je Grafikstufe, dahinter der Umriss. Vom Geländer gibt es keinen, dort bleibt die grobe Form */
 export const WEIT: Record<'figur' | 'lampe' | 'reihe', readonly (readonly [number, number, number])[]> = { figur: [[0, 0, 18], [0, 0, 60], [0, 38, 110], [26, 80, 170]], lampe: [[0, 0, 20], [0, 18, 60], [0, 45, 120], [26, 90, 180]], reihe: [[0, 0, 0], [0, 14, 50], [0, 40, 110], [20, 60, 170]] };
-export const FORMEN: Record<string, (fein: number) => Flat> = { guss, stahl, stahl_hell: f => stahl(f, '#8d978a'), tower, gitter_tuerkis: f => stahl(f, '#4a95ab'), schloesser, schwelle, lampe_schinkel: schinkel, lampe_doppel: doppel, lampe_gas: gas };
+/** Grüner Parkstuhl aus Rundstahl mit Latten (Tuilerien, Luxembourg), Blick nach +z. tief: die Liege mit schräger Lehne */
+function parkstuhl(fein: number, tief: boolean): Flat {
+  const Z = zeichner(), C = rgb('#5b7a63'), D = rgb('#486250'), n = fein ? 3 : 5, s = tief ? .34 : .44, h = tief ? .84 : .86, B = .24, vz = .24, hz = -.2, lz = tief ? -.52 : -.34; if (fein > 1) { Z.kiste([-B, s - .02, hz], [B, s, vz], C, 'yYzZ'); Z.netz(1, 1, (u, v) => [(u - .5) * 2 * B, s + (h - s) * v, hz + (lz - hz) * v], [0, 0, 1], C); Z.netz(1, 1, (u, v) => [(.5 - u) * 2 * B, s + (h - s) * v, hz + (lz - hz) * v - .01], [0, 0, -1], C); return Z.fertig(); }
+  for (const x of [-B, B]) { Z.rohr([[x, 0, vz + .03], [x, s, vz], [x, s, hz], [x, h, lz]], .014, n, D); Z.rohr([[x, 0, hz - .16], [x, s, hz + .04]], .014, n, D); /* Armlehne */ Z.rohr([[x, s, vz - .03], [x * 1.12, s + .2, vz - .05], [x * 1.12, s + .22, hz + (lz - hz) * .45]], .013, n, D); }
+  const L = fein ? 4 : 8; for (let i = 0; i < L; i++) { const z = hz + (vz - hz) * (i + .5) / L, d = (vz - hz) / L * .38; Z.kiste([-B, s - .008, z - d], [B, s + .008, z + d], C, fein ? 'Yz' : 'yYzZ'); } const K = fein ? 3 : 6; for (let i = 0; i < K; i++) { const t = (i + 1) / (K + .2), y = s + (h - s) * t, z = hz + (lz - hz) * t, d = (h - s) / K * .34; Z.kiste([-B, y - d, z - .008], [B, y + d, z + .008], C, 'zZ'); }
+  return Z.fertig();
+}
+export const FORMEN: Record<string, (fein: number) => Flat> = { travertin, parkstuhl: f => parkstuhl(f, false), parkliege: f => parkstuhl(f, true), guss, stahl, stahl_hell: f => stahl(f, '#8d978a'), tower, gitter_tuerkis: f => stahl(f, '#4a95ab'), schloesser, schwelle, lampe_schinkel: schinkel, lampe_doppel: doppel, lampe_gas: gas };

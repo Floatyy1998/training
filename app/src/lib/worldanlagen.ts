@@ -12,7 +12,7 @@ const ANLAGEN: { name: string; ring: [number, number][] }[] = [
 const STADTKRAM = new Set((['bank', 'bank_stein', 'eimer', 'rad', 'auto_klein', 'auto_kombi', 'transporter', 'kei', 'roller', 'kasten', 'cafe', 'cafe_schirm', 'briefkasten', 'haltestelle', 'mast_beton', 'mast_holz', 'automat', 'stand', 'schaltkasten', 'hydrant', 'buegel', 'auto_stufe', 'auto_hoch', 'rad_frei', 'lastenrad', 'amsterdammer', 'hocker', 'auslage', 'mensch', 'taube'] as const).map(n => MOEBEL.indexOf(n)));
 
 /** Gegenden, deren Gärten und Parkwege aus feinem gewalztem Kies sind: Paris mit Umland (Tuilerien, Luxembourg, Versailles) */
-export const feinkies = (lat: number, lon: number) => lat > 48.75 && lat < 48.95 && lon > 2.05 && lon < 2.5;
+export const feinkies = (lat: number, lon: number) => lat > 48.75 && lat < 48.95 && lon > 2.05 && lon < 2.5 || /* Kern: Retiro */ lat > 40.4085 && lat < 40.42 && lon > -3.6885 && lon < -3.6775;
 
 /** Was an einer Stelle der Kachel (x0 bis x1, z0 bis z1 in Metern) nicht stehen darf */
 export function sperre(f: Frame, x0: number, z0: number, x1: number, z1: number, /** Grund der Wahrzeichen an dieser Stelle? */ grund: (x: number, z: number) => boolean) {
@@ -21,7 +21,7 @@ export function sperre(f: Frame, x0: number, z0: number, x1: number, z1: number,
 }
 
 /** Ein Park in der Stadt: Umrisse (Außenring und Löcher) in Metern in der Kachel */
-export type Stadtpark = { ringe: [number, number][][]; k: [number, number, number, number]; /** Seine Wege sind überwiegend Kies oder Sand */ kies: boolean; /** Formaler Garten: Rasen und Beete sind einzeln eingetragen, der Rest sind Baumfelder auf Kies */ formal: boolean; /** Richtung der Achsen, Kosinus und Sinus */ achse: [number, number] };
+export type Stadtpark = { ringe: [number, number][][]; k: [number, number, number, number]; /** Seine Wege sind überwiegend Kies oder Sand */ kies: boolean; /** Formaler Garten: Rasen und Beete sind einzeln eingetragen, der Rest sind Baumfelder auf Kies */ formal: boolean; /** Kern: festgetretener Sand zwischen sehr vielen einzeln eingetragenen Rasenbeeten (Retiro in Madrid) */ sandig?: boolean; /** Richtung der Achsen, Kosinus und Sinus */ achse: [number, number] };
 type Pt = [number, number]; type Teil = { /** Umrisse, der erste außen */ r: Pt[][]; unter: string };
 const inhalt = (r: Pt[]) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return Math.abs(a) / 2; }, imRing = (r: Pt[], x: number, z: number) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > z !== r[j][1] > z && x < (r[j][0] - r[i][0]) * (z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
 export const imPark = (p: Stadtpark, x: number, z: number) => x > p.k[0] && x < p.k[2] && z > p.k[1] && z < p.k[3] && p.ringe.reduce((c, r) => c !== imRing(r, x, z), false);
@@ -39,7 +39,7 @@ export function stadtparks(gruen: Teil[], haeuser: { x: number; z: number; f: nu
       for (let i = 0; i + 3 < n; i += 2) { const ex = q[i + 2] - q[i], ez = q[i + 3] - q[i + 1], l = Math.hypot(ex, ez); if (l < .5 || !imPark(p, q[i] + ex / 2, q[i + 1] + ez / 2)) continue; if (!w.flaeche) { if (w.lose) lose += l; else if (w.fest) fest += l; } const t = Math.atan2(ez, ex) * 4; c4 += Math.cos(t) * l; s4 += Math.sin(t) * l; lang += l; } }
     p.kies = lose > (rand ? 40 : 150) && lose > fest; const t = Math.atan2(s4, c4) / 4; p.achse = [Math.cos(t), Math.sin(t)];
     /* Formal: Die Wege folgen zwei Richtungen, und Rasen oder Beete liegen als eigene Flächen darin */ let beete = 0, zahl = 0; for (const q of gruen) if (/^(grass|flowerbed)$/.test(q.unter)) { let mx = 0, mz = 0; for (const [x, z] of q.r[0]) { mx += x / q.r[0].length; mz += z / q.r[0].length; } if (imPark(p, mx, mz)) { beete += inhalt(q.r[0]); zahl++; } }
-    p.formal = p.kies && platz > 1 && zahl > 3 && beete > F * .06 && beete < F * .6 && Math.hypot(c4, s4) > lang * .45; out.push(p); }
+    p.formal = p.kies && platz > 1 && zahl > 3 && beete > F * .06 && beete < F * .6 && Math.hypot(c4, s4) > lang * .45; p.sandig = p.kies && !p.formal && zahl > 40 && beete > F * .2; out.push(p); }
   return out;
 }
 /** Größter Umriss in m², der im Park ein Pavillon oder Kiosk ist, wenn die Karte weder Höhe noch Zweck kennt */ export const PAVILLON_BIS = 260;

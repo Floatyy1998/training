@@ -11,7 +11,7 @@ from mark_dresden import stufe  # noqa: E402
 from mark_schloss import klotz  # noqa: E402
 from mark_hafen import rumpf, linie, stab, reling  # noqa: E402
 
-LAT, LON, HOCH = 53.545316, 9.96665, 8.                          # wie der Weg am Turm
+LAT, LON, HOCH = 53.545316, 9.96665, 6.65                         # Kern: wie der Weg der Strecke elbufer auf der Promenade. Vorher 8 (Weg am Turm, dort beginnt sie nicht mehr): Der Läufer lief 1,3 m unter dem Pflaster
 WASSER = 3.4                                                       # Höhe der Elbe in der Welt vor dem Haus
 ZW = WASSER - HOCH                                                 # Wasserspiegel
 ZP = ZW + 1.7                                                      # Deck des Pontons
@@ -457,7 +457,7 @@ def tunnel(B, c):
 
 
 # Kante der Promenade über dem Wasser, von West nach Ost
-KAI = [(-60., 40.), (-19., 38.), (24., 30.), (60., 25.6), (100., 21.), (150., 15.6), (207., 11.2), (222., 10.6)]
+KAI = [(-60., 40.), (-19., 38.), (-3.6, 35.13), (3.4, 33.83), (24., 30.), (60., 25.6), (100., 21.), (150., 15.6), (207., 11.2), (222., 10.6)]
 PONTON = [(-120., 20.), (-39., 13.), (2., 10.), (5., 9.), (119., 0.), (124., -1.), (225., -9.), (238., -10.)]        # Landseite
 FRONT = [(-120., 4.), (-23., -6.), (26., -10.), (88., -16.), (144., -21.), (176., -23.), (211., -27.), (238., -28.)]  # Wasserseite
 BRUECKEN = [((214., 12.5), (212.6, -9.)), ((147.4, 16.2), (145., -3.)), ((97.6, 21.6), (96., 1.6)), ((28., 30.2), (27., 7.5)), ((-19., 38.6), (-22., 11.6))]
@@ -469,8 +469,15 @@ def promenade(B):
     haus = [(-60., 48.), (-19., 48.), (24., 34.4), (60., 33.), (100., 29.5), (150., 25.2), (207., 20.3), (222., 19.4)]
     for a, b in ((KAI[-1], haus[-1]), (haus[0], KAI[0])):          # Stirnseiten der Promenade
         B.q([(*a, ZW - 1.5), (*b, ZW - 1.5), (*b, 0.), (*a, 0.)], 'beton')
+    haus[2:2] = [(-3.6, 43.13), (3.4, 40.92)]                      # wie KAI: dort geht die Strecke durch
     for i, (a, b) in enumerate(zip(KAI, KAI[1:])):
         B.q([(*a, 0.), (*b, 0.), (*haus[i + 1], 0.), (*haus[i], 0.)], 'pflaster')
+        if i == 2:                                                  # Kern: offenes Tor in der Flutschutzmauer
+            B.q([(*a, ZW - 1.5), (*b, ZW - 1.5), (*b, 0.), (*a, 0.)], 'beton')
+            for (p, s) in ((a, 1), (b, -1)):
+                q = (p[0] + .073 * 1., p[1] + .393)
+                B.q([(*p, 0.), (*q, 0.), (*q, .9), (*p, .9)][::s], 'beton')
+            continue
         P, l = B.lage(a, b), math.dist(a, b)
         B.q([P(0, ZW - 1.5, 0), P(l, ZW - 1.5, 0), P(l, .9, 0), P(0, .9, 0)], 'beton')
         if st == 2:
@@ -504,7 +511,8 @@ def pontons(B):
     for x, s in ((xs[0], 1), (xs[-1], -1)):
         B.q([(x, land(x), ZW - .6), (x, front(x), ZW - .6), (x, front(x), ZP), (x, land(x), ZP)][::s], 'teer')
     # Ladenzeilen zwischen den Brücken: Glas und Läden im Schatten, Dach mit heller Kante
-    for x0, x1 in ((-112., -32.), (-12., 17.), (37., 86.), (106., 135.), (155., 202.)):
+    # Kern: Lücke bei x = -0,7, dort läuft die Strecke elbufer über den Ponton
+    for x0, x1 in ((-112., -32.), (-12., -4.), (2.6, 17.), (37., 86.), (106., 135.), (155., 202.)):
         n = max(1, round((x1 - x0) / 26.)) if st < 2 else 1
         for i in range(n):
             a, b = x0 + (x1 - x0) * i / n + .25, x0 + (x1 - x0) * (i + 1) / n - .25
@@ -561,7 +569,7 @@ def bruecke(B, a, b):
             if st == 0:
                 stab(B, f(0, s * w, 1.05), f(l, s * w, 1.05), .05, .05, 'stahl', 4)
                 k = [f(0, s * (w - .05), .15), f(l, s * (w - .05), .15), f(l, s * (w - .05), .95), f(0, s * (w - .05), .95)]
-                B.q(k, 'gitter', [(0, 0), (6, 0), (6, 1), (0, 1)])
+                B.q(k, 'gitter', [(0, 0), (l, 0), (l, 1), (0, 1)])
     # Glasdach: Trapez, zur Wasserseite ansteigend
     d = lambda q, v, z: (b[0] + q, b[1] + v, z)
     o = [d(-6.5, 3.5, ZP + 6.0), d(6.5, 3.5, ZP + 6.0), d(11., -9., ZP + 7.6), d(-11., -9., ZP + 7.6)]
@@ -639,7 +647,7 @@ def landung(lib, aus):
     F('rahmen', (.70, .69, .63)); F('weiss', (.74, .75, .74), .45); F('dunkel', (.022, .021, .020), .8); F('eisen', (.030, .032, .034), .5); F('braun', (.060, .036, .026), .35)
     F('stahl', (.36, .38, .38), .5); F('segel', (.66, .64, .58)); F('blech', (.44, .45, .44), .55); F('teer', (.028, .026, .025), .8); F('rost', (.13, .055, .030), .9, schmutz=.5, var=.2, streifen=.4)
     F('glasdach', (.26, .32, .30), .2); F('platte', (.24, .23, .21), .9, dichte=.3); F('blau', (.045, .20, .46), .4); F('rot', (.30, .025, .03), .6); F('gelb', (.70, .46, .03), .5); F('gruenlack', (.02, .15, .10), .4)
-    M.foto('gitter', 'eu_glatt', 4.8, einfarbig=True, gitter=(10, 1., .5, .06), dichte=.4, hell=.2, farbe=(.95, 1., 1.), schmutz=.2, var=.05, streifen=0, patina=0, kante=0)
+    M.foto('gitter', 'eu_glatt', 4.8, einfarbig=True, gitter=(3, .13, .042, .07), dichte=.4, hell=.2, farbe=(.95, 1., 1.), schmutz=.2, var=.05, streifen=0, patina=0, kante=0)
     for st in (0, 1, 2):
         B = Barock(M, 'landung%d' % st, st, [])
         pavillon(B, 19.5, 36.)
@@ -671,6 +679,7 @@ def landung(lib, aus):
     w = weltpunkt(LAT, LON, 0.)
     wr = lambda r: [w(*p) for p in r]
     M.fertig(LAT, LON, 0., wikidata='Q2322102', name_lokal='St. Pauli-Landungsbrücken', sicht=5000, hoehe=HOCH,
+             eben=dict(ring=wr([(-60., 40.), (-19., 38.), (24., 30.), (60., 25.6), (100., 21.), (150., 15.6), (207., 11.2), (222., 10.6), (222., 19.4), (207., 20.3), (150., 25.2), (100., 29.5), (60., 33.), (24., 34.4), (-19., 48.), (-60., 48.)]), hoehe=HOCH + .02, rand=2, saum=25),
              grund=wr([(-125., 0.), (-23., -8.), (88., -18.), (211., -29.), (241., -30.), (241., -8.), (224., 10.), (221.5, 19.), (228., 37.), (228., 46.5), (18., 47.), (17., 60.), (14., 66.), (4., 79.), (-10., 79.), (-21., 67.), (-21., 40.), (-125., 24.)]))
 
 

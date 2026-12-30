@@ -16,7 +16,7 @@ export type Art = 'lama' | 'alpaka' | 'giraffe' | 'elefant' | 'kuh' | 'schaf' | 
 /** Fellzeichnung aus zwei Farben. Jedes Tier bekommt aus seinem seed eine eigene Verteilung: gedreht, gespiegelt, größer oder kleiner. scheck: große Flecken. socken: Gesicht, Halsvorderseite und Beine in der zweiten Farbe. kopf: Kopf und Hals. sattel: Fleck auf dem Rücken. tupfen: kleine Flecken. wild: Bauch und Innenseite der Beine */
 /** Fellzeichnung aus zwei Farben. maske: dunkles Gesicht. blesse: weißes Gesicht, je nach form mit Halsstreif oder weißen Beinen. vorn, hinten: Vorhand oder Hinterhand in der zweiten Farbe. wild: heller Bauch und helle Kehle. kappe: dunkler Scheitel und Nacken. flecken: helles Maul und verstreute helle Flecken */
 export type Zeichnung = { art: 'maske' | 'blesse' | 'vorn' | 'hinten' | 'wild' | 'kappe' | 'flecken'; /** Bilddatei der zweiten Farbe */ zweit: string; /** Spielart der Zeichnung, 0 bis 1 */ form?: number };
-export type Variante = { id: string; name: string; /** Bilddatei mit Farbe oder Fellzeichnung */ farbe: string; /** Zeichnung in einer zweiten Farbe über farbe */ muster?: Zeichnung; /** Zubehör, das diese Variante von sich aus trägt */ zubehoer?: string[]; /** Wie oft sie in Herden vorkommt, 1 = üblich, 0 = nur auf Wunsch */ haeufig?: number };
+export type Variante = { id: string; name: string; /** Bilddatei mit Farbe oder Fellzeichnung */ farbe: string; /** Zeichnung in einer zweiten Farbe über farbe */ muster?: Zeichnung; /** Das Farbbild enthält eine fertig gemalte Zeichnung */ gemalt?: boolean; /** Zubehör, das diese Variante von sich aus trägt */ zubehoer?: string[]; /** Wie oft sie in Herden vorkommt, 1 = üblich, 0 = nur auf Wunsch */ haeufig?: number };
 /** Inhalt von public/models/tiere/<art>.json */
 export type TierPlan = {
   art: string; name: string; glb: string;
@@ -30,7 +30,7 @@ export type TierPlan = {
   texturen: { normal?: string; orm?: string; locken?: string };
   /** Es gibt zu jedem Bild eine halb so große Fassung <name>.h.webp für schwache Geräte */ halb?: boolean;
   /** Fell aus Schalen. laenge: Meter bei COLOR_0 Rot = 1. dichte: wie oft sich das Haarmuster über die ganze Textur wiederholt. schichten: Anzahl bei Stufe 2 und 3 */
-  fell?: { laenge: number; dichte: number; schichten?: [number, number]; schwer?: number; wolle?: number; kraus?: number; /** So viele verfilzte Locken liegen bei voller Wolle über dem Vlies */ zotten?: number };
+  fell?: { laenge: number; dichte: number; schichten?: [number, number]; schwer?: number; wolle?: number; kraus?: number; /** So viele verfilzte Locken liegen bei voller Wolle über dem Vlies */ zotten?: number; /** Feine Wolle (Lama): Locken aus dünnen gewellten Haaren in jeder Wolllänge, wenige Schalen darunter, Zeichnungen fertig gemalt */ fein?: number };
   rauh?: number;
   gang: GangPlan; /** Übersicht: Dauer einer Schrittfolge und übliches Tempo */ gaenge: Record<string, { dauer: number; v?: number }>;
   /** Punkte zum Festmachen: halfter, halsband, sattel … versatz: vom Knochen aus in Metern, in den Achsen des stehenden Tiers */
@@ -106,7 +106,11 @@ vMO = vec4(position / uLeib.x, aZone.x); vMR = vec4(normal, aZone.y - aZone.z); 
 #endif
 tWo = tierWolle(vMO.y, vMO.z, vMO.w, vMR.w, aMuster); vWolle = tWo;
 #ifdef LOCKEN
+#if defined(FEIN) && defined(ZOTTEN)
+transformed = (tM * vec4(mix(aRuh, position, clamp(tWo * 1.05, .3, 1.)), 1.)).xyz;
+#else
 transformed = (tM * vec4(position, 1.)).xyz;
+#endif
 #ifdef ZOTTEN
 vZot = vec2(fract(sin(dot(aRuh, vec3(127.1, 311.7, 74.7))) * 43758.5453), 1.); // jede Locke bekommt einen eigenen Ton
 #endif
@@ -191,12 +195,17 @@ float tierMuster(vec3 p, vec3 n, float bein, float hk, vec4 M, float haar, float
 }
 // Kein Fell ist in sich einfarbig: wolkig ungleich über den Körper, Bauch, Keulen und Läufe vom Schmutz gelblich grau, der Rücken von der Sonne ausgeblichen,
 // jede Strähne an der Wurzel dunkler und an der Spitze rötlich heller, das kurze glatte Haar an Gesicht und Läufen etwas matter als die Wolle. spitze: 0 Wurzel, 1 Spitze. lang: Felllänge in m
+#ifdef FEIN
+#define TON .35
+#else
+#define TON 1.
+#endif
 vec3 tierTon(vec3 f, vec3 p, vec3 n, float bein, float hk, float sd, float spitze, float lang) {
   float hell = smoothstep(.10, .55, dot(f, vec3(.3, .6, .1))), s1 = fract(sd * 17.31 + .43), s2 = fract(sd * 23.71 + .17); vec3 d = MSCHIEF * p * 3.1 + sd * 53.; float wolk = mn(d) * .6 + mn(d * 2.7 + 5.) * .4, rumpf = (1. - bein) * (1. - smoothstep(.05, .2, hk));
   float bauch = (1. - smoothstep(.5, .72, p.y)) * smoothstep(-.2, .5, -n.y) * rumpf, keule = (1. - smoothstep(-.5, -.3, p.z)) * (1. - smoothstep(.6, .95, p.y)) * rumpf, laeufe = bein * (1. - smoothstep(.1, .45, p.y));
   float schmutz = clamp(max(max(bauch, keule * .8), laeufe * .7) * (.45 + .9 * wolk), 0., 1.) * mix(.5, 1., s1), oben = smoothstep(.2, .85, n.y) * rumpf;
-  f *= mix(.84 + .32 * wolk, .95 + .10 * wolk, hell) * (1. + .30 * hell * (1. - schmutz)); f = mix(f, f * vec3(.80, .74, .62), schmutz * mix(.25, .6, hell)); f = mix(f, f * vec3(1.28, 1.12, .88) + vec3(.035, .02, .008), oben * (1. - hell) * mix(.4, .85, s2));
-  f *= mix(vec3(1.), mix(vec3(.84, .87, .93), vec3(1.20, 1.05, .85), spitze), (1. - hell) * smoothstep(.02, .10, lang));
+  f *= mix(.84 + .32 * wolk, .95 + .10 * wolk, hell) * (1. + .30 * hell * (1. - schmutz)); f = mix(f, f * vec3(.80, .74, .62), schmutz * mix(.25, .6, hell)); f = mix(f, f * vec3(1.28, 1.12, .88) + vec3(.035, .02, .008), oben * (1. - hell) * mix(.4, .85, s2) * TON);
+  f *= mix(vec3(1.), mix(vec3(.84, .87, .93), mix(vec3(1.08, 1.02, .96), vec3(1.20, 1.05, .85), TON), spitze), (1. - hell) * smoothstep(.02, .10, lang));
   float kurz = 1. - smoothstep(.012, .04, lang), l = dot(f, vec3(.3, .6, .1)); return mix(f, mix(vec3(l), f, .72) * mix(.90, .97, hell), kurz * .8);
 }
 #endif
@@ -209,12 +218,22 @@ const FMAP = `#ifdef BUNT
 diffuseColor.rgb *= mix(vBunt.rgb, uBand * (.55 + .9 * vBunt.r), vBunt.a);
 vec2 gw = vTUv * 2600.; diffuseColor.rgb *= 1. + (1. - smoothstep(.7, 2.4, max(fwidth(gw.x), fwidth(gw.y)))) * .24 * sin(gw.x) * sin(gw.y); if (vTUv.y > .005) diffuseColor.rgb *= .84 + .32 * texture2D(uHaar, vTUv * vec2(22., 60.)).g * texture2D(uHaar, vTUv * 7. + .3).b * 2.; // Gewebe: die UV der Riemen sind Meter, dazu leicht ungleiche Färbung
 #else
+#if defined(FEIN) && defined(SCHALE)
+vec3 tierF = texture(uFarbe, vec3(vTUv + (vec2(texture2D(uHaar, vTUv * uHaarW.x * vec2(.9, .4)).g, texture2D(uHaar, vTUv * uHaarW.x * vec2(.8, .33) + .5).g) - .5) * vec2(.0025, .007) * smoothstep(.02, .2, vFellL), vTier.y)).rgb; // jedes Haar trägt die Farbe seiner Wurzel: Farbgrenzen verzahnen sich Strähne für Strähne
+#else
 vec3 tierF = texture(uFarbe, vec3(vTUv, vTier.y)).rgb;
+#endif
 #ifdef MUSTER
 { vec3 mp = vMO.xyz, mq = normalize(vMR.xyz); float mB = vMO.w, mK = vMR.w;
 if (vMuster.x > .5) tierF = mix(tierF, texture(uFarbe, vec3(vTUv, floor(vMuster.y + .01))).rgb, tierMuster(mp, mq, mB, mK, vMuster, texture2D(uHaar, vTUv * uHaarW.x * vec2(.9, .26)).r, vFellL));
 #ifdef LOCKEN
-tierF = tierTon(tierF, mp, mq, mB, mK, vMuster.z, vKarte.y, .1); tierF *= mix(1., (.90 + .20 * vZot.x) * mix(.72, 1.06, smoothstep(0., .5, vKarte.y)), vZot.y); // volle Wolle: jede Locke in etwas anderem Ton, an der Wurzel liegt sie im Schatten der Nachbarn
+tierF = tierTon(tierF, mp, mq, mB, mK, vMuster.z, vKarte.y, .1); 
+#ifdef FEIN
+tierF *= mix(1., (.95 + .10 * vZot.x) * mix(.80, 1.05, smoothstep(0., .45, vKarte.y)), vZot.y);
+#else
+tierF *= mix(1., (.90 + .20 * vZot.x) * mix(.72, 1.06, smoothstep(0., .5, vKarte.y)), vZot.y);
+#endif
+ // volle Wolle: jede Locke in etwas anderem Ton, an der Wurzel liegt sie im Schatten der Nachbarn
 #else
 tierF = tierTon(tierF, mp, mq, mB, mK, vMuster.z, vTier.z, vFellL * uFell.x);
 #endif
@@ -222,12 +241,21 @@ tierF = tierTon(tierF, mp, mq, mB, mK, vMuster.z, vTier.z, vFellL * uFell.x);
 #endif
 #ifdef LOCKEN
 vec4 lk = tierLk(); float deck = clamp((lk.a - .42) / max(fwidth(lk.a), .02) + .5, 0., 1.); deck = mix(deck, clamp((lk.a - .08) * 1.25, 0., 1.), step(.5, uFell.z) * smoothstep(.8, 2.5, 512. * max(fwidth(vKarte.x), fwidth(vKarte.y)))); /* klein im Bild: Anteil der Haare statt voller Fläche */ 
-#ifdef MUSTER
+#if defined(FEIN) && defined(ZOTTEN)
+float fernL = smoothstep(35., 90., 512. * max(fwidth(vKarte.x), fwidth(vKarte.y))); deck = mix(deck, clamp((lk.a - .06) * 1.9, 0., 1.), fernL); tierF *= mix(1., .80 + .28 * vKarte.y, fernL); /* Herde ab etwa 8 m: Locken bleiben als Büschel mit dunkler Wurzel lesbar, sonst wirkt das Tier wie glatter Ton. Näher nicht, da sähen sie aus wie Federn */
+#endif
+#if defined(MUSTER) && !(defined(FEIN) && defined(ZOTTEN))
 if (vWolle < .97) deck *= 1. - smoothstep(vWolle * 1.15 - .33, vWolle * 1.15 - .15, vKarte.y);
 #endif
 if (deck <= .02) discard; diffuseColor.a = deck; float hw = smoothstep(.10, .55, dot(tierF, vec3(.3, .6, .1))); 
 #ifdef ZOTTEN
+
+#ifdef FEIN
+if (vWolle < .34) discard; tierF *= mix(.50, .72, hw) + mix(.68, .36, hw) * lk.r;
+#else
 if (vWolle < .7) discard; /* geschorener Hals: keine Locken */ tierF *= mix(.42, .66, hw) + mix(.84, .44, hw) * lk.r;
+#endif
+
 #else
 tierF *= uFell.z > .5 ? mix(.52, .74, hw) + mix(.52, .30, hw) * lk.r : mix(.34, .60, hw) + mix(.70, .46, hw) * lk.r;
 #endif
@@ -255,11 +283,21 @@ tierF *= mix(1., mix(.5, .92, smoothstep(.10, .55, dot(tierF, vec3(.3, .6, .1)))
 #endif
 diffuseColor.rgb *= tierF;
 #endif`;
+/** Dunkles Fell im Gegenlicht: Auch schwarze Haare spiegeln ein paar Prozent des Himmels, am Rand mehr, und gegen die Sonne leuchten ihre Spitzen als schmaler Saum. Ohne das blieb vom Tier nur ein Umriss.
+ *  Alles hängt am Licht, das dort wirklich ankommt (Himmel, Sonne samt Schatten), darum leuchtet nachts nichts von selbst. Helles Fell bleibt, wie es ist */
+const SAUM = `#include <lights_fragment_end>
+{ vec3 sV = normalize(vViewPosition), sL = vec3(0.); float sR = 1. - saturate(dot(normal, sV)), sH = dot(diffuseColor.rgb, vec3(.3, .6, .1)), sD = 1. - smoothstep(.02, .14, sH), sT = .45 + 1.1 * smoothstep(.0, .05, sH), sG = 0.;
+#if NUM_DIR_LIGHTS > 0
+sG = smoothstep(.15, -.55, dot(sV, directionalLights[0].direction)); sL = directionalLights[0].color * .16; // sG: wie weit die Sonne hinter dem Tier steht. sL: was der besonnte Boden davon zurückwirft
+reflectedLight.directDiffuse += directLight.color * RECIPROCAL_PI * sD * .16 * pow(sR, 4.) * saturate(-dot(sV, directLight.direction)) * vec3(1.08, 1., .90);
+#endif
+reflectedLight.indirectDiffuse += (irradiance + sL * sG) * RECIPROCAL_PI * sD * sT * (.014 + .028 * sG + (.03 + .04 * sG) * sR * sR * sR) * vec3(1.06, 1., .94);
+}`;
 type U = Record<string, { value: unknown }>;
 function umbau<M extends Material>(m: M, u: U, key: string, depth: boolean): M {
   m.onBeforeCompile = s => { Object.assign(s.uniforms, u);
     s.vertexShader = VPARS + (depth ? s.vertexShader.replace('#include <begin_vertex>', 'mat4 tM = tierM(); vec3 tN = normalize(mat3(tM) * normal); vTier = aTier; vFade = aFade;\n' + VPOS) : s.vertexShader.replace('#include <beginnormal_vertex>', VNRM).replace('#include <begin_vertex>', VPOS).replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#ifdef USE_SHADOWMAP\nvec4 tSw = vec4(tSch, 0.);\n#ifdef USE_INSTANCING\ntSw = instanceMatrix * tSw;\n#endif\nworldPosition += modelMatrix * tSw;\n#endif'));
-    s.fragmentShader = FPARS + s.fragmentShader.replace('#include <clipping_planes_fragment>', FADE).replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef LOCKEN\nnormal = normalize(vNormal);\n#endif').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef HAUT\n{ vec3 tx = dFdx(-vViewPosition), ty = dFdy(-vViewPosition), r1 = cross(ty, normal), r2 = cross(normal, tx); float de = dot(tx, r1); vec3 gd = sign(de) * (tierG.x * r1 + tierG.y * r2); normal = normalize(abs(de) * normal - gd); }\n#endif').replace('#include <map_fragment>', depth ? (m.defines?.LOCKEN !== undefined ? 'if (tierLk().a < .42) discard;\n#ifdef MUSTER\nif (vWolle < .97 && vKarte.y > vWolle * 1.15 - .2) discard;\n#endif' : '') : FMAP); if (!depth) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace(/directionalLightShadow\.shadowIntensity/g, m.defines?.LOCKEN !== undefined || m.defines?.SCHALE !== undefined ? 'directionalLightShadow.shadowIntensity * .8' : 'directionalLightShadow.shadowIntensity * mix(1., .72, smoothstep(.05, .18, vFellL))')); }; // Licht dringt ein Stück ins Fell
+    s.fragmentShader = FPARS + s.fragmentShader.replace('#include <clipping_planes_fragment>', FADE).replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef LOCKEN\nnormal = normalize(vNormal);\n#endif').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef HAUT\n{ vec3 tx = dFdx(-vViewPosition), ty = dFdy(-vViewPosition), r1 = cross(ty, normal), r2 = cross(normal, tx); float de = dot(tx, r1); vec3 gd = sign(de) * (tierG.x * r1 + tierG.y * r2); normal = normalize(abs(de) * normal - gd); }\n#endif').replace('#include <map_fragment>', depth ? (m.defines?.LOCKEN !== undefined ? 'if (tierLk().a < .42) discard;\n#if defined(MUSTER) && !(defined(FEIN) && defined(ZOTTEN))\nif (vWolle < .97 && vKarte.y > vWolle * 1.15 - .2) discard;\n#endif' : '') : FMAP); if (!depth && (m.defines?.FELL !== undefined)) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', SAUM); if (!depth) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace(/directionalLightShadow\.shadowIntensity/g, m.defines?.LOCKEN !== undefined || m.defines?.SCHALE !== undefined ? 'directionalLightShadow.shadowIntensity * .8' : 'directionalLightShadow.shadowIntensity * mix(1., .72, smoothstep(.05, .18, vFellL))')); }; // Licht dringt ein Stück ins Fell
   m.customProgramCacheKey = () => 'tier' + key + (depth ? 'T' : 'F'); return m;
 }
 
@@ -285,6 +323,28 @@ function zottel(): DataTexture {
         for (let X = Math.max(c * cw + 2, Math.floor(x - w - 1)); X <= Math.min((c + 1) * cw - 3, Math.ceil(x + w + 1)); X++) { const e = Math.abs(X + .5 - x), al = Math.max(0, Math.min(1, w - e + .5)), i = y * B + X; if (al <= 0) continue; const ton = hell * (1 - .45 * (e / Math.max(w, .5)) ** 2) + .10; if (al > a[i] * .7) h[i] = ton; a[i] = Math.max(a[i], al); } } } }
   for (let i = 0; i < B * H; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = Math.round(Math.min(1, h[i]) * 255); d[i * 4 + 3] = Math.round(a[i] * 255); }
   const t = new DataTexture(d, B, H, RGBAFormat); t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return ZOTTEL = t;
+}
+let KRAUS: DataTexture | null = null;
+/** Bild für die Büschel der Huacaya-Wolle: vier Spalten, in jeder ein dichtes, stumpf endendes Büschel aus stark gekräuselten Fasern, 3 bis 5 cm lang. Lange, spitze Haare sähen am Alpaka nach Lama aus */
+function krause(): DataTexture {
+  if (KRAUS) return KRAUS; const B = 1024, H = 256, C = 4, cw = B / C, a = new Float32Array(B * H), h = new Float32Array(B * H).fill(.72), d = new Uint8Array(B * H * 4), r = zufall(29);
+  for (let c = 0; c < C; c++) { const g = Array.from({ length: 5 }, (_, i) => ({ m: (i + .5) / 5 * 1.5 - .75 + (r() - .5) * .16, ph: r() * 6.28, f: 3.2 + 1.6 * r(), amp: .016 + .014 * r(), hell: .62 + .20 * r(), ende: .74 + .20 * r() }));
+    for (let k = 0; k < 130; k++) { const b = g[k % 5], o = (r() - .5) * .40, ganz = b.m + o, start = r() * .10 + .06 * ganz * ganz, ende = b.ende * (.80 + .22 * r()) * (1 - .20 * ganz * ganz), hell = b.hell + (r() - .5) * .24, dick = 1.1 + 1.0 * r(), p2 = r() * 6.28, f2 = 7 + 4 * r();
+      for (let y = 0; y < H; y++) { const v = (y + .5) / H; if (v < start || v > ende) continue; const x = (c + .5 + (b.m * (1 - .18 * v) + o * (1 - .55 * v)) * .42 + Math.sin(v * 6.28 * b.f + b.ph) * b.amp + Math.sin(v * 6.28 * f2 + p2) * .007) * cw, w = dick * Math.min(1, (v - start) / .06) * Math.max(0, 1 - (v / ende) ** 9) ** .5;
+        for (let X = Math.max(c * cw + 3, Math.floor(x - w - 1)); X <= Math.min((c + 1) * cw - 4, Math.ceil(x + w + 1)); X++) { const e = Math.abs(X + .5 - x), al = Math.max(0, Math.min(1, w - e + .5)), i = y * B + X; if (al <= 0) continue; if (al > a[i] * .7) h[i] = hell * (1 - .25 * (e / Math.max(w, .5)) ** 2) * (.80 + .28 * v) * (.92 + .10 * Math.sin(v * 6.28 * b.f * 2 + b.ph)); a[i] = Math.max(a[i], al); } } } }
+  for (let i = 0; i < B * H; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = Math.round(Math.min(1, h[i]) * 255); d[i * 4 + 3] = Math.round(a[i] * 255); }
+  const t = new DataTexture(d, B, H, RGBAFormat); t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return KRAUS = t;
+}
+let FLAUSCH: DataTexture | null = null;
+/** Bild für die Locken feiner Wolle: vier Spalten, in jeder rund 90 dünne, gewellte Haare in lockeren Büscheln. Helligkeit fast gleich, damit keine Locke wie ein Blatt aussieht; Wurzel und Spitzen laufen einzeln aus */
+function flausch(): DataTexture {
+  if (FLAUSCH) return FLAUSCH; const B = 1024, H = 512, C = 4, cw = B / C, a = new Float32Array(B * H), h = new Float32Array(B * H).fill(.7), d = new Uint8Array(B * H * 4), r = zufall(19);
+  for (let c = 0; c < C; c++) { const g = Array.from({ length: 6 }, (_, i) => ({ m: (i + .5) / 6 * 1.5 - .75 + (r() - .5) * .12, ziel: ((i + .5) / 6 * 2 - 1) * .55 + (r() - .5) * .22, ph: r() * 6.28, f: 1.5 + 1.6 * r(), amp: .025 + .035 * r(), hell: .62 + .20 * r(), ende: .72 + .26 * r() })), bogen = (r() - .5) * .22;
+    for (let k = 0; k < 96; k++) { const b = g[k % 6], o = (r() - .5) * .34, zu = .30 + .45 * r(), start = r() * .12, ende = b.ende * (.72 + .30 * r()), hell = b.hell + (r() - .5) * .22, dick = 1.15 + 1.1 * r(), p2 = r() * 6.28, f2 = 3 + 3 * r();
+      for (let y = 0; y < H; y++) { const v = (y + .5) / H; if (v < start || v > ende) continue; const z = zu * v ** 1.4, x = (c + .5 + ((b.m + o) * (1 - z) + b.ziel * z) * .44 + Math.sin(v * 6.28 * b.f + b.ph) * b.amp * v ** .6 + Math.sin(v * 6.28 * f2 + p2) * .008 + bogen * v * v * .5) * cw, w = dick * Math.min(1, (v - start) / .05) * Math.max(0, 1 - (v / ende) ** 5) ** .5;
+        for (let X = Math.max(c * cw + 3, Math.floor(x - w - 1)); X <= Math.min((c + 1) * cw - 4, Math.ceil(x + w + 1)); X++) { const e = Math.abs(X + .5 - x), al = Math.max(0, Math.min(1, w - e + .5)), i = y * B + X; if (al <= 0) continue; if (al > a[i] * .7) h[i] = hell * (1 - .25 * (e / Math.max(w, .5)) ** 2) * (.86 + .22 * v); a[i] = Math.max(a[i], al); } } } }
+  for (let i = 0; i < B * H; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = Math.round(Math.min(1, h[i]) * 255); d[i * 4 + 3] = Math.round(a[i] * 255); }
+  const t = new DataTexture(d, B, H, RGBAFormat); t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return FLAUSCH = t;
 }
 const zufall = (s: number) => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
@@ -320,7 +380,7 @@ const halbName = (f: string, halb: boolean) => halb ? f.replace(/\.webp$/, '.h.w
 /** Alle Tiere einer Art, die zusammen gezeichnet werden: eine Textur mit einer Zeile je Tier, ein Zeichenaufruf je Netz */
 function rudel(A: { plan: TierPlan; sk: Skelett; netze: Map<string, Netz>; bilder: Bilder; karten?: Karten | null }, cap: number, farben: DataArrayTexture, band: string) {
   const n = A.sk.name.length, F = A.plan.fell, daten = new Float32Array(n * 3 * cap * 4), knochen = new DataTexture(daten, n * 3, cap, RGBAFormat, FloatType); knochen.minFilter = knochen.magFilter = NearestFilter; knochen.generateMipmaps = false; knochen.needsUpdate = true;
-  const group = new Group(), u: U = { uKnochen: { value: knochen }, uFell: { value: [F?.laenge ?? 0, F?.schwer ?? .22, A.netze.has('fell_w') ? 1 : 0, A.netze.has('zotten') ? 1 : 0] }, uFarbe: { value: farben }, uHaar: { value: haar() }, uHaarW: { value: [F?.dichte ?? 8, F?.wolle ?? .5, F?.kraus ?? 0, 0] }, uBand: { value: new Color(band) }, uLocken: { value: A.bilder.locken }, uZottel: { value: zottel() } }; if (A.karten) Object.assign(u, { uOrt: { value: A.karten.ort }, uRicht: { value: A.karten.richt }, uOrtMin: { value: A.karten.min }, uOrtSpan: { value: A.karten.span }, uLeib: { value: A.karten.leib }, uKopf: { value: A.karten.kopf } });
+  const group = new Group(), u: U = { uKnochen: { value: knochen }, uFell: { value: [F?.laenge ?? 0, F?.schwer ?? .22, A.netze.has('fell_w') ? 1 : 0, A.netze.has('zotten') ? 1 : 0] }, uFarbe: { value: farben }, uHaar: { value: haar() }, uHaarW: { value: [F?.dichte ?? 8, F?.wolle ?? .5, F?.kraus ?? 0, 0] }, uBand: { value: new Color(band) }, uLocken: { value: A.bilder.locken }, uZottel: { value: F?.fein ? F.kraus ? krause() : flausch() : zottel() } }; if (A.karten) Object.assign(u, { uOrt: { value: A.karten.ort }, uRicht: { value: A.karten.richt }, uOrtMin: { value: A.karten.min }, uOrtSpan: { value: A.karten.span }, uLeib: { value: A.karten.leib }, uKopf: { value: A.karten.kopf } });
   const mats = new Map<string, [Material, Material]>(), teile = new Map<string, { mesh: Mesh; geo: InstancedBufferGeometry; a: InstancedBufferAttribute; f: InstancedBufferAttribute; m: InstancedBufferAttribute | null; tris: number; n: number }>(); let sicht = 6; const vCam = new Vector3(), vMe = new Vector3();
   // Nur beim einzelnen Tier: Eine Sichtabfrage meldet, ob vom Körper wirklich etwas im Bild gelandet ist. Fehlt der Grafikkarte Speicher oder scheitert ein Programm, zeichnet sie nämlich ohne Meldung gar nichts
   let gesehen = cap > 1, frage: WebGLQuery | null = null, laeuft = false;
@@ -329,7 +389,7 @@ function rudel(A: { plan: TierPlan; sk: Skelett; netze: Map<string, Netz>; bilde
     if (gesehen || frage || gl.getQuery(gl.ANY_SAMPLES_PASSED, gl.CURRENT_QUERY)) return;
     frage = gl.createQuery(); if (!frage) { gesehen = !gl.isContextLost(); return; } gl.beginQuery(gl.ANY_SAMPLES_PASSED, frage); laeuft = true;
   };
-  const mat = (art: 'leib' | 'schale' | 'locken' | 'zotten' | 'bunt') => { let p = mats.get(art); if (p) return p; const B = A.bilder, key = art, defines: Record<string, string> = art === 'schale' ? { SCHALE: '' } : art === 'locken' ? { LOCKEN: '' } : art === 'zotten' ? { LOCKEN: '', ZOTTEN: '' } : art === 'bunt' ? { BUNT: '' } : A.netze.has('fell_w') ? { HAUT: '' } : {}, haut = art === 'leib'; if (A.karten && art !== 'bunt') defines.MUSTER = '';
+  const mat = (art: 'leib' | 'schale' | 'locken' | 'zotten' | 'bunt') => { let p = mats.get(art); if (p) return p; const B = A.bilder, key = art + (F?.fein ? 'f' : ''), defines: Record<string, string> = art === 'schale' ? { SCHALE: '' } : art === 'locken' ? { LOCKEN: '' } : art === 'zotten' ? { LOCKEN: '', ZOTTEN: '' } : art === 'bunt' ? { BUNT: '' } : A.netze.has('fell_w') ? { HAUT: '' } : {}, haut = art === 'leib'; if (A.karten && art !== 'bunt') defines.MUSTER = ''; if (F?.fein && art !== 'bunt') defines.FEIN = ''; if (F && art !== 'bunt') defines.FELL = '';
     const m = new MeshStandardMaterial({ roughness: art === 'bunt' ? .85 : haut && B.orm ? 1 : A.plan.rauh ?? .95, metalness: 0, normalMap: haut || art === 'schale' ? B.normal : null, normalScale: haut ? EINS : HALB, roughnessMap: haut ? B.orm : null, aoMap: haut || art === 'schale' ? B.orm : null, side: art === 'locken' || art === 'zotten' || art === 'bunt' ? DoubleSide : FrontSide }); m.defines = { ...m.defines, ...defines }; if (art === 'schale') m.aoMapIntensity = .5; if (art === 'schale' || art === 'locken' || art === 'zotten') m.alphaToCoverage = true;
     const d = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: art === 'leib' ? FrontSide : DoubleSide }); d.defines = { ...defines }; p = [umbau(m, u, key, false), umbau(d, u, key, true)]; mats.set(art, p); return p; };
   function teil(name: string, netz: string, art: 'leib' | 'schale' | 'locken' | 'zotten' | 'bunt', platz: number) { let t = teile.get(name); if (t) return t; const N = A.netze.get(netz); if (!N) return null;
@@ -346,9 +406,9 @@ function rudel(A: { plan: TierPlan; sk: Skelett; netze: Map<string, Netz>; bilde
     dazu(zeile: number, L: Leib, m: readonly number[], farbe: number, stufe: Stufe, weit: number, zub: readonly string[], fade: number, muster?: readonly number[]) {
       mus = muster; const [c, s, x, y, z, g] = m, o = L.out, at = zeile * n * 12, S = TIERSTUFEN[stufe], eng1 = cap > 1 ? .62 : 1; // in der Herde gelten kürzere Entfernungen, sonst werden es zu viele Dreiecke
       for (let k = 0; k < n * 12; k += 12) { for (let j = 0; j < 4; j++) { const a = o[k + j] * g, b = o[k + 4 + j] * g, d = o[k + 8 + j] * g, w = j === 3 ? 1 : 0; daten[at + k + j] = a * c + d * s + w * x; daten[at + k + 4 + j] = b + w * y; daten[at + k + 8 + j] = -a * s + d * c + w * z; } }
-      const lod = weit < S.nah * eng1 ? 'nah' : weit < S.mittel || stufe === 1 && cap === 1 ? 'mittel' : 'fern', schalen = F && weit < S.fell * eng1 ? (stufe === 3 ? F.schichten?.[1] ?? S.schichten : F.schichten?.[0] ?? S.schichten) : 0, voll = A.netze.has('zotten') && stufe > 1 && weit < S.locken && (mus?.[1] ?? 0) % 1 > .6, eng = voll && schalen ? stufe === 3 ? 8 : 5 : weit > S.fell * eng1 * .6 ? Math.min(schalen, Math.max(6, Math.round(schalen * .55))) : schalen;
+      const lod = weit < S.nah * eng1 ? 'nah' : weit < S.mittel || stufe === 1 && cap === 1 ? 'mittel' : 'fern', schalen = F && weit < S.fell * eng1 ? (stufe === 3 ? F.schichten?.[1] ?? S.schichten : F.schichten?.[0] ?? S.schichten) : 0, voll = A.netze.has('zotten') && stufe > 1 && weit < S.locken && (mus?.[1] ?? 0) % 1 > (F?.fein ? .2 : .6), eng = F?.fein ? weit > S.fell * eng1 * .6 ? Math.min(schalen, 4) : schalen : voll && schalen ? stufe === 3 ? 8 : 5 : weit > S.fell * eng1 * .6 ? Math.min(schalen, Math.max(6, Math.round(schalen * .55))) : schalen;
       dazu(teil('leib-' + lod, lod, 'leib', cap), zeile, farbe, F ? schalen ? .06 : A.netze.has('fell_w') ? .92 : .72 : 0, schalen ? 1 : 0, fade);
-      if (schalen && A.netze.has('fell_w')) { const w = teil('schale', 'fell_w', 'schale', Math.min(cap, 8) * 30), k = teil('schale-k', 'fell_k', 'schale', Math.min(cap, 8) * 8), kurz = Math.max(2, Math.round((voll ? schalen : eng) / 4)); for (let i = 1; i <= eng; i++) dazu(w, zeile, farbe, i / (eng + .5), 1, fade); for (let i = 1; i <= kurz; i++) dazu(k, zeile, farbe, i / (kurz + .4), 1, fade); }
+      if (schalen && A.netze.has('fell_w')) { const w = teil('schale', 'fell_w', 'schale', Math.min(cap, 8) * 30), k = teil('schale-k', 'fell_k', 'schale', Math.min(cap, 8) * 8), kurz = Math.max(2, Math.round(F?.fein ? eng * .45 : (voll ? schalen : eng) / 4)); for (let i = 1; i <= eng; i++) dazu(w, zeile, farbe, i / (eng + .5), 1, fade); for (let i = 1; i <= kurz; i++) dazu(k, zeile, farbe, i / (kurz + .4), 1, fade); }
       else if (schalen) { const t = teil('schale', cap === 1 ? 'fellnah' : 'fell', 'schale', Math.min(cap, 8) * 30); for (let i = 1; i <= eng; i++) dazu(t, zeile, farbe, i / (eng + .5), 1, fade); }
       if (weit < S.locken) dazu(teil('locken', 'locken', 'locken', cap), zeile, farbe, 0, 0, fade);
       if (voll) { const viele = stufe === 3 && schalen > 0; dazu(teil(viele ? 'zotten' : 'zotten-h', viele ? 'zotten' : 'zotten_h', 'zotten', cap), zeile, farbe, 0, 0, fade); } // die Locken decken das Vlies, darum genügen darunter weniger Schalen
@@ -378,9 +438,9 @@ function wurzeln(pos: BufferAttribute | InterleavedBufferAttribute, uv?: BufferA
 }
 /** Locken der vollen Wolle: viele schmale, spitz auslaufende Bänder über dem ganzen Vlies, je sieben Ecken und fünf Dreiecke. An Flanke, Hals und Keulen fallen sie nach unten, auf dem Rücken liegen sie wirr und fallen zu beiden Seiten, unter dem Bauch hängen sie frei.
  *  Die Reihenfolge ist zufällig, darum ist der Anfang der Liste eine gleichmäßig dünnere Fassung für die Ferne. laenge: Felllänge in m bei aFell = 1 */
-export function zottenNetz(N: Netz, laenge: number, zahl: number): Netz {
+export function zottenNetz(N: Netz, laenge: number, zahl: number, fein = false, kraus = false): Netz {
   const g = N.geo, P = attr(g, 'position')!, Q = attr(g, 'normal')!, U = attr(g, 'uv')!, F = attr(g, 'aFell')!, Z = attr(g, 'aZone')!, K = attr(g, 'aKnochen')!, W = attr(g, 'aGewicht')!, I = g.getIndex()!, r = zufall(41), T = I.count / 3, summe = new Float64Array(T), A = new Vector3(), B = new Vector3(), C = new Vector3();
-  const v3 = (a: BufferAttribute | InterleavedBufferAttribute, i: number, o: Vector3) => o.set(a.getX(i), a.getY(i), a.getZ(i)), gew = (i: number) => { const l = F.getX(i) * laenge; return Math.max(0, Math.min(1, (l - .018) / .03)) * (1 - Z.getX(i)) * (1 - Math.max(0, Math.min(1, (Z.getY(i) - .55) / .3))) * (1 - .5 * Z.getZ(i)); };
+  const v3 = (a: BufferAttribute | InterleavedBufferAttribute, i: number, o: Vector3) => o.set(a.getX(i), a.getY(i), a.getZ(i)), gew = (i: number) => { const l = F.getX(i) * laenge; return Math.max(0, Math.min(1, (l - (fein ? .022 : .018)) / .03)) * (fein ? 1 : 1 - Z.getX(i)) * (1 - Math.max(0, Math.min(1, (Z.getY(i) - .55) / .3))) * (1 - .5 * Z.getZ(i)); };
   let s = 0; for (let t = 0; t < T; t++) { const a = I.getX(t * 3), b = I.getX(t * 3 + 1), c = I.getX(t * 3 + 2); v3(P, a, A); const fl = v3(P, b, B).sub(A).cross(v3(P, c, C).sub(A)).length(); s += fl * (gew(a) + gew(b) + gew(c)); summe[t] = s; }
   const E = zahl * 7, pos = new Float32Array(E * 3), nor = new Float32Array(E * 3), uv = new Float32Array(E * 2), ort = new Float32Array(E * 2), ruh = new Float32Array(E * 3), zo = new Uint8Array(E * 3), kn = new Uint8Array(E * 4), ge = new Uint8Array(E * 4), fe = new Uint8Array(E * 4), idx = new Uint16Array(zahl * 15);
   const p = new Vector3(), n = new Vector3(), d = new Vector3(), q = new Vector3(), x = new Vector3(), quer = new Vector3(), dir = new Vector3(), sum3 = (a: BufferAttribute | InterleavedBufferAttribute, i: number[], w: number[], o: Vector3) => o.set(a.getX(i[0]) * w[0] + a.getX(i[1]) * w[1] + a.getX(i[2]) * w[2], a.getY(i[0]) * w[0] + a.getY(i[1]) * w[1] + a.getY(i[2]) * w[2], a.getZ(i[0]) * w[0] + a.getZ(i[1]) * w[1] + a.getZ(i[2]) * w[2]);
@@ -388,9 +448,9 @@ export function zottenNetz(N: Netz, laenge: number, zahl: number): Netz {
     const i = [I.getX(lo * 3), I.getX(lo * 3 + 1), I.getX(lo * 3 + 2)]; let a = r(), b = r(); if (a + b > 1) { a = 1 - a; b = 1 - b; } const w = [1 - a - b, a, b], nah = i[w.indexOf(Math.max(...w))];
     sum3(P, i, w, p); sum3(Q, i, w, n).normalize(); sum3(F, i, w, q); const l = Math.max(.02, q.x * laenge), fell = q.x; d.set(q.y * 2 - 1, q.z * 2 - 1, (F.getW(i[0]) * w[0] + F.getW(i[1]) * w[1] + F.getW(i[2]) * w[2]) * 2 - 1); sum3(Z, i, w, q); const hals = Math.min(1, q.y * 3), zx = q.x, zy = q.y, zz = q.z, oben = Math.max(0, Math.min(1, (n.y - .35) / .4)), bauch = Math.max(0, Math.min(1, (-n.y - .15) / .4));
     // Richtung in der Haut: Strich des Fells, dazu die Schwere, auf dem Rücken mehr Zufall
-    dir.copy(d).multiplyScalar(.5); dir.y -= 1; dir.x += Math.sign(p.x || 1) * oben * .9; dir.addScaledVector(n, -dir.dot(n)); const zuf = .28 + .75 * oben; x.set(r() - .5, r() - .5, r() - .5).multiplyScalar(2 * zuf); dir.add(x.addScaledVector(n, -x.dot(n))); if (dir.lengthSq() < 1e-4) dir.set(0, 0, -1); dir.normalize();
+    dir.copy(d).multiplyScalar(.5); dir.y -= 1; dir.x += Math.sign(p.x || 1) * oben * .9; dir.addScaledVector(n, -dir.dot(n)); const zuf = (kraus ? .55 : .28) + .75 * oben; x.set(r() - .5, r() - .5, r() - .5).multiplyScalar(2 * zuf); dir.add(x.addScaledVector(n, -x.dot(n))); if (dir.lengthSq() < 1e-4) dir.set(0, 0, -1); dir.normalize();
     quer.crossVectors(n, dir).normalize().multiplyScalar(Math.cos(x.x)).addScaledVector(n, Math.sin((r() - .5) * .9)).normalize();
-    const lang = (.100 + .085 * r()) * Math.min(1.25, .35 + l / .085) * (1 - .30 * hals) * (1 - .25 * oben) * (1 + bauch * (.15 + (r() < .12 ? .8 : 0))), breit = (.034 + .028 * r()) * (1 - .25 * hals), krumm = (r() - .5) * 1.1, hoch = .55 - .25 * hals, sp = Math.floor(r() * 4), um = r() < .5 ? -1 : 1, o = k * 7; x.copy(p).addScaledVector(n, l * .30);
+    const lang = kraus ? (.046 + .026 * r()) * Math.min(1.1, .45 + l / .07) * (1 - .15 * hals) : (fein ? .078 + .050 * r() : .100 + .085 * r()) * Math.min(1.25, .35 + l / .085) * (1 - .30 * hals) * (1 - .25 * oben) * (1 + bauch * (.15 + (r() < .12 && !fein ? .8 : 0))), breit = kraus ? (.044 + .026 * r()) * (1 - .15 * hals) * (1 - .30 * zx) : (fein ? .052 + .034 * r() : .034 + .028 * r()) * (1 - .25 * hals) * (1 - .35 * zx), krumm = (r() - .5) * (fein ? .7 : 1.1), hoch = kraus ? .60 : (fein ? .42 : .55) - .2 * hals, sp = Math.floor(r() * 4), um = r() < .5 ? -1 : 1, o = k * 7; x.copy(p).addScaledVector(n, l * .30);
     for (let z = 0; z < 4; z++) { for (let e = z < 3 ? -1 : 0; e < 2; e += 2) { const j = z < 3 ? o + z * 2 + (e > 0 ? 1 : 0) : o + 6; if (z === 3 && e > 0) break;
         pos[j * 3] = x.x + quer.x * e * breit * .5; pos[j * 3 + 1] = x.y + quer.y * e * breit * .5; pos[j * 3 + 2] = x.z + quer.z * e * breit * .5; q.copy(n).multiplyScalar(.85).addScaledVector(quer, e * .45).addScaledVector(dir, .12).normalize(); nor[j * 3] = q.x; nor[j * 3 + 1] = q.y; nor[j * 3 + 2] = q.z;
         uv[j * 2] = (sp + .5 + .48 * e * um) / 4; uv[j * 2 + 1] = .004 + .99 * z / 3; ort[j * 2] = U.getX(i[0]) * w[0] + U.getX(i[1]) * w[1] + U.getX(i[2]) * w[2]; ort[j * 2 + 1] = U.getY(i[0]) * w[0] + U.getY(i[1]) * w[1] + U.getY(i[2]) * w[2]; ruh[j * 3] = p.x; ruh[j * 3 + 1] = p.y; ruh[j * 3 + 2] = p.z; zo[j * 3] = Math.round(zx * 255); zo[j * 3 + 1] = Math.round(zy * 255); zo[j * 3 + 2] = Math.round(zz * 255);
@@ -417,13 +477,13 @@ async function lade(art: string, halbWunsch: boolean, weg: () => void): Promise<
   const [glb, normal, orm, locken] = await Promise.all([new GLTFLoader().loadAsync(DIR + plan.glb), bild(plan.texturen.normal, false), bild(plan.texturen.orm, false), bild(plan.texturen.locken, false)]);
   glb.scene.updateMatrixWorld(true); const knochen: Object3D[] = [], skins: SkinnedMesh[] = []; glb.scene.traverse(o => { if ((o as SkinnedMesh).isSkinnedMesh) skins.push(o as SkinnedMesh); }); const alle = new Set(skins.flatMap(s => s.skeleton.bones)); glb.scene.traverse(o => { if (alle.has(o as never)) knochen.push(o); }); // Eltern stehen vor ihren Kindern
   const nummer = new Map(knochen.map((b, i) => [b.name, i])), sk: Skelett = { name: knochen.map(b => b.name), parent: knochen.map(b => { let p = b.parent; while (p && !nummer.has(p.name)) p = p.parent; return p ? nummer.get(p.name)! : -1; }), rest: knochen.map(b => b.getWorldPosition(new Vector3())) };
-  const netze = new Map<string, Netz>(); for (const s of skins) netze.set(s.name, netz(s, nummer, s.name.startsWith('zub_'), s.name === 'locken')); for (const k of ['nah', 'mittel', 'fern']) if (!netze.has(k)) throw new Error(`${art}: Netz ${k} fehlt`); if (plan.fell) { netze.set('fell', fellNetz(netze.get('fell') ?? netze.get('mittel')!)); netze.set('fellnah', fellNetz(netze.get('nah')!)); if (!netze.has('fell_k')) netze.delete('fell_w'); const w = netze.get('fell_w'); if (w && plan.fell.zotten) { const z = zottenNetz(w, plan.fell.laenge, plan.fell.zotten), h = new BufferGeometry(); for (const k in z.geo.attributes) h.setAttribute(k, z.geo.attributes[k]); const n = Math.round(plan.fell.zotten * .45) * 5; h.setIndex(new BufferAttribute(z.geo.getIndex()!.array.slice(0, n * 3), 1)); netze.set('zotten', z); netze.set('zotten_h', { geo: h, tris: n }); } }
-  const A = { plan, sk, netze, bilder: { normal, orm, locken, halb } satisfies Bilder, karten: plan.varianten.some(v => v.muster) ? musterKarten(netze.get('nah')!, sk, plan, 256) : null }, farben = new Map<string, Promise<ImageData>>(), farbe = (datei: string) => { let p = farben.get(datei); if (!p) farben.set(datei, p = pixel(DIR + halbName(datei, halb))); return p; }, wurf = (seed: number) => { const s = Math.sin(seed * 78.233 + 1.7) * 43758.5453; return s - Math.floor(s); }, var1 = (id?: string) => plan.varianten.find(v => v.id === id) ?? plan.varianten[0];
+  const netze = new Map<string, Netz>(); for (const s of skins) netze.set(s.name, netz(s, nummer, s.name.startsWith('zub_'), s.name === 'locken')); for (const k of ['nah', 'mittel', 'fern']) if (!netze.has(k)) throw new Error(`${art}: Netz ${k} fehlt`); if (plan.fell) { netze.set('fell', fellNetz(netze.get('fell') ?? netze.get('mittel')!)); netze.set('fellnah', fellNetz(netze.get('nah')!)); if (!netze.has('fell_k')) netze.delete('fell_w'); const w = netze.get('fell_w'); if (w && plan.fell.zotten) { const z = zottenNetz(w, plan.fell.laenge, plan.fell.zotten, !!plan.fell.fein, !!plan.fell.kraus), h = new BufferGeometry(); for (const k in z.geo.attributes) h.setAttribute(k, z.geo.attributes[k]); const n = Math.round(plan.fell.zotten * .45) * 5; h.setIndex(new BufferAttribute(z.geo.getIndex()!.array.slice(0, n * 3), 1)); netze.set('zotten', z); netze.set('zotten_h', { geo: h, tris: n }); } }
+  const A = { plan, sk, netze, bilder: { normal, orm, locken, halb } satisfies Bilder, karten: plan.fell?.fein || plan.varianten.some(v => v.muster) ? musterKarten(netze.get('nah')!, sk, plan, 256) : null }, farben = new Map<string, Promise<ImageData>>(), farbe = (datei: string, klein = halb) => { const f = halbName(datei, klein); let p = farben.get(f); if (!p) farben.set(f, p = pixel(DIR + f)); return p; }, wolleDort = (seed: number) => { const w = wolleVon(seed); return plan.fell?.fein ? Math.max(.4, w === .4 ? .55 : w) : w; }, wurf = (seed: number) => { const s = Math.sin(seed * 78.233 + 1.7) * 43758.5453; return s - Math.floor(s); }, var1 = (id?: string) => plan.varianten.find(v => v.id === id) ?? plan.varianten[0];
   const grau = () => stapel([new ImageData(new Uint8ClampedArray([128, 118, 105, 255]), 1, 1)]), einzeln = new Map<string, DataArrayTexture>();
 
   function neu(o: TierOpts & { tier?: Stufe } = {}): Tier {
     let stufe: Stufe = o.tier ?? (halbWunsch ? 1 : 3), v = var1(o.variante), extra = o.zubehoer ?? [], tot = false, bilder: DataArrayTexture = grau(), eigen = true; const root = new Group(), L = leib(plan.gang, sk, { seed: o.seed, groesse: o.groesse }), R = rudel(A, 1, bilder, o.band ?? '#a3222b'), fwd = new Vector3(), lage = [1, 0, 0, 0, 0, L.groesse]; let bilanz = { tris: 0, rufe: 0 }; root.name = 'tier-' + art; root.userData.stats = () => bilanz; root.add(R.group); L.boden = o.boden ?? null;
-    const eigenart = wurf(o.seed ?? 1), wolle = Math.max(0, Math.min(WOLLE_MAX, o.wolle ?? wolleVon(o.seed ?? 1))) * .98, farbeHolen = () => { const w = v; Promise.all(w.muster ? [farbe(w.farbe), farbe(w.muster.zweit)] : [farbe(w.farbe)]).then(b => { if (tot || w !== v) return; let t = einzeln.get(w.id); if (!t) einzeln.set(w.id, t = stapel(b)); if (eigen) bilder.dispose(); bilder = t; eigen = false; R.u.uFarbe.value = t; }).catch(() => { /* bleibt grau */ }); }; farbeHolen();
+    const eigenart = wurf(o.seed ?? 1), wolle = Math.max(0, Math.min(WOLLE_MAX, o.wolle ?? wolleDort(o.seed ?? 1))) * .98, farbeHolen = () => { const w = v; Promise.all(w.muster ? [farbe(w.farbe), farbe(w.muster.zweit)] : [farbe(w.farbe)]).then(b => { if (tot || w !== v) return; let t = einzeln.get(w.id); if (!t) einzeln.set(w.id, t = stapel(b)); if (eigen) bilder.dispose(); bilder = t; eigen = false; R.u.uFarbe.value = t; }).catch(() => { /* bleibt grau */ }); }; farbeHolen();
     const zeig = () => { R.leer(); if (T.sichtbar > 0) R.dazu(0, L, lage, 0, stufe, R.sicht, [...new Set([...(v.zubehoer ?? []), ...extra])], T.sichtbar, v.muster && !eigen ? [ZEICHNUNG[v.muster.art], 1 + wolle, eigenart, v.muster.form ?? .5] : [0, wolle, eigenart, 0]); bilanz = R.fertig(); R.kugel(Math.max(plan.masse.hoehe, plan.masse.laenge) * L.groesse * .75, plan.masse.hoehe * .5 * L.groesse); };
     const T: Tier = { root, plan, sichtbar: 1, get gesehen() { return R.gesehen; }, get senken() { return L.senken; }, set senken(x) { L.senken = x; }, get blick() { return L.blick; }, set blick(x) { L.blick = x; }, get boden() { return L.boden; }, set boden(f) { L.boden = f; }, get zustand() { return L.zustand; },
       update(dt, tempo, zustand) { fwd.set(0, 0, 1).applyQuaternion(root.quaternion); L.x = root.position.x; L.y = root.position.y; L.z = root.position.z; L.yaw = Math.atan2(fwd.x, fwd.z); L.update(dt, tempo, zustand); zeig(); },
@@ -435,9 +495,9 @@ async function lade(art: string, halbWunsch: boolean, weg: () => void): Promise<
   }
   function herde(cap: number, start: Stufe): Herde {
     let stufe = start, tot = false, bereit = false; const vs = plan.varianten, dateien = [...new Set(vs.flatMap(v => v.muster ? [v.farbe, v.muster.zweit] : [v.farbe]))], H = grau(), R = rudel(A, cap, H, '#b3392f'), tiere: HerdenTier[] = [], lage = [1, 0, 0, 0, 0, 1], m = [0, 0, 0, 0]; let st = { tris: 0, rufe: 0 }, zahl = 0;
-    Promise.all(dateien.map(farbe)).then(b => { if (tot) return; const t = stapel(b); R.u.uFarbe.value = t; H.dispose(); bereit = true; }).catch(() => { bereit = true; });
+    Promise.all(dateien.map(f => farbe(f, halb || !!plan.fell?.fein && !!plan.halb))).then(b => { if (tot) return; const t = stapel(b); R.u.uFarbe.value = t; H.dispose(); bereit = true; }).catch(() => { bereit = true; });
     return { group: R.group, tiere,
-      neu(o) { if (tiere.length >= cap) return null; let i = vs.findIndex(v => v.id === o.variante); if (i < 0) { let sum = 0; for (const v of vs) sum += v.haeufig ?? 1; const s = Math.sin(o.seed * 12.9898) * 43758.5453; let r = (s - Math.floor(s)) * sum; i = 0; while (i < vs.length - 1 && (r -= vs[i].haeufig ?? 1) > 0) i++; } const t: HerdenTier = { leib: leib(plan.gang, sk, { seed: o.seed, groesse: o.groesse }), an: true, farbe: i, fade: 0, zubehoer: [...(vs[i].zubehoer ?? []), ...(o.zubehoer ?? [])], zeichnung: wurf(o.seed), wolle: o.wolle ?? wolleVon(o.seed) }; tiere.push(t); return t; },
+      neu(o) { if (tiere.length >= cap) return null; let i = vs.findIndex(v => v.id === o.variante); if (i < 0) { let sum = 0; for (const v of vs) sum += v.haeufig ?? 1; const s = Math.sin(o.seed * 12.9898) * 43758.5453; let r = (s - Math.floor(s)) * sum; i = 0; while (i < vs.length - 1 && (r -= vs[i].haeufig ?? 1) > 0) i++; } const t: HerdenTier = { leib: leib(plan.gang, sk, { seed: o.seed, groesse: o.groesse }), an: true, farbe: i, fade: 0, zubehoer: [...(vs[i].zubehoer ?? []), ...(o.zubehoer ?? [])], zeichnung: wurf(o.seed), wolle: o.wolle ?? wolleDort(o.seed) }; tiere.push(t); return t; },
       zeichnen(k) { R.leer(); zahl = 0; if (bereit) tiere.forEach((t, i) => { if (!t.an || t.fade <= 0) return; const L = t.leib; lage[0] = Math.cos(L.yaw); lage[1] = Math.sin(L.yaw); lage[2] = L.x; lage[3] = L.y; lage[4] = L.z; lage[5] = L.groesse; const v = vs[t.farbe] ?? vs[0]; R.dazu(i, L, lage, dateien.indexOf(v.farbe), stufe, Math.hypot(L.x - k.x, L.y + 1 - k.y, L.z - k.z), t.zubehoer, t.fade, (m[0] = v.muster ? ZEICHNUNG[v.muster.art] : 0, m[1] = (v.muster ? dateien.indexOf(v.muster.zweit) : 0) + Math.max(0, Math.min(WOLLE_MAX, t.wolle ?? WOLLE_MAX)) * .98, m[2] = t.zeichnung ?? .5, m[3] = v.muster?.form ?? .5, m)); zahl++; }); st = R.fertig(); },
       set(o) { stufe = o.tier; }, stats: () => ({ tiere: zahl, dreiecke: st.tris, aufrufe: st.rufe }), dispose() { tot = true; (R.u.uFarbe.value as Texture).dispose(); R.dispose(); } };
   }

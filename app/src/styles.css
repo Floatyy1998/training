@@ -49,7 +49,7 @@ nav.main a:hover{color:var(--schnee)} nav.main a.active{color:var(--schnee);back
 .splash,.wait{flex:1;display:grid;place-items:center;min-height:60vh;color:var(--dunst)} .splash .mark{width:90px}
 .foot{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:auto;padding:28px var(--rand);color:var(--dunst);font-size:15px} .foot span{margin-right:auto} .foot a{color:inherit}
 
-.page{width:100%;margin:0 auto;padding:26px var(--rand) 60px;display:grid;gap:30px;align-content:start} .page.mid{max-width:820px} .page.narrow{max-width:600px} .page.text{max-width:720px;gap:14px} .page.text h2{margin-top:16px}
+.page{width:100%;margin:0 auto;padding:26px var(--rand) 60px;display:grid;gap:30px;align-content:start} .page.mid{max-width:820px} .page.narrow{max-width:600px} .page.text{max-width:720px;gap:14px} .page.text h2{margin-top:16px} .quellen{overflow-wrap:anywhere} .quellen ul{display:grid;gap:7px}
 .page section,.page aside{display:grid;gap:15px;align-content:start} .cols{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);gap:48px} .cols>aside{gap:36px} .cols>:only-child{grid-column:1/-1}
 .titlerow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px}
 .figs{display:flex;flex-wrap:wrap;gap:14px 34px} .figs.wide{gap:18px 48px} .fig dt{color:var(--dunst);font-size:16px} .fig dd{font:650 31px/1.1 var(--eng);white-space:nowrap} .fig small{font:600 17px/1 var(--eng)} .wide .fig dd{font-size:42px}
@@ -322,6 +322,8 @@ table{border-collapse:collapse;width:100%} th{font-weight:500;color:var(--dunst)
 @media (max-height:480px) and (min-width:700px){.wmenufeld.offen{grid-template-columns:repeat(6,auto)}}
 /* Handy quer: Der Streifen ist flacher als kleine Karte und „i“ übereinander, das „i“ steht dann links daneben */
 @media (max-width:900px) and (max-height:480px){.wcredit{right:100px} .world .mapnote{max-width:calc(100% - 396px)}}
+/* Handy quer: Werte links, Bild rechts, beide enden über den Knöpfen. Untereinander lag die Auswahl Karte, Welt, Straße unter der Knopfleiste */
+@media (min-width:600px) and (max-width:900px) and (max-height:480px){.cockpit:not(.nomap):not(.watch){--leiste:calc(72px + env(safe-area-inset-bottom));grid-template:calc(100dvh - var(--leiste)) auto/minmax(220px,32%) minmax(0,1fr)} .cockpit:not(.nomap):not(.watch)>.field-main{grid-area:1/1;min-height:0!important;height:auto;overflow:hidden;padding:10px 14px} .cockpit:not(.nomap):not(.watch)>.map{grid-area:1/2;height:auto;min-height:0} .cockpit:not(.nomap):not(.watch)>.under{grid-column:1/-1} .cockpit:not(.nomap):not(.watch) .viewctl{bottom:10px}}
 .debugbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px} .debugbar p{flex-basis:100%;margin:0} .debugbar .bad,.found .bad b{color:var(--rot);font-weight:600} .found{display:grid;gap:8px;margin:0;padding:0;list-style:none} .debugbox{max-width:760px;margin:0 auto;padding:24px 24px 48px;display:grid;gap:14px} .debugbox .row{display:flex;flex-wrap:wrap;gap:10px} .debugbox pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;max-height:50vh;overflow:auto;padding:12px;background:var(--berg);border-radius:8px} .debugbox summary{cursor:pointer}
 
 /* Trainings: Die Kategorien sind eine Treppe nach Belastung, wie die Rampe im Namen */
@@ -448,3 +450,9 @@ table{border-collapse:collapse;width:100%} th{font-weight:500;color:var(--dunst)
   .rgrid{grid-template-columns:repeat(auto-fill,minmax(360px,1fr))} .rcard h3{font-size:29px} .rcard .nums b{font-size:28px} .rcard .profile{height:120px} .scale .plan{height:80px} .quick b{font-size:25px} .quick .profile{height:64px} .settings .numfield input{width:120px} .page.mid.settings{columns:3} .split .charts{gap:40px 56px}
   .firstweek li{grid-template-columns:124px minmax(0,1fr)} .homegrid .wbars{height:300px} .ztimes:not(.pz) li{grid-template-columns:140px 130px minmax(0,1fr) 84px 60px}
 }
+/* Handy: Knöpfe unter der Welt mindestens 40 Punkte hoch */
+@media (max-width:1300px){.cockpit .under .btn.small{min-height:40px}}
+/* Handy: Schmales Fenster am PC: Straße und Ort passen ungekürzt neben die Kurvenkarte */
+@media (min-width:901px) and (max-width:1100px){.scene.hudon>.where>span{font-size:16px}}
+/* Handy: Sehr flaches Bild: Trainingsplan und Abstände rücken zusammen, sonst lägen sie über Karte, Welt, Straße */
+@container buehne (max-height:420px){.wleft{top:96px;gap:4px} .wplan{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 10px;padding:5px 12px} .wplan b{font-size:15px} .wplan strong{font-size:24px} .wplan span{grid-column:1/-1;font-size:12px;line-height:1.25} .wgaps{gap:1px;padding:5px 12px} .wgaps li{font-size:13px;line-height:1.25} .wgaps b{font-size:14px;line-height:1.25}}

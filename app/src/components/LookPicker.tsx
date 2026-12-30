@@ -7,7 +7,7 @@ import { figure, type Figure } from '../lib/avatar';
 import { entpackenAn } from '../lib/entpacken';
 entpackenAn();
 import { account, failText } from '../lib/data';
-import { decode, encode, KIT_COLORS, PATTERNS, PEOPLE, TONES, type Look } from '../lib/look';
+import { decode, encode, gastLook, KIT_COLORS, merkeGastLook, PATTERNS, PEOPLE, TONES, type Look } from '../lib/look';
 import { session } from '../lib/session';
 import { useStore } from '../lib/store';
 import { Seg } from './ui';
@@ -54,19 +54,18 @@ function Colors({ label, value, set, first }: { label: string; value: string; se
 }
 
 export default function LookPicker() {
-  const a = useStore(account), s = useStore(session), color = a.profile?.color ?? '#c3cad6';
-  const [look, setLook] = useState<Look>(() => decode(a.profile?.look, color, a.uid ?? '')), [sport, setSport] = useState<Sport>(s.sport === 'run' ? 'run' : 'bike'), [state, setState] = useState<'' | 'saving' | 'saved' | string>(''), timer = useRef(0), touched = useRef(false);
-  // Wer noch nichts gewählt hat, behält das Oberteil in seiner Profilfarbe, auch wenn er die Farbe gerade ändert
-  useEffect(() => { if (!touched.current && !a.profile?.look) setLook(decode(null, color, a.uid ?? '')); }, [color, a.profile?.look, a.uid]);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const set = (p: Partial<Look>) => {
-    const l = { ...look, ...p }; touched.current = true; setLook(l); setState('saving'); clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => { account.updateProfile({ look: encode(l) }).then(() => setState('saved'), e => setState(failText(e))); }, 500);
-  };
+  const a = useStore(account), s = useStore(session), color = a.profile?.color ?? '#d5dce8', da = a.uid ? a.profile?.look : gastLook();
+  const [look, setLook] = useState<Look>(() => decode(da, color, a.uid ?? '')), [sport, setSport] = useState<Sport>(s.sport === 'run' ? 'run' : 'bike'), [state, setState] = useState<'' | 'saving' | 'saved' | string>(''), timer = useRef(0), touched = useRef(false), offen = useRef<string | null>(null);
+  // Solange hier nichts gewählt wurde, zählt das Gespeicherte, auch wenn das Profil erst später lädt. Ohne Gespeichertes trägt das Oberteil die Profilfarbe
+  useEffect(() => { if (!touched.current) setLook(decode(da, color, a.uid ?? '')); }, [color, da, a.uid]);
+  const sichern = () => { clearTimeout(timer.current); const l = offen.current; if (!l) return; offen.current = null; if (!account.uid) { setState(merkeGastLook(l) ? 'saved' : 'Dieser Browser lässt gerade nichts speichern.'); return; } account.updateProfile({ look: l }).then(() => { if (!offen.current) setState('saved'); }, e => setState(failText(e))); };
+  // Wer gleich nach der Wahl weitergeht oder neu lädt, verliert sie nicht
+  useEffect(() => { addEventListener('pagehide', sichern); return () => { removeEventListener('pagehide', sichern); sichern(); }; }, []);
+  const set = (p: Partial<Look>) => { const l = { ...look, ...p }; touched.current = true; setLook(l); setState('saving'); offen.current = encode(l); clearTimeout(timer.current); timer.current = window.setTimeout(sichern, 500); };
   const bike = sport === 'bike', pair = <T extends string>(label: string, value: T, items: [T, string][], on: (v: T) => void) => <div className="lookrow"><h3>{label}</h3><Seg label={label} value={value} set={on} items={items} /></div>;
   return <div className="lookpick">
     <div className="lookstage"><Preview look={look} sport={sport} color={color} /><Seg label="Sportart der Vorschau" value={sport} set={setSport} items={[['bike', 'Auf dem Rad'], ['run', 'Beim Laufen']]} />
-      <p className="dim" role="status">{state === 'saving' ? 'Speichert' : state === 'saved' ? 'Gespeichert. Freunde sehen dich jetzt so.' : state ? `Das Speichern hat nicht geklappt. ${state}` : 'Zieh an der Figur, um sie zu drehen.'}</p></div>
+      <p className="dim" role="status">{state === 'saving' ? 'Speichert' : state === 'saved' ? a.uid ? 'Gespeichert. Freunde sehen dich jetzt so.' : 'Auf diesem Gerät gespeichert.' : state ? `Das Speichern hat nicht geklappt. ${state}` : 'Zieh an der Figur, um sie zu drehen.'}</p></div>
     <div className="lookopts">
       <div className="lookrow"><h3>Wer bist du?</h3><div className="lookpeople" role="group" aria-label="Figur wählen">{PEOPLE.map((p, i) => <button type="button" key={p.id} aria-pressed={p.id === look.person} aria-label={`${p.g === 'f' ? 'Frau' : 'Mann'} ${i % 8 + 1}`} onClick={() => set({ person: p.id })}><img crossOrigin="anonymous" src={`${DIR}${p.id}.webp`} alt="" loading="lazy" width={80} height={100} /></button>)}</div></div>
       {pair('Hautton', String(look.tone), TONES.map((t, i) => [String(i), t]), v => set({ tone: +v }))}

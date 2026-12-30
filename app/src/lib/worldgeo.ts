@@ -1,5 +1,6 @@
 // 3D-Welt: Strecke als glatte Straße in Metern, Abstand zur Straße, Gelände an die Straße anpassen, Spuren beim Überholen
 import { interp, length, type Track } from './geo.ts';
+import { umTuerme } from './worldfestbruecke.ts'; // USA:
 
 /** Ebene in Metern rund um die Strecke: x nach Osten, z nach Süden, y nach oben */
 export type Frame = { lat0: number; lon0: number; kx: number; kz: number };
@@ -16,7 +17,7 @@ export function pathOf(t: Track, f: Frame, step = 3): Path {
   const total = length(t), n = Math.max(2, Math.ceil(total / step) + 1), x = new Float32Array(n), y = new Float32Array(n), z = new Float32Array(n);
   for (let i = 0; i < n; i++) { const d = Math.min(total, i * step), p = toLocal(f, interp(t.d, t.lat, d), interp(t.d, t.lon, d)); x[i] = p[0]; z[i] = p[1]; y[i] = interp(t.d, t.ele, d); }
   const round = (v: Float32Array) => { const o = new Float32Array(n); for (let i = 0; i < n; i++) { const r = Math.min(2, i, n - 1 - i); let s = 0; for (let k = i - r; k <= i + r; k++) s += v[k]; o[i] = s / (2 * r + 1); } return o; };
-  const p = { step, n, total, x: round(round(x)), y, z: round(round(z)) }; gleichHoch(p); return p;
+  const p = { step, n, total, x: round(round(x)), y, z: round(round(z)) }; /* USA: um die Türme von Golden Gate und Brooklyn Bridge herum */ umTuerme((a, b) => toGeo(f, a, b), p.x, p.z); gleichHoch(p); return p;
 }
 /** Führt die Strecke zweimal über denselben Weg (Hin und Zurück, Start und Ziel), liegen beide Durchgänge in den Höhendaten oft verschieden hoch, in der Welt stünde dort eine Stufe. Beide bekommen die Mitte, daneben läuft der Unterschied sanft aus.
  *  Wo sich die Strecke selbst überquert und 3 m oder mehr dazwischenliegen, ist eine Brücke: die bleibt. Betrifft nur das Bild, die Steigung fürs Training kommt weiter aus der Strecke */
@@ -161,10 +162,10 @@ export function verge(p: Path, from: number, to: number, halb: number | ArrayLik
       // Bis ans Wasser gekürzt endet der Streifen als senkrechte Kaimauer
       const tief = opt.skip?.(i, side) ? .14 : 0, cut = wl[side] < wide - .01, flat = !cut && !!opt.flat?.(i), pts = cut ? [[a[side], -.02], [b[side], -.05], [b[side], -.05], [b[side] + .05, -deep]] : flat ? [[a[side], -.02], [b[side], -.25], [b[side], -.25], [b[side] + .4, -deep]] : [[a[side], -.02], [b[side], -.18], [b[side], -.18], [b[side] + .4, -deep]];
       pts.forEach(([w, dy], j) => { pos.set([q.x + rx * w, yy + dy - (j < 3 ? tief : 0), q.z + rz * w], (o + j) * 3); norm.set(j < 2 || flat ? [0, 1, 0] : [rx, .15, rz], (o + j) * 3); col.set(j < 2 ? grass : wall, (o + j) * 3); });
-      if (k < n - 1 && !off[k] && !off[k + 1]) for (const j of [0, 2]) { const c = o + j, d = c + V; if (side) idx.push(c, c + 1, d, c + 1, d + 1, d); else idx.push(c, d, c + 1, c + 1, d, d + 1); }
+      if (k < n - 1 && !off[k] && !off[k + 1] && /* Berg: lim unter 0 heißt, hier liegt schon die Fahrbahn des anderen Asts */ !(opt.lim && (opt.lim(i, side) < 0 || opt.lim(i + 1, side) < 0))) for (const j of [0, 2]) { const c = o + j, d = c + V; if (side) idx.push(c, c + 1, d, c + 1, d + 1, d); else idx.push(c, d, c + 1, c + 1, d, d + 1); }
     }
     // Boden unter dem Weg, ein Stück breiter als er
-    { const o = k * V + 8, w = [0, 1].map(s => wl[s] < .2 ? a[s] - .1 /* Berg: innen in der Kehre nicht unter die Fahrbahn des anderen Asts hinaus */ : Math.min(b[s], half + 2.7)); pos.set([q.x + q.hz * w[0], yy - .2, q.z - q.hx * w[0], q.x - q.hz * w[1], yy - .2, q.z + q.hx * w[1]], o * 3); norm.set([0, 1, 0, 0, 1, 0], o * 3); col.set([...grass, ...grass], o * 3); if (k < n - 1 && !off[k] && !off[k + 1]) idx.push(o, o + 1, o + V, o + 1, o + V + 1, o + V); }
+    { const o = k * V + 8, w = [0, 1].map(s => wl[s] < .2 ? a[s] - .1 /* Berg: innen in der Kehre nicht unter die Fahrbahn des anderen Asts hinaus */ : Math.min(b[s], half + 2.7)); pos.set([q.x + q.hz * w[0], yy - .2, q.z - q.hx * w[0], q.x - q.hz * w[1], yy - .2, q.z + q.hx * w[1]], o * 3); norm.set([0, 1, 0, 0, 1, 0], o * 3); col.set([...grass, ...grass], o * 3); if (k < n - 1 && !off[k] && !off[k + 1] && /* Berg: in der Kehre stünde sie über dem anderen Ast */ !(opt.lim && [i, i + 1].some(e => opt.lim!(e, 0) < 0 || opt.lim!(e, 1) < 0))) idx.push(o, o + 1, o + V, o + 1, o + V + 1, o + V); }
   }
   return { pos, norm, uv: new Float32Array(0), col, idx: Uint32Array.from(idx) };
 }

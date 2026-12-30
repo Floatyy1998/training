@@ -6,11 +6,11 @@ import { ausLab, hexLin, lab, type Angabe, type Bauteil, type Bauwerk, type Klei
 import type { Gegend } from './worldtypwahl.ts';
 
 type P2 = [number, number]; type P3 = [number, number, number];
-export type Stoff = 'stein' | 'quader' | 'ziegel' | 'putz' | 'schiefer' | 'dachziegel' | 'hohlziegel' | 'blech' | 'fenster' | 'glatt';
+export type Stoff = 'stein' | 'quader' | 'ziegel' | 'putz' | 'schiefer' | 'dachziegel' | 'hohlziegel' | 'blech' | 'fenster' | 'glatt' | /* Klein: Atlas der Kleinbauten (worldklein.ts) */ 'klein';
 export type Netz = { pos: Float32Array; norm: Float32Array; uv: Float32Array; col: Float32Array; idx: Uint32Array };
 export type Bauteilnetz = { stoff: Stoff } & Netz;
 /** Kantenlänge eines Fotos in Metern */
-export const BREITE: Record<Stoff, number> = { stein: 2.4, quader: 2.6, ziegel: 1.7, putz: 3, schiefer: 2.4, dachziegel: 1.5, hohlziegel: 4, blech: 2.4, fenster: 1, glatt: 1 };
+export const BREITE: Record<Stoff, number> = { stein: 2.4, quader: 2.6, ziegel: 1.7, putz: 3, schiefer: 2.4, dachziegel: 1.5, hohlziegel: 4, blech: 2.4, fenster: 1, glatt: 1, klein: 1 };
 
 /** Sammelt Flächen eines Stoffs */
 export class Lage {
@@ -22,11 +22,12 @@ export class Lage {
     for (let k = 0; k < d.length; k += 3) { const a = p[d[k]], b = p[d[k + 1]], e = p[d[k + 2]], ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = e[0] - a[0], vy = e[1] - a[1], vz = e[2] - a[2]; s += (uy * vz - uz * vy) * sx + (uz * vx - ux * vz) * sy + (ux * vy - uy * vx) * sz; }
     for (let k = 0; k < d.length; k += 3) s < 0 ? this.idx.push(i + d[k], i + d[k + 2], i + d[k + 1]) : this.idx.push(i + d[k], i + d[k + 1], i + d[k + 2]);
   }
+  /** Klein: ebene Fläche mit eigener Farbe je Ecke, Ecken von vorn gegen den Uhrzeiger */ ecken(p: P3[], n: P3, uv: P2[], c: number[][]) { const i = this.pos.length / 3; p.forEach((a, k) => { this.pos.push(a[0], a[1], a[2]); this.norm.push(n[0], n[1], n[2]); this.uv.push(uv[k][0], uv[k][1]); this.col.push(c[k][0], c[k][1], c[k][2]); }); for (let k = 2; k < p.length; k++) this.idx.push(i, i + k - 1, i + k); }
   dazu(o: Lage) { const i = this.pos.length / 3; for (const k of ['pos', 'norm', 'uv', 'col'] as const) for (const v of o[k]) this[k].push(v); for (const v of o.idx) this.idx.push(i + v); }
   netz(): Netz { return { pos: Float32Array.from(this.pos), norm: Float32Array.from(this.norm), uv: Float32Array.from(this.uv), col: Float32Array.from(this.col), idx: Uint32Array.from(this.idx) }; }
 }
 export type Lagen = Map<Stoff, Lage>;
-const lage = (G: Lagen, s: Stoff) => { let l = G.get(s); if (!l) G.set(s, l = new Lage()); return l; };
+const lage = (G: Lagen, s: Stoff) => { let l = G.get(s); if (!l) G.set(s, l = new Lage()); return l; }; /* Klein: */ export const lageFuer = lage;
 
 // ---------- Aussehen je Gegend ----------
 export type Stil = { bogen: 'spitz' | 'rund' | 'recht'; wand: Stoff; ton: number[]; /** Gewände, Gesimse, Ecken */ glied: number[]; dach: Stoff; dachton: number[]; turmdach: Stoff; turmton: number[]; zinnen?: boolean; streben?: boolean; knauf: 'kreuz' | 'mond' | 'kugel' };

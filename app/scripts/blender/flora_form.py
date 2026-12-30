@@ -254,7 +254,7 @@ def birke(spec):
 
 def bambus(spec):
     """Bambushalm: grün mit hellen Ringen an den Knoten (eine Kachel ist ein Halmstück mit zwei Knoten)"""
-    h = w = 256; yy = np.mgrid[0:h, 0:w][0] / h; n = _rausch(h, w, 3, 2, 2)[..., None]; base = np.array([.42, .47, .24]) * (.85 + .3 * n); hgt = np.zeros((h, w), np.float32)
+    h = w = 256; yy = np.mgrid[0:h, 0:w][0] / h; n = _rausch(h, w, 3, 2, 2)[..., None]; base = np.array(spec.get('farbe', [.42, .47, .24])) * (.85 + .3 * n); hgt = np.zeros((h, w), np.float32)
     for c in (.25, .75): d = abs(yy - c); ring = np.clip(1 - d / .012, 0, 1)[..., None]; halo = np.clip(1 - d / .06, 0, 1)[..., None]; base = base * (1 - .5 * halo) + np.array([.62, .64, .44]) * .5 * halo; base = base * (1 - ring) + np.array([.2, .2, .1]) * ring; hgt += ring[..., 0] * 1.5
     return _bild(base), _relief(hgt, 1.2)
 

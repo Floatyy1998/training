@@ -23,10 +23,16 @@ export function welt(app = '.') {
     nimm(B + (i.glb ? i.glb.replace(/\.glb$/, '') : name) + '.glb', name);
     for (const o of [i.tex, ...Object.values(i.kacheln ?? {})]) for (const v of Object.values(o ?? {})) if (typeof v === 'string' && v.endsWith('.webp')) nimm(B + v, name + '.json');
   }
+  /* Japan: Zaun und Stein der Haine und Kanäle */ for (const f of unter('models/hain/').filter(f => f.endsWith('.webp'))) nimm('models/hain/' + f, 'worldhainbild.ts');
+  /* Leuchtreklamen (worldreklamebild.ts) und Felsbrocken der Hänge (worldhangschau.ts) */ for (const n of ['reklame.webp', 'reklame_k.webp', 'reklame_west.webp', 'reklame_west_k.webp']) nimm('models/moebel/' + n, 'worldreklamebild.ts'); nimm('world/hang/brocken.bin', 'worldhangschau.ts');
+  /* Bücher der Straßenmöbel (strassenmoebelbild.ts: lade und bilderVon), manche lädt holeBuch nur an manchen Orten */ for (const b of ['moebel', 'strasse', 'kutsche', 'verkehr', 'moped']) for (const e of ['.json', '.bin', '.webp', '.m.webp', '.k.webp', '.w.webp', '.wm.webp', '.wk.webp']) nimm('models/moebel/' + b + e, 'strassenmoebelbild.ts');
+  /* Klein: */ for (const f of ['klein.json', 'klein.bin', 'klein_c.webp', 'klein_c_k.webp', 'klein_n.webp', 'klein_n_k.webp']) nimm('models/klein/' + f, 'worldklein.ts');
   // Wahrzeichen und Bautypen (worldmark.ts, worldtyp.ts), gemeinsame Kacheln (worldbauteile3.ts)
   for (const art of ['mark', 'typ']) {
     const O = `models/${art}/`; nimm(O + 'index.json', 'fest');
-    for (const { id } of json(O + 'index.json')) {
+    const verz = json(O + 'index.json'), ids = new Map(verz.map(e => [e.id, e]));
+    for (const { id, wie } of verz) {
+      /* Zwilling (worldmark.ts lädt e.wie ?? e.id): kein eigenes Blatt, wenn das Urbild eins hat und selbst kein Zwilling ist */ if (wie && !alle.has(O + id + '.json') && ids.has(wie) && !ids.get(wie).wie && alle.has(O + wie + '.json')) continue;
       nimm(O + id + '.json', 'index.json'); if (!alle.has(O + id + '.json')) continue;
       const s = json(O + id + '.json');
       for (const L of s.stufen) {
@@ -46,6 +52,7 @@ export function welt(app = '.') {
     nimm(O + f, 'flora.ts'); nimm(O + id + '.glb', id); for (const g of [I.paket, I.nah]) if (g) nimm(O + g + '.glb', id);
     for (const n of [I.laub, I.ast, I.fern]) bild(n, id); for (const r of Object.values(I.rinden ?? {})) bild(r.bild, id);
   }
+  /* Pflanzen an Häusern (hauspflanzenbild.ts ruft kleinpaket('haus') in flora.ts) */ for (const n of ['haus.json', 'haus.glb', 'haus_nah.glb', 'haus_ast.webp', 'haus_ast_k.webp', 'haus_ast_n.webp']) nimm('models/flora/' + n, 'hauspflanzenbild.ts');
   // Tiere (tiere.ts, tierwahl.ts, weidemauer.ts)
   const tierCode = quelle('tiere.ts') + quelle('tierwahl.ts') + quelle('worldtiere.ts');
   for (const f of unter('models/tiere/').filter(f => f.endsWith('.json'))) {
@@ -57,14 +64,14 @@ export function welt(app = '.') {
   for (const n of ['pirca.glb', 'pirca.webp', 'pirca-normal.webp']) nimm('models/tiere/' + n, 'weidemauer.ts');
   // Leben: Passanten, Boote, Höfe (worldlife.ts, world.worker.ts)
   const L = 'models/leben/'; nimm(L + 'leute.json', 'worldlife.ts'); nimm(L + 'hoefe.json', 'world.worker.ts');
-  for (const p of json(L + 'leute.json').leute) { for (const e of ['.bin', '.webp', '.h.webp']) nimm(L + p.id + e, 'leute.json'); if (p.tuch) nimm(L + p.id + '.t.webp'); }
+  for (const p of json(L + 'leute.json').leute) { for (const e of ['.bin', '.webp', '.h.webp']) nimm(L + p.id + e, 'leute.json'); if (p.tuch) nimm(L + p.id + '.t.webp'); /* Leben: ferne Menschen als Bild (worldlebenfern.ts), nicht jeder hat eins */ nimm(L + p.id + '.f.webp'); }
   for (const d of ['boote', 'vaporetto']) for (const e of ['.json', '.glb', '.webp', '.h.webp']) nimm(L + d + e, 'worldlife.ts');
   // Figuren der Fahrenden (human.ts, LookPicker.tsx)
   const M = 'models/people/', leute = json(M + 'people.json'); nimm(M + 'people.json', 'human.ts');
   for (const g of Object.keys(leute.body)) { for (const n of [`body_${g}.glb`, `body_${g}_far.glb`, `moves_${g}.json`, `extra_${g}_n.webp`]) nimm(M + n, 'human.ts'); for (const t of [`body_${g}_c`, `body_${g}_n`, `extra_${g}_c`]) for (const e of ['.webp', '.h.webp']) nimm(M + t + e, 'human.ts'); }
   for (const p of leute.people) { for (const n of ['.glb', '_far.glb', '.webp']) nimm(M + p.id + n, 'people.json'); if (p.nrm) nimm(M + p.id + '_n.webp', 'people.json'); for (const t of p.hair ? ['_c', '_h'] : ['_c']) for (const e of ['.webp', '.h.webp']) nimm(M + p.id + t + e, 'people.json'); }
   // Straßenmöbel, Brücken, einzelne Dateien
-  for (const n of ['moebel.json', 'moebel.bin', 'moebel.webp', 'moebel.h.webp', 'moebel.w.webp', 'moebel.wh.webp', 'ware.json', 'ware.bin', 'ware.webp', 'ware.h.webp', 'ware.a.webp', 'ware.ah.webp', 'ware.n.webp', 'ware.nh.webp']) nimm('models/moebel/' + n, 'strassenmoebelbild.ts');
+  for (const n of ['ware.json', 'ware.bin', 'ware.webp', 'ware.h.webp', 'ware.a.webp', 'ware.ah.webp', 'ware.n.webp', 'ware.nh.webp']) nimm('models/moebel/' + n, 'strassenmoebelbild.ts');
   for (const n of unter('models/bruecke/')) if (/\.(webp|glb)$/.test(n)) nimm('models/bruecke/' + n);
   nimm('models/rocketbox-LICENSE.txt', 'World.tsx');
   // Fotos der Welt (worldlook, worldsky, worldground, worldfels3, worldwater, worldroadlook): alle Bilder, keine Quellenlisten

@@ -4,6 +4,7 @@ import math, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mark import argumente  # noqa: E402
+from mark_streifen import STREIFEN, grund_eben  # noqa: E402
 from mark_teile_asien import UNTEN, MalA, arbeite, welt  # noqa: E402
 from mark_pudong import GLAS, METALL, _rohr  # noqa: E402
 
@@ -165,7 +166,7 @@ def _mbs(M, st):
 
 def mbs(lib, aus):
     M = MalA('marina-bay-sands', lib, aus, name='Marina Bay Sands', gross=6., atlas=(2048, 1024, 512))
-    M.foto('glaswand', 'asien_mbsglas', 12., hell=.17, farbe=(.80, 1.0, 1.20), rau=.8, dichte=1., **GLAS)
+    M.foto('glaswand', 'asien_mbsglas', 12., hell=.19, farbe=(.60, .98, 1.42), rau=.8, dichte=1., **GLAS)
     M.foto('balkone', 'asien_mbsbalkon', 13.5, hell=.24, farbe=(1.02, 1.0, .97), rau=1., dichte=1., **GLAS)
     M.foto('stirn', 'asien_haustein', 24., einfarbig=True, hell=.47, farbe=(1.03, 1., .95), nk=.4, rau=.85, schmutz=.2, var=.05, streifen=.12, moos=0, kante=0, dichte=.6)
     M.farbton('spalt', (.045, .070, .095), rau=.35, schmutz=.1, var=.08, streifen=0., kante=0., dichte=.4)
@@ -186,7 +187,8 @@ def mbs(lib, aus):
     for m, d, L, q, _ in TUERME:
         e = (d[1], -d[0])
         um.append([w(m[0] + d[0] * t + e[0] * v, m[1] + d[1] * t + e[1] * v) for t, v in ((-L, q[0]), (-L, q[3]), (L, q[3]), (L, q[0]))])
-    M.fertig(*MBS, wikidata='Q548679', name_lokal='Marina Bay Sands', deckt=['marina-bay-sands'], sicht=6000, front=295., grund=[p for p in um[0][:2]] + um[1][1:2] + um[2][1:3] + um[2][3:] + um[1][3:] + um[0][3:], weg=um)
+    g = [p for p in um[0][:2]] + um[1][1:2] + um[2][1:3] + um[2][3:] + um[1][3:] + um[0][3:]
+    M.fertig(*MBS, wikidata='Q548679', name_lokal='Marina Bay Sands', deckt=['marina-bay-sands'], hoehe=4.2, eben=[grund_eben(g, 4.2), STREIFEN['sg_sands']], sicht=6000, front=295., grund=g, weg=um)
 
 # ---------- Supertree Grove ----------
 HAIN, GOLD = (1.2819, 103.8640, 0.), (1.282409, 103.865795, 0.)
@@ -311,7 +313,7 @@ def _hainaus(lib, aus, id_, name, bau, ort, baeume, **kw):
         M.stufe(st, bau(M, st), kaefig=(.15, .4, 1.)[st])
     w = welt(*ort)
     kreis = lambda x, y, r: [w(x + math.cos(math.pi * k / 4) * r, y + math.sin(math.pi * k / 4) * r) for k in range(8)]
-    M.fertig(*ort, name_lokal='Supertree Grove', grund=kreis(*baeume[0][:2], 7.), weg=[kreis(x, y, r * 1.5) for x, y, _, r in baeume], **kw)
+    M.fertig(*ort, name_lokal='Supertree Grove', hoehe=4.2, eben=grund_eben(kreis(0., 0., 62.), 4.2), grund=kreis(*baeume[0][:2], 7.), weg=[kreis(x, y, r * 1.5) for x, y, _, r in baeume], **kw)
 
 
 def hain(lib, aus):

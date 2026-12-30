@@ -14,11 +14,13 @@ export type Felslook = { art: Art; tier: Tier; U: Record<string, { value: unknow
 export const WEGTON = { value: new Vector3(.76, .765, .93) };
 /** 1 in Gegenden aus Sand: dort gibt es im Boden kein Grün, auch keinen olivgrünen Stich */
 export const DUERR = { value: 0 };
+/** 1 auf Kalkboden in Ägypten: das Kiesband der Strecke ist dort festgefahrener Kalk in der Farbe des Bodens (Gizeh) */
+export const KALKWEG = { value: 0 };
 /** Moos: Stärke, dann woher die Sonne kommt (x, z), zuletzt Höhlungen im Sandstein. World.tsx trägt die Sonne ein */
 export const MOOS = { value: new Vector4(0, -.58, .5, 0) };
 export async function felsLook(gl: WebGLRenderer, tier: Tier, art: Art, base = weltdatei('world/fels/'), spaet = false): Promise<Felslook> {
   const ani = Math.min(8, gl.capabilities.getMaxAnisotropy()), sc = schichten(art), [grob, gm, fein, fm] = art.bild, watched = new Set<Material>();
-  if (art.sand) WEGTON.value.set(.95, .94, .92); else WEGTON.value.set(.76, .765, .93); DUERR.value = art.sand ? 1 : 0; MOOS.value.x = art.moos; MOOS.value.w = art.loch ?? 0;
+  if (art.sand) WEGTON.value.set(.95, .94, .92); else if (art.name === 'nubisch') WEGTON.value.set(1.2, 1.2, 1.2); /* Gizeh, Luxor: festgefahrener Kalk ist heller als der Sand daneben */ else WEGTON.value.set(.76, .765, .93); KALKWEG.value = art.name === 'nubisch' ? 1 : 0; DUERR.value = art.sand || art.name === 'nubisch' ? 1 : 0; MOOS.value.x = art.moos; MOOS.value.w = art.loch ?? 0;
   const lack = new Color(art.lack[0]), k0 = 1 - 1 / Math.hypot(1, art.hang[0]), k1 = 1 - 1 / Math.hypot(1, art.hang[1]);
   const U = { uFelsG: MOOS, uFels: { value: null as DataArrayTexture | null }, uFelsK: { value: new Vector4(1 / gm, 1 / fm, art.foto[0], art.foto[1]) }, uFelsH: { value: new Vector4(k0, k1, art.staub, art.schutt) }, uFelsF: { value: new Vector4(art.fall[0], art.fall[1], art.fall[2], art.lack[1]) }, uFelsS: { value: art.streif }, uFelsL: { value: new Vector3(lack.r, lack.g, lack.b) }, /* Fugen: Abstand in Metern, Stärke, Anteil der waagrechten; dann der Anteil blanker Platten im flachen Land */ uFelsR: { value: new Vector4(...art.riss, art.nackt) }, /* mittlere Farbe des Gesteins */ uFelsM: { value: art.farben.reduce((v, [h, g]) => { const c = new Color(h); return v.add(new Vector3(c.r, c.g, c.b).multiplyScalar(g)); }, new Vector3()).divideScalar(art.farben.reduce((n, q) => n + q[1], 0)) } };
   let art0 = '', job = 0, dead = false, wach = !spaet;

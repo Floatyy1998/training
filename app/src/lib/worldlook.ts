@@ -4,7 +4,7 @@ import { MIRROR } from './mirror';
 import { zahlenFrei } from './worldfrei';
 import { BERGBODEN } from './worldbergboden.ts'; // Berg:
 import { SOIL_GLSL, type Ground } from './worldground';
-import { DUERR, FELS_LICHT, type Felslook } from './worldfels3';
+import { DUERR, KALKWEG, FELS_LICHT, type Felslook } from './worldfels3';
 import { CanvasTexture, ClampToEdgeWrapping, Color, DataArrayTexture, EquirectangularReflectionMapping, LinearFilter, LinearMipmapLinearFilter, PMREMGenerator, RepeatWrapping, RGFormat, SRGBColorSpace, Texture, TextureLoader, Vector3, Vector4, type Material, type WebGLRenderer } from 'three';
 import { Bildlader, gleich, stapelbild } from './bildlader';
 import { flaeche, rohbild, sicher } from './ersatzbild.ts';
@@ -12,7 +12,7 @@ import { flaeche, rohbild, sicher } from './ersatzbild.ts';
 /** Zeit in Sekunden für alles, was sich von selbst bewegt: Wind, Wolkenschatten, Wasser, Vögel */
 export const CLOCK = { value: 0 };
 /** Pflaster der Gegend: Foto und Relief des Belags, den auch das Straßennetz für Plätze nimmt. k: 1 durch die Größe in Metern, dann die Farbe. on: erst 1, wenn das Foto da ist. rau: 1, wenn es ein Relief gibt. Gilt für Boden, Rand und Weg zugleich, damit nirgends eine Naht entsteht */
-export const PLATZ = { tex: { value: null as Texture | null }, norm: { value: null as Texture | null }, k: { value: new Vector4(.33, 1, 1, 1) }, on: { value: 0 }, rau: { value: 0 } };
+export const PLATZ = { tex: { value: null as Texture | null }, norm: { value: null as Texture | null }, k: { value: new Vector4(.33, 1, 1, 1) }, on: { value: 0 }, rau: { value: 0 }, /** Boden: Stein der Plätze auf Stufe 0 (Bild in norm, weil es dort kein Relief gibt): x Maßstab, dann Farbe; x 0: aus. welle: mit Wellenmuster */ s: { value: new Vector4(0, 1, 1, 1) }, welle: { value: 0 } };
 /** Wo die Sonne im Himmelsbild steht, als Anteil der Breite */
 const SUN_U = .598;
 /** Die fünf alten Bodenfotos liegen in einem Stapel (uErde) und belegen so im Shader nur einen der 16 Bildplätze. Ebene 0: Fels, der auch Flecken und Wolkenschatten macht, 1: Pflaster, 2: Gras, 3: Sand, 4: Schnee */
@@ -73,11 +73,14 @@ varying vec3 vW; varying vec3 vWN; float wetK = 0.0, wetM = 0.0, bachM = 0.0;
 Soil gSoil;
 #endif
 // Pflaster der Gegend, nach Metern in der Welt ausgerichtet. Große Flecken brechen die Wiederholung
-uniform sampler2D uPlatz; uniform sampler2D uPlatzN; uniform vec4 uPlatzK; uniform float uPlatzOn; uniform float uPlatzR; float platzK = 0.0;
+uniform sampler2D uPlatz; uniform sampler2D uPlatzN; uniform vec4 uPlatzK; uniform float uPlatzOn; uniform float uPlatzR; uniform vec4 uPlatzS; uniform float uPlatzW; float platzK = 0.0;
 // Große Pflasterflächen sind nie aus einem Guss: hier und da ein neu verlegtes Feld mit eigenem Ton und Versatz, dazu breite helle und dunkle Stellen
 float wurf(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 feld(vec2 p) { vec2 m = p / vec2(8.6, 6.4) + vec2(0.0, 0.37 * floor(p.x / 8.6)), c = floor(m), f = fract(m); float h = wurf(c); if (h < 0.9) return vec3(0.0, 0.0, 1.0); vec2 lo = vec2(wurf(c + 3.1), wurf(c + 7.7)) * 0.35, hi = 1.0 - vec2(wurf(c + 1.3), wurf(c + 5.9)) * 0.35; if (any(lessThan(f, lo)) || any(greaterThan(f, hi))) return vec3(0.0, 0.0, 1.0); return vec3(wurf(c + 11.0), wurf(c + 13.0), h > 0.96 ? 1.12 : 0.84); }
 vec3 platz(vec2 p) { float a = fels2D(p * 0.017).g / 0.2158, b = fels2D(p * 0.13 + 0.3).g / 0.2158; vec2 u = p * uPlatzK.x; vec3 f = feld(p); f.z = mix(f.z, 1.0, smoothstep(25.0, 70.0, distance(vW, cameraPosition))); return textureGrad(uPlatz, u + f.xy, dFdx(u), dFdy(u)).rgb * f.z * uPlatzK.yzw * mix(1.0, clamp(a, 0.6, 1.35), 0.34) * mix(1.0, clamp(b, 0.6, 1.3), 0.16); }
+// Boden: Auf Stufe 0 fehlen die Plätze des Straßennetzes. k: Anteil ihres Steins am Boden
+vec3 platzS(vec2 p, float k) { vec3 c = platz(p); if (uPlatzS.x <= 0.0 || k < 0.003) return c; vec2 u = p * uPlatzS.x; vec3 s = textureGrad(uPlatzN, u, dFdx(u), dFdy(u)).rgb * uPlatzS.yzw * mix(1.0, clamp(fels2D(p * 0.017).g / 0.2158, 0.6, 1.35), 0.34);
+  if (uPlatzW > 0.5) { float q = abs(fract((p.x + 0.62 * sin(p.y * 1.2566)) / 2.8) - 0.5) * 2.8, w = 0.012 + fwidth(q); s *= mix(1.0, mix(1.0, 0.13, smoothstep(-w, w, q - 0.7)), 1.0 - smoothstep(0.5, 1.6, w)); } return mix(c, s, k); }
 vec3 platzN(vec2 p, vec3 up) { vec2 u = p * uPlatzK.x, n = textureGrad(uPlatzN, u + feld(p).xy, dFdx(u), dFdy(u)).xy * 2.0 - 1.0; return normalize(up + vec3(n.x, 0.0, n.y) * 0.9 * uPlatzR); }
 // Wolkenschatten: große weiche Flecken, die langsam über das Land ziehen
 float cloudK(vec2 p) { float a = fels2D(p * 0.00013 + uTime * vec2(0.0016, 0.0007)).g, b = fels2D(p * 0.00005 - uTime * vec2(0.0004, 0.0009)).g; return mix(0.76, 1.05, smoothstep(0.13, 0.27, a * 0.6 + b * 0.4)); }
@@ -95,8 +98,12 @@ vec3 earth(vec3 c, float wm) {
   c.r = mix(c.r, max(c.r, c.g * 0.6), gr * 0.8); c.b = mix(c.b, min(c.b, c.g * 0.44), gr * 0.8);
   // Luftbilder zeigen Wiesen unter Wolken und Bäumen fast schwarz, so dunkel ist kein Gras
   float gn = smoothstep(0.96, 1.05, c.g / max(max(c.r, c.b), 0.0001));
+#ifdef SOIL_ON
+  // Kern K: dunkles Grün in der Ferne ist Wald, keine Wiese. Der Ton kommt dann aus dem Luftbild statt aus dem Wiesenfoto, nah wie fern gleich, damit an der Kachelgrenze nichts springt
+  float waldF = gn * smoothstep(300.0, 750.0, distance(vW, cameraPosition)) * (1.0 - smoothstep(0.035, 0.08, l0)) * (1.0 - smoothstep(0.05, 0.3, wm)) * 0.8; vec3 waldT = max(l0, 0.014) * vec3(0.92, 1.22, 0.6);
+#endif
 #ifdef EXACT
-  { float hell = mix(1.0, pow(0.125 / clamp(l0, 0.012, 0.125), 0.65), gn * (1.0 - smoothstep(0.2, 0.5, wm))); c *= hell; l0 *= hell; }
+  { float hell = mix(1.0, pow(0.125 / clamp(l0, 0.012, 0.125), 0.65), gn * (1.0 - smoothstep(0.2, 0.5, wm)) * (1.0 - 0.9 * smoothstep(300.0, 750.0, distance(vW, cameraPosition)))); /* Kern K: nur nahe Wiesen aufhellen. Weiter weg wurde so jeder dunkle Waldhang zur hellgrünen Wiese (Heidelberg), und an der Grenze zur fernen Kachel, die nichts aufhellt, sprang der Ton */ c *= hell; l0 *= hell; }
 #endif
   // Wasser bleibt, wie es ist: nur was kaum Farbe hat, wird zu warmem Grau
   c = mix(c, l0 * vec3(1.03, 1.0, 0.92), (1.0 - smoothstep(0.1, 0.24, s0)) * 0.8 * (1.0 - 0.7 * gn));
@@ -128,6 +135,7 @@ vec3 earth(vec3 c, float wm) {
   { float wiese = smoothstep(1.02, 1.2, land.g / max(max(land.r, land.b), 0.0001)) * (1.0 - gSoil.snow), da = distance(vW, cameraPosition);
     if (wiese > 0.01) { float n1 = soilNoise(vW.xz * vec2(3.1, 2.3)), n2 = soilNoise(vW.xz * 0.62 + 17.0), n3 = soilNoise(vW.xz * 0.085 + 5.0), nah = 1.0 - smoothstep(25.0, 90.0, da), mittel = 1.0 - smoothstep(120.0, 420.0, da);
       float t = 0.93 + (n1 - 0.5) * 0.5 * nah + (n2 - 0.5) * 0.34 * mittel + (n3 - 0.5) * 0.24; land = mix(land, vec3(land.r * mix(1.0, 1.0 + 0.16 * n3, mittel), land.g, min(land.b, land.g * 0.46)) * t, wiese); } }
+  land = mix(land, waldT, waldF * (1.0 - gSoil.snow));
 #if defined(EXACT) && !defined(WATER)
   land = mix(land, vec3(0.5, 0.55, 0.56), schaum * 0.75);
 #endif
@@ -165,7 +173,9 @@ vec2 ripple(vec2 q, float t) {
 }`;
 /** Foto für Kies und Erde auf dem Band der Strecke: dasselbe wie im Straßennetz (Kachel 2 m) */
 export const KIES: { value: Texture | null } = { value: null };
-const PFLASTER = { uPlatz: PLATZ.tex, uPlatzN: PLATZ.norm, uPlatzK: PLATZ.k, uPlatzOn: PLATZ.on, uPlatzR: PLATZ.rau };
+/** NY2: Wellenmosaik auf dem Band der Strecke. Auf Stufe 0 zeichnet nur dieses Band die Promenade von Copacabana, das Straßennetz mit seinem Muster (Belag 15 in worldroadlook.ts) fehlt dort. Lissabon hat denselben Stein, aber gelblich getönt und ohne Wellen */
+const WELLE = { get value() { const k = PLATZ.k.value; return PLATZ.tex.value?.userData.welle && Math.abs(k.y - k.w) < .02 ? 1 : 0; } };
+const PFLASTER = { uPlatz: PLATZ.tex, uPlatzN: PLATZ.norm, uPlatzK: PLATZ.k, uPlatzOn: PLATZ.on, uPlatzR: PLATZ.rau, uPlatzS: PLATZ.s, uPlatzW: PLATZ.welle };
 /** pflaster: Maske der Kachel, wo der Boden gepflastert ist (nur 'nah'). fern: das Pflaster weicht ab etwa 60 m dem Bild darunter, für scharfe Luftbilder. 'rand' liest es stattdessen je Ecke aus dem Attribut stein. Boden: Farbe aus Karte und Satellit, Struktur aus Fotos von Gras, Fels, Sand, Schnee und Pflaster. Wasser spiegelt. Mit dem Namen 'wasser' wird daraus die Wasserfläche selbst: dieselbe Form wie der Boden, je Ecke um drop tiefer, sichtbar nur, wo die Karte Wasser zeigt */
 export function earthy<T extends Material>(mat: T, L: Look, fine: boolean, key: string, vertex = '', uniforms: Record<string, { value: unknown }> = {}, pflaster: Texture | null = null, fern = false, /** Steile Stellen als Fels der Gegend zeichnen. Nur wo die Kachel welche hat: das kostet einen Bildplatz */ felsig = false): T {
   const m = mat as unknown as Hooked, water = key === 'wasser', S = L.soil ?? null, X = S && felsig && !water && L.fels || null, plain = water || key === 'fern', karte = !!pflaster, ecke = key === 'rand', stein = karte || ecke;
@@ -176,7 +186,7 @@ export function earthy<T extends Material>(mat: T, L: Look, fine: boolean, key: 
     sh.vertexShader = 'varying vec3 vW; varying vec3 vWN;\n' + (X ? X.vert : '') + (water ? 'attribute float drop;\n' : '') + (ecke ? 'attribute float stein; varying float vStein;\n' : '') + Object.keys(uniforms).map(k => `uniform vec3 ${k};\n`).join('') + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (water ? 'transformed.y -= drop; vW = transformed; vWN = vec3(0.0, 1.0, 0.0);\n' : 'vW = position; vWN = normal;\n') + (ecke ? 'vStein = stein;\n' : '') + (X ? 'vFels = fels;\n' : '') + vertex);
     sh.fragmentShader = (fine ? '#define FINE\n' : '') + (key !== 'fern' ? '#define EXACT\n' : '') + (water ? '#define WATER\n' : '') + (stein ? '#define PFLASTER\n' + (karte ? 'uniform sampler2D uPflaster;\n' : 'varying float vStein;\n') : '') + (S ? '#define SOIL_ON\n' + (plain ? S.head(true) : '#define SOIL_LEVEL ' + Math.min(2, S.tier) + '\n') + (BERGBODEN.an && !water ? '#define BERG\n' : '') /* Berg: */ + SOIL_GLSL + '\n' + (X ? X.frag() : '') : '') + DET + '\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + ENTBLAUT).replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + FELS_LICHT).replace('#include <alphamap_fragment>', '#ifdef WATER\ndiffuseColor.a *= 1.0 - texture2D(alphaMap, vAlphaMapUv).b;\n#else\n#include <alphamap_fragment>\n#endif').replace('#include <color_fragment>', '#include <color_fragment>\nfloat wm = 0.0;\n#ifdef USE_ALPHAMAP\n{ vec2 am = texture2D(alphaMap, vAlphaMapUv).gb; wm = (1.0 - am.y) * uNass; bachM = (am.x - am.y) * uNass; }\n#endif\n\n#if defined(EXACT) && defined(USE_MAP)\ndiffuseColor.rgb = entblaut(diffuseColor.rgb, wm, vMapUv);\n#endif\ndiffuseColor.rgb = earth(diffuseColor.rgb, wm);' + (stein ? `
 platzK = smoothstep(0.3, 0.7, ${karte ? 'texture2D(uPflaster, vAlphaMapUv).r' : 'vStein'}) * uPlatzOn * (1.0 - wetK)${fern ? ' * (1.0 - smoothstep(45.0, 120.0, distance(vW, cameraPosition)))' : ''};
-if (platzK > 0.003) diffuseColor.rgb = mix(diffuseColor.rgb, platz(vW.xz), platzK);` : '')).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n#ifdef SOIL_ON\nroughnessFactor = gSoil.rough;\n#endif\nroughnessFactor = mix(roughnessFactor, mix(0.045, 0.17, smoothstep(40.0, 700.0, distance(vW, cameraPosition))), wetK);\nroughnessFactor = mix(roughnessFactor, 0.84, platzK);')
+if (platzK > 0.003) diffuseColor.rgb = mix(diffuseColor.rgb, platzS(vW.xz, ${karte ? 'smoothstep(0.78, 0.92, texture2D(uPflaster, vAlphaMapUv).r)' : 'clamp(vStein - 1.0, 0.0, 1.0)'}), platzK);` : '')).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n#ifdef SOIL_ON\nroughnessFactor = gSoil.rough;\n#endif\nroughnessFactor = mix(roughnessFactor, mix(0.045, 0.17, smoothstep(40.0, 700.0, distance(vW, cameraPosition))), wetK);\nroughnessFactor = mix(roughnessFactor, 0.84, platzK);')
       // Wasser kräuselt sich: die Spiegelung wandert leicht
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#if defined(SOIL_ON) && !defined(SOIL_PLAIN)\nnormal = normalize((viewMatrix * vec4(gSoil.normal, 0.0)).xyz);\n#endif\n#ifdef PFLASTER\nif (platzK > 0.003) normal = normalize(mix(normal, (viewMatrix * vec4(platzN(vW.xz, normalize(vWN)), 0.0)).xyz, platzK));\n#endif\nif (wetK > 0.01) { vec2 rp = ripple(vW.xz, uTime) * (0.03 / (1.0 + distance(vW, cameraPosition) * 0.012)); normal = normalize(normal + wetK * (viewMatrix * vec4(rp.x, 0.0, rp.y, 0.0)).xyz); }')
       // Wasser spiegelt die Umgebung: Häuser, Bäume, Wolken und die Figuren. Flach gesehen stark, von oben kaum, dazu Glitzern zur Sonne hin
@@ -205,13 +215,15 @@ export function tarmac<T extends Material>(mat: T, L: Look, fine: boolean, wide:
   const m = mat as unknown as Hooked, S = L.soil ?? null; mat.name ||= 'fahrbahn';
   m.onBeforeCompile = sh => {
     if (S) Object.assign(sh.uniforms, S.U);
-    Object.assign(sh.uniforms, PFLASTER, { uMirrorTex: MIRROR.tex, uMirror: MIRROR.mat, uMirrorOn: MIRROR.on, uMirrorY: MIRROR.y, uSun: MIRROR.sun, uTime: CLOCK, uWide: { value: wide }, uKies: KIES, uErde: { value: L.erde } });
-    sh.vertexShader = 'attribute vec3 tone; attribute vec4 surf; attribute vec2 mark; varying vec3 vTone; varying vec4 vSurf; varying vec2 vMark; varying vec2 vRaw; varying vec3 vW; varying vec3 vWN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position; vWN = vec3(0.0, 1.0, 0.0); vTone = tone; vSurf = surf; vMark = mark; vRaw = uv;');
-    sh.fragmentShader = (fine ? '#define FINE\n' : '') + '#define EXACT\nuniform float uWide; uniform sampler2D uKies; varying vec3 vTone; varying vec4 vSurf; varying vec2 vMark; varying vec2 vRaw;\n' + (S ? '#define SOIL_ON\n' + S.head(true) + SOIL_GLSL + '\n' : '') + DET + '\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    Object.assign(sh.uniforms, PFLASTER, { uMirrorTex: MIRROR.tex, uMirror: MIRROR.mat, uMirrorOn: MIRROR.on, uMirrorY: MIRROR.y, uSun: MIRROR.sun, uTime: CLOCK, uWide: { value: wide }, uKalkweg: KALKWEG, uKies: KIES, uErde: { value: L.erde }, uWelle: WELLE /* NY2 */ });
+    sh.vertexShader = 'attribute vec3 tone; attribute vec4 surf; attribute vec2 mark; varying float vPlatzS; varying vec3 vTone; varying vec4 vSurf; varying vec2 vMark; varying vec2 vRaw; varying vec3 vW; varying vec3 vWN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position; vWN = vec3(0.0, 1.0, 0.0); vTone = tone; vSurf = vec4(min(surf.x, 1.0), surf.yzw); vPlatzS = max(surf.x - 1.0, 0.0); vMark = mark; vRaw = uv;');
+    sh.fragmentShader = (fine ? '#define FINE\n' : '') + '#define EXACT\nuniform float uWelle; uniform float uWide; uniform float uKalkweg; uniform sampler2D uKies; varying float vPlatzS; varying vec3 vTone; varying vec4 vSurf; varying vec2 vMark; varying vec2 vRaw;\n' + (S ? '#define SOIL_ON\n' + S.head(true) + SOIL_GLSL + '\n' : '') + DET + '\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
 { float x = abs(vRaw.x - 0.5) * 2.0, n = fels2D(vW.xz * 0.19).g / 0.2158, wear = pflaster2D(vW.xz * 0.11).r / 0.2158, loose = clamp(vSurf.y + vSurf.z, 0.0, 1.0);
   vec2 ru = vec2((vRaw.x - 0.5) * uWide, vRaw.y); vec3 col = diffuseColor.rgb;
   // Das Pflaster der Gegend, genau wie auf dem Boden daneben
-  if (vSurf.x > 0.003) col = mix(col, uPlatzOn > 0.5 ? platz(vW.xz) : pflaster2D(ru / 3.2).rgb * vec3(1.5, 1.46, 1.38), vSurf.x);
+  if (vSurf.x > 0.003) col = mix(col, uPlatzOn > 0.5 ? platzS(vW.xz, vPlatzS) : pflaster2D(ru / 3.2).rgb * vec3(1.5, 1.46, 1.38), vSurf.x);
+  // NY2: dieselben Wellen wie Belag 15: 2,8 m breit, 5 m lang
+  if (uWelle * vSurf.x > 0.003 && uPlatzW * vPlatzS < 0.5) { float s = abs(fract((ru.x + 0.62 * sin(ru.y * 1.2566)) / 2.8) - 0.5) * 2.8, w = 0.012 + fwidth(s); col *= mix(1.0, mix(1.0, 0.13, smoothstep(-w, w, s - 0.7)), vSurf.x * uWelle * (1.0 - smoothstep(0.5, 1.6, w))); }
   // Feiner Kies wie auf Parkwegen, zwei Größen übereinander, damit sich nichts sichtbar wiederholt. Bis das Foto da ist, gilt seine mittlere Farbe
   vec3 kies = loose > 0.003 ? texture2D(uKies, vW.xz * 0.5).rgb : vec3(1.0); if (kies.r + kies.g + kies.b < 0.004) kies = vec3(0.294, 0.221, 0.148);
   kies *= 1.15 * mix(1.0, clamp(fels2D(vW.xz * 0.037).g / 0.2158, 0.6, 1.4), 0.35);
@@ -220,6 +232,9 @@ export function tarmac<T extends Material>(mat: T, L: Look, fine: boolean, wide:
   if (vSurf.y > 0.003) col = mix(col, kies * mix(vec3(1.0), ton * 0.88, sand * 0.7), vSurf.y);
   // Festgetretene Erde, in der Farbe der Umgebung
   if (vSurf.z > 0.003) col = mix(col, kies * mix(vec3(0.62, 0.62, 0.64), ton, max(0.3, sand * 0.7)), vSurf.z);
+  // Gizeh: heller, festgefahrener Kalk, vom Kies nur die Körnung
+  if (uKalkweg * loose > 0.003) col = mix(col, vTone * vec3(1.12, 1.11, 1.14) * mix(1.0, dot(kies, vec3(0.2126, 0.7152, 0.0722)) / 0.267, 0.55), uKalkweg * loose);
+  /* und Asphalt ist ausgeblichen, mit Kalkstaub darauf */ col = mix(col, vTone * 0.62, uKalkweg * (1.0 - clamp(vSurf.x + loose + vSurf.w, 0.0, 1.0)) * clamp(0.3 + 0.2 * wear, 0.0, 0.7));
   // Holzbohlen quer, jede etwas anders
   if (vSurf.w > 0.003) { float bi = floor(vRaw.y / 0.17), bf = fract(vRaw.y / 0.17), h = fract(sin(bi * 12.9898) * 43758.5453);
     vec3 wood = vec3(0.26, 0.19, 0.125) * (0.72 + 0.5 * h) * clamp(fels2D(vec2(ru.x * 0.55 + h * 7.0, vRaw.y * 0.06)).g / 0.2158, 0.6, 1.35) * (0.35 + 0.65 * smoothstep(0.0, 0.08, bf) * smoothstep(1.0, 0.92, bf)); col = mix(col, wood, vSurf.w); }
@@ -229,7 +244,7 @@ export function tarmac<T extends Material>(mat: T, L: Look, fine: boolean, wide:
   float frans = vSurf.x * sand, e = smoothstep(mix(mix(0.88, 0.7, loose), 0.62, frans), 1.0, x + (n - 1.0) * mix(mix(0.09, 0.2, loose), 0.26, frans)) * (1.0 - vMark.y) * (1.0 - vSurf.x * (1.0 - sand)) * (1.0 - vSurf.w), sun = mix(cloudK(vW.xz), 1.0, vSurf.x);
   diffuseColor.rgb = e > 0.002 ? mix(col * sun, earth(vTone, 0.0), e) : col * sun; }`).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (vSurf.x > 0.003 && uPlatzOn * uPlatzR > 0.5) normal = normalize(mix(normal, (viewMatrix * vec4(platzN(vW.xz, vec3(0.0, 1.0, 0.0)), 0.0)).xyz, vSurf.x));');
   };
-  m.customProgramCacheKey = () => 'bahn6' + (fine ? 'f' : '') + (S ? 's' : ''); return mat;
+  m.customProgramCacheKey = () => 'bahn9' + (fine ? 'f' : '') + (S ? 's' : ''); return mat;
 }
 /** Hauswand: große Flecken und senkrechte Regenspuren, damit die Fläche nicht wie frisch gestrichen aussieht */
 export function weathered<T extends Material>(mat: T, L: Look): T {
