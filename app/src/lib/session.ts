@@ -300,9 +300,12 @@ class Session extends Store {
     this.v = this.sport === 'bike' ? rideStep(this.v, w, this.grade, s.weight + s.bikeWeight, dt) : belt.speed ?? 0;
     // Bergab nicht von allein aus dem Stand losrollen
     if (this.sport === 'bike' && before < .3 && w < 5 && !(this.cadence ?? 0)) this.v = 0;
-    this.still = this.v < (this.sport === 'run' ? MOVING : .3) && w < 5 ? this.still + dt : 0;
-    this.autoPaused = this.still > 3 && !(this.steps.length && this.sport === 'bike');
-    if (this.autoPaused) { this.emit(); return; }
+    // Die Zeit läuft nur, solange man tritt oder das Band läuft. Auf dem Rad zählt das Treten, nicht das errechnete Tempo: Das rollt nach dem Aufhören noch lange aus
+    const idle = this.sport === 'run' ? this.v < MOVING : (this.cadence ?? 0) < 1;
+    this.still = idle && w < 5 ? this.still + dt : 0;
+    // Nur beim Stufentest bleibt es dabei: Dort erkennt der Test am Aufhören, dass es nicht mehr geht
+    this.autoPaused = this.still > 3 && !this.now?.ladder;
+    if (this.autoPaused) { if (this.sport === 'bike') this.v = 0; this.emit(); return; }
     const move = (before + this.v) / 2 * dt, oldEle = this.ele, oldGrade = this.grade;
     this.elapsed += dt; this.dist += move; this.parts = moving(this.parts, Date.now(), move);
     if (this.route && this.dist >= this.total) { this.dist = this.total; this.finished = true; }

@@ -42,7 +42,10 @@ function Protocol({ log }: { log: string[] }) {
 }
 function DeviceRow({ d, name, hint, other }: { d: typeof trainer | typeof belt | typeof strap | typeof clicker; name: string; hint: string; other?: boolean }) {
   useStore(d as typeof trainer);
+  // Beim Pulsgurt gleich den gemessenen Wert zeigen, daran sieht man, dass etwas Richtiges aufgezeichnet wird
+  const beat = d === strap && d.state === 'on' ? strap.bpm : undefined;
   return <li className="device" data-state={d.state}><div className="devrow"><i /><div><b>{name}</b><small>{d.state === 'off' ? hint : d.text}</small></div>
+    {beat !== undefined && <span className="beat" role="status" aria-label={beat ? `Puls ${beat}` : 'Kein Pulssignal'}>{beat ? <><strong>{beat}</strong><small>Schläge/min</small></> : <small>Kein Signal</small>}</span>}
     {d.state === 'off' ? <button className="btn main" disabled={!hasBluetooth()} onClick={() => d.connect()}>Verbinden</button> : <button className="btn" disabled={d.state === 'busy'} onClick={() => d.disconnect()}>Trennen</button>}</div>
     {d.state === 'off' && other && hasBluetooth() && <button className="link" onClick={() => d.connect(true)}>Nicht in der Liste? Alle Geräte zeigen</button>}
     <Note bad>{d.error}</Note>
