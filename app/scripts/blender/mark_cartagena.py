@@ -11,10 +11,10 @@ from mark_latein import F, Boden  # noqa: E402
 from mark_lissabon import scheibe  # noqa: E402
 
 
-def stoffe(M, putz=(.42, (1.75, 1., .28)), mauer=(.215, (1.14, 1., .80)), sockel=(.25, (1.12, 1., .82), (.07, .06, .05))):
+def stoffe(M, putz=(.42, (1.75, 1., .28)), mauer=(.215, (1.14, 1., .80)), sockel=(.25, (1.12, 1., .82), (.07, .06, .05)), **alt):
     """Korallenstein der Festungen, gelber Putz, weiße Gesimse, Ziegeldächer"""
     allgemein(M)
-    M.foto('mauer', 'sandstone_blocks_05', 3.4, einfarbig=True, hell=mauer[0], farbe=mauer[1], schmutz=.7, var=.2, streifen=.8, patina=.1, dreck=(.055, .05, .042))
+    M.foto('mauer', 'sandstone_blocks_05', 3.4, einfarbig=True, hell=mauer[0], farbe=mauer[1], **{**dict(schmutz=.7, var=.2, streifen=.8, patina=.1, dreck=(.055, .05, .042)), **alt})
     M.foto('sockel', 'sandstone_blocks_05', 2.8, einfarbig=True, hell=sockel[0], farbe=sockel[1], schmutz=.55, var=.14, streifen=.5, dreck=sockel[2])
     M.foto('putz', 'plastered_wall', 2.5, einfarbig=True, hell=putz[0], farbe=putz[1], schmutz=.4, var=.08, streifen=.45, dreck=(.22, .13, .05))
     M.foto('stein', 'plastered_wall', 2.5, einfarbig=True, hell=.64, farbe=(1.03, 1., .92), schmutz=.4, var=.05, streifen=.4, dreck=(.28, .25, .2))
@@ -324,68 +324,185 @@ FELIPE = dict(
     oben=[(-7.6, -57.7), (-5.6, -76.1), (.4, -83.7), (6.4, -84.), (24.3, -99.2), (46.7, -57.2), (22.9, -50.), (11.7, -50.)])
 
 
+# Hügel San Lázaro: Die Höhendaten kennen ihn nicht (flach, 1 bis 6 m). Innen steckt der Rand in den Mauern, außen läuft er in den Boden
+HUEGEL = [(-37., -88.), (-37., -113.), (-26., -130.), (-23., -149.), (-8., -152.), (13., -142.), (40., -100.), (57., -69.), (77., -46.), (96., -39.), (100., -8.), (100., 3.), (70., -33.), (30., -15.), (19., 12.),
+          (21., 48.), (38., 111.), (38., 124.), (33., 135.), (19., 131.), (-8., 65.), (-31., 42.), (-36., 26.), (-33., 8.), (-31., -16.), (-25., -31.), (-30., -66.)]
+
+
+def werk(B, ring, z0, oben, neig, brust=1.5, dick=2.6, scharten=7., zu=True, ohne=()):
+    """Festungsmauer entlang ring (gegen den Uhrzeigersinn, außen rechts): stark geböscht, dicke Brüstung mit Scharten, nach außen fallende Krone aus Ziegeln"""
+    N, st, n = B.N, B.st, len(ring)
+    nr = []
+    for i in range(n):
+        (ax, ay), (bx, by) = ring[i], ring[(i + 1) % n]
+        l = math.hypot(bx - ax, by - ay) or 1
+        nr.append(((by - ay) / l, (ax - bx) / l))
+    ver = []
+    for i in range(n):
+        a, b = nr[i - 1], nr[i]
+        q = 1 / max(.5, 1 + a[0] * b[0] + a[1] * b[1])
+        ver.append(((a[0] + b[0]) * q, (a[1] + b[1]) * q))
+    P = lambda i, v, z: (ring[i][0] + ver[i][0] * v, ring[i][1] + ver[i][1] * v, z)
+    for i in range(n):
+        j = (i + 1) % n
+        v0 = neig * (oben - z0)
+        N.flaeche([P(i, v0, z0), P(j, v0, z0), P(j, 0, oben), P(i, 0, oben)], 'mauer')
+        if i in ohne:
+            continue
+        if st == 0:                                                 # Wulst unter der Brüstung
+            for va, ha, vb, hb in ((.02, oben - .35, .32, oben - .1), (.32, oben - .1, 0., oben + .2)):
+                N.flaeche([P(i, va, ha), P(j, va, ha), P(j, vb, hb), P(i, vb, hb)], 'krone')
+        a, b = ring[i], ring[j]
+        L = math.dist(a, b)
+        m = int(L // scharten) if st < 2 and L > scharten else 0
+        Q = B.lage(a, b)
+        z1, z2 = oben + brust, oben + brust + .35
+        g = [0.] + [x for q in range(m) for x in ((q + .5) * L / m - .7, (q + .5) * L / m + .7)] + [L]
+        for q in range(0, len(g), 2):
+            u0, u1 = g[q], g[q + 1]
+            N.flaeche([Q(u0, oben, 0), Q(u1, oben, 0), Q(u1, z1, 0), Q(u0, z1, 0)], 'mauer')
+            N.flaeche([Q(u1, oben, -dick), Q(u0, oben, -dick), Q(u0, z2, -dick), Q(u1, z2, -dick)], 'mauer')
+            N.flaeche([Q(u0, z1, 0), Q(u1, z1, 0), Q(u1, z2, -dick), Q(u0, z2, -dick)], 'krone')
+            N.flaeche([Q(u0, oben, -dick), Q(u0, oben, 0), Q(u0, z1, 0), Q(u0, z2, -dick)], 'mauer')
+            N.flaeche([Q(u1, oben, 0), Q(u1, oben, -dick), Q(u1, z2, -dick), Q(u1, z1, 0)], 'mauer')
+        for q in range(1, len(g) - 1, 2):
+            N.flaeche([Q(g[q], oben + .4, 0), Q(g[q + 1], oben + .4, 0), Q(g[q + 1], oben + .4, -dick), Q(g[q], oben + .4, -dick)], 'krone')
+            N.flaeche([Q(g[q], oben, 0), Q(g[q + 1], oben, 0), Q(g[q + 1], oben + .4, 0), Q(g[q], oben + .4, 0)], 'mauer')
+    N.flaeche([(x, y, oben + .02) for x, y in ring], 'pflaster')
+
+
+def tunneltor(B, a, b, t, z, oben, neig, br=3., ho=4.2):
+    """Eingang in die Minengänge: heller Portalvorbau an der Böschung über a -> b (Stelle t), dunkles Tor, rote Gitterflügel"""
+    N, st = B.N, B.st
+    L = math.dist(a, b)
+    P = B.lage(a, b)
+    u = L * t
+    v = neig * (oben - z) + .35                                    # Vorderkante, unten bündig vor der Böschung
+    f = lambda x, h, w=v: P(u + x, z + h, w)
+    w = br / 2
+    for s in (-1, 1):                                              # Pfeiler
+        k = [f(s * w, 0), f(s * (w + .8), 0), f(s * (w + .8), ho), f(s * w, ho)]
+        N.flaeche(k if s > 0 else k[::-1], 'weiss')
+        k = [f(s * (w + .8), 0), f(s * (w + .8), 0, 0), f(s * (w + .8), ho + .9, 0), f(s * (w + .8), ho + .9)]
+        N.flaeche(k if s > 0 else k[::-1], 'weiss')
+        k = [f(s * w, 0, v - 1.4), f(s * w, 0), f(s * w, ho), f(s * w, ho, v - 1.4)]
+        N.flaeche(k if s > 0 else k[::-1], 'weiss')
+        if st < 2:                                                 # Gitterflügel, offen nach außen geklappt
+            k = [f(s * w, .1, v + .05), f(s * (w + .1), .1, v + 1.3), f(s * (w + .1), ho - .3, v + 1.3), f(s * w, ho - .3, v + .05)]
+            N.flaeche(k, 'rot')
+            N.flaeche(k[::-1], 'rot')
+    N.flaeche([f(-w - .8, ho), f(w + .8, ho), f(w + .8, ho + .9), f(-w - .8, ho + .9)], 'weiss')
+    n = (8, 4, 2)[st]                                              # flacher Bogengiebel
+    bo = [(-(w + 1.1) + (br + 2.2) * i / n, ho + .9 + .95 * math.sin(math.pi * i / n)) for i in range(n + 1)]
+    N.flaeche([f(-w - 1.1, ho + .7, v + .25), f(w + 1.1, ho + .7, v + .25)] + [f(x, h, v + .25) for x, h in bo[::-1]], 'weiss')
+    for (x0, h0), (x1, h1) in zip(bo, bo[1:]):
+        N.flaeche([f(x0, h0, v + .25), f(x1, h1, v + .25), f(x1, h1, 0), f(x0, h0, 0)], 'krone')
+    N.flaeche([f(-w - 1.1, ho + .7, v), f(w + 1.1, ho + .7, v), f(w + 1.1, ho + .7, v + .25), f(-w - 1.1, ho + .7, v + .25)][::-1], 'weiss')
+    N.flaeche([f(-w, 0, v - 1.4), f(w, 0, v - 1.4), f(w, ho, v - 1.4), f(-w, ho, v - 1.4)], 'dunkel')
+    N.flaeche([f(-w, ho, v - 1.4), f(w, ho, v - 1.4), f(w, ho), f(-w, ho)], 'dunkel')
+
+
+def huegel(B, h, z, weit):
+    """Grashang vom Fuß der Mauern hinab zum Boden"""
+    n = len(HUEGEL)
+    mitte = lambda i: HUEGEL[i % n]
+    aus = []
+    for i in range(n):
+        (ax, ay), (bx, by), (cx, cy) = mitte(i - 1), mitte(i), mitte(i + 1)
+        dx, dy = cx - ax, cy - ay
+        l = math.hypot(dx, dy)
+        aus.append((dy / l, -dx / l))
+    k = ((0., 0.), (.32, .30), (.68, .72), (1., 1.)) if B.st < 2 else ((0., 0.), (1., 1.))
+    def p(i, t, f):
+        i %= n
+        x, y = HUEGEL[i][0] + aus[i][0] * weit * t, HUEGEL[i][1] + aus[i][1] * weit * t
+        rau = .5 * math.sin(i * 2.7 + t * 5.) * (0 < t < 1)
+        return (x, y, z + (h(x, y) - 1.2 - z) * f + rau)
+    for i in range(n):
+        for (t0, f0), (t1, f1) in zip(k, k[1:]):
+            B.N.flaeche([p(i, t1, f1), p(i + 1, t1, f1), p(i + 1, t0, f0), p(i, t0, f0)], 'gras')
+
+
 def castillo(lib, aus):
     LA, LO, NULL = 10.422714, -75.539075, 6.
     h = Boden('felipe', NULL)
     M = Mal('castillo-san-felipe-de-barajas', lib, aus, name='Castillo San Felipe de Barajas', gross=2.2, orm=True, atlas=(2048, 1024, 512))
-    stoffe(M, (.36, (1.5, 1., .50)), mauer=(.23, (1.26, 1., .68)), sockel=(.28, (1.24, 1., .70), (.08, .064, .045)))
-    M.farbton('gelb', (.80, .52, .02), rau=.8)
-    M.farbton('blau', (.01, .06, .32), rau=.8)
-    M.farbton('rot', (.55, .015, .02), rau=.8)
-    Z = dict(fuss=17., nord=14.5, nordoben=20.5, mitte=24.5, oben=30.5)
+    stoffe(M, (.36, (1.5, 1., .50)), mauer=(.29, (1.16, 1., .74)), sockel=(.28, (1.24, 1., .70), (.08, .064, .045)), schmutz=1., var=.34, streifen=1.15, patina=.12, dreck=(.035, .032, .028))
+    M.foto('krone', 'brick_wall_10', 2.2, einfarbig=True, hell=.17, farbe=(1.75, 1., .74), schmutz=.7, var=.3, streifen=.3, dreck=(.05, .04, .035))
+    M.foto('gras', 'withered_grass', 4., einfarbig=True, hell=.13, farbe=(1.10, 1.12, .50), schmutz=.5, var=.35, streifen=0, patina=0, kante=0, dichte=.5)
+    M.farbton('weiss', (.58, .55, .48), rau=.8)
+    M.farbton('gelb', (.80, .52, .02), rau=.8, dichte=6.)
+    M.farbton('blau', (.02, .09, .46), rau=.8, dichte=6.)
+    M.farbton('rot', (.50, .02, .02), rau=.8, dichte=6.)
+    ZH = 8.
+    Z = dict(fuss=17., nord=14.5, nordoben=22.5, mitte=27., oben=37.)
+    NEIG = dict(fuss=.34, nord=.34, nordoben=.32, mitte=.34, oben=.30)
+    UNTER = dict(fuss=ZH - 5., nord=ZH - 5., nordoben=Z['nord'], mitte=Z['fuss'], oben=Z['mitte'])
 
     def netze(st):
         B = Bau(M, 'fel%d' % st, st)
         N = B.N
-        festung(B, FELIPE['nord'], h, Z['nord'], 'mauer', .24, 1.1, 1.5, 8., 'pflaster', ohne=(9, 10))
-        festung(B, FELIPE['fuss'], h, Z['fuss'], 'mauer', .26, 1.1, 1.5, 8., 'pflaster')
-        festung(B, FELIPE['nordoben'], lambda x, y: Z['nord'], Z['nordoben'], 'mauer', .22, 1., 1.3, 7., 'pflaster')
-        festung(B, FELIPE['mitte'], lambda x, y: Z['fuss'], Z['mitte'], 'mauer', .22, 1.1, 1.4, 7., 'pflaster')
-        festung(B, FELIPE['oben'], lambda x, y: Z['mitte'], Z['oben'], 'mauer', .16, 1.2, 1.3, 6., 'pflaster')
+        huegel(B, h, ZH, 24.)
+        for k in ('nord', 'fuss', 'nordoben', 'mitte', 'oben'):
+            werk(B, FELIPE[k], UNTER[k], Z[k], NEIG[k], ohne=(9, 10) if k == 'nord' else (), scharten=8. if k in ('nord', 'fuss') else 6.)
         for k, p in (('fuss', (-29.4, -112.4)), ('fuss', (-41.9, -116.6)), ('fuss', (-25.5, -150.4)), ('fuss', (-41., -90.6)), ('nord', (-39.5, 25.8)), ('nord', (35.7, 139.)), ('nordoben', (-31.2, 27.2)), ('nordoben', (-12., 54.)), ('mitte', (-21., -75.9)), ('mitte', (-16.4, -99.8)),
                      ('mitte', (-15., -21.)), ('oben', (-5.6, -76.1)), ('oben', (24.3, -99.2)), ('oben', (46.7, -57.2)), ('oben', (-7.6, -57.7))):
-            garita(B, p[0], p[1], Z[k] + 1., 3.4, 1.1, 'mauer')
-        # Gebäude der oberen Batterie: niedrige Häuser mit Ziegeldach, Wachturm
+            garita(B, p[0], p[1], Z[k] + 1.4, 4.8, 1.5, 'mauer')
+        # Eingänge der Minengänge: am Fuß der Mittelburg über der unteren Batterie, dazu am Fuß der Nordbatterie und neben der Rampe
+        F_ = FELIPE
+        for ring, i, t, zz, br, ho in (('mitte', 8, .28, Z['fuss'], 3.2, 4.4), ('mitte', 8, .72, Z['fuss'], 3.2, 4.4), ('mitte', 0, .5, Z['fuss'], 3., 4.2), ('mitte', 7, .5, Z['fuss'], 3., 4.2), ('nordoben', 6, .5, Z['nord'], 3., 4.2),
+                                       ('fuss', 33, .30, ZH - .2, 3.4, 4.6), ('nord', 8, .5, ZH - .6, 3.4, 4.6)):
+            r = F_[ring]
+            tunneltor(B, r[i], r[(i + 1) % len(r)], t, zz, Z[ring], NEIG[ring], br, ho)
+        # Gebäude der oberen Batterie: niedrige Häuser mit Ziegeldach, Glockengiebel, hoher Eckturm mit Wachhaus
         for x0, y0, x1, y1, hh in ((2., -73., 11., -61., 4.6), (16., -82., 31., -73., 4.), (20., -64., 36., -57., 3.6)):
             z = Z['oben']
             koerper(B, x0, y0, x1, y1, z, z + hh, 'mauer', {'w': [bogen((y1 - y0) / 2, z, 1.6, 1.8, 'dunkel', .5, 0, st)], 's': [eckig((x1 - x0) * q, z + 1.4, .9, 1.3, 'dunkel', None, 0) for q in (.25, .75)]})
-            walm(B, x0 - .5, y0 - .5, x1 + .5, y1 + .5, z + hh, z + hh + 2.4, 5., 'dach', 'dach')
-        N.quader(-3.5, -70.5, Z['oben'], .5, -66.5, Z['oben'] + 6.2, 'mauer', ohne='u')
-        garita(B, -1.5, -68.5, Z['oben'] + 6.4, 2.8, 1.2, 'mauer')
-        # Rampe an der Westseite und Kasematten in den Stirnmauern
-        for q in (0,):
-            a, b = (-72., -58.), (-36., -77.)
-            l = math.dist(a, b)
-            P = B.lage(a, b)
-            za, zb = h(*a) + .1, Z['fuss'] + .05
-            n = (8, 4, 2)[st]
+            walm(B, x0 - .5, y0 - .5, x1 + .5, y1 + .5, z + hh, z + hh + 3., 5., 'dach', 'dach')
+        N.quader(-5.5, -72., Z['oben'] - 6., .3, -66.2, Z['oben'] + 7.4, 'mauer', ohne='u')
+        N.quader(-5.9, -72.4, Z['oben'] + 7.4, .7, -65.8, Z['oben'] + 8., 'krone', ohne='u')
+        garita(B, -2.6, -69.1, Z['oben'] + 8.2, 4.4, 1.7, 'mauer')
+        zt = Z['oben']
+        N.quader(12.6, -61.5, zt, 13.6, -57.5, zt + 6.4, 'mauer', ohne='u')     # Glockengiebel
+        N.flaeche([(12.6, -57.5, zt + 6.4), (12.6, -61.5, zt + 6.4), (12.6, -59.5, zt + 8.6)], 'mauer')
+        N.flaeche([(13.6, -61.5, zt + 6.4), (13.6, -57.5, zt + 6.4), (13.6, -59.5, zt + 8.6)], 'mauer')
+        for x, s in ((12.55, 1), (13.65, -1)):
+            N.flaeche([(x, -58.7, zt + 3.6), (x, -60.3, zt + 3.6), (x, -60.3, zt + 6.), (x, -58.7, zt + 6.)][::s], 'dunkel')
+        # Rampe von der Straße zur unteren Batterie
+        a, b = (-80., -54.), (-37., -77.)
+        l = math.dist(a, b)
+        P = B.lage(a, b)
+        za, zb = h(*a) + .1, Z['fuss'] + .05
+        n = (8, 4, 2)[st]
+        for i in range(n):
+            u0, u1 = l * i / n, l * (i + 1) / n
+            z0, z1 = za + (zb - za) * i / n, za + (zb - za) * (i + 1) / n
+            for v, s in ((4.2, 1), (-4.2, -1)):
+                for vv, ss, tief, aus_ in ((v, s, 16, 2.6), (v - .9 * s, -s, 0, 0.)):
+                    k = [P(u0, z0 - tief, vv + aus_ * s), P(u1, z1 - tief, vv + aus_ * s), P(u1, z1 + 1.1, vv), P(u0, z0 + 1.1, vv)]
+                    N.flaeche(k[::ss], 'mauer')
+                k = [P(u0, z0 + 1.1, v), P(u1, z1 + 1.1, v), P(u1, z1 + 1.1, v - .9 * s), P(u0, z0 + 1.1, v - .9 * s)]
+                N.flaeche(k[::s], 'krone')
+            N.flaeche([P(u0, z0, 3.3), P(u1, z1, 3.3), P(u1, z1, -3.3), P(u0, z0, -3.3)], 'pflaster')
+        # Große Fahne Kolumbiens auf der westlichen Batterie: gelb zur Hälfte, blau und rot je ein Viertel
+        x, y, z = -27., -92., Z['fuss']
+        N.quader(x - .22, y - .22, z, x + .22, y + .22, z + 29., 'weiss', ohne='u')
+        n = 10                                                      # in allen Stufen gleich, sonst trifft das Backen den falschen Streifen
+        for mat, z0, z1 in (('gelb', 4., 8.), ('blau', 2., 4.), ('rot', 0., 2.)):
             for i in range(n):
-                u0, u1 = l * i / n, l * (i + 1) / n
-                z0, z1 = za + (zb - za) * i / n, za + (zb - za) * (i + 1) / n
-                for v, s in ((3.6, 1), (-3.6, -1)):
-                    for vv, ss, hh in ((v, s, 1.), (v - .6 * s, -s, 1.)):
-                        f = [P(u0, z0 - (14 if ss == s else 0), vv), P(u1, z1 - (14 if ss == s else 0), vv), P(u1, z1 + hh, vv), P(u0, z0 + hh, vv)]
-                        N.flaeche(f[::ss], 'mauer')
-                    f = [P(u0, z0 + 1., v), P(u1, z1 + 1., v), P(u1, z1 + 1., v - .6 * s), P(u0, z0 + 1., v - .6 * s)]
-                    N.flaeche(f[::s], 'mauer')
-                N.flaeche([P(u0, z0, 3.), P(u1, z1, 3.), P(u1, z1, -3.), P(u0, z0, -3.)], 'pflaster')
-        # Große Fahne auf der westlichen Batterie
-        x, y, z = -26., -86., Z['fuss']
-        N.quader(x - .15, y - .15, z, x + .15, y + .15, z + 22., 'stein', ohne='u')
-        n = (8, 4, 1)[st]
-        for mat, z0, z1 in (('gelb', 2.6, 5.2), ('blau', 1.3, 2.6), ('rot', 0., 1.3)):
-            for i in range(n):
-                yy = lambda t: y - 8. * t
-                xx = lambda t: x + .7 * math.sin(t * 6.) * t
-                f = [(xx(t), yy(t), z + 16.4 + e - 1.2 * t) for t, e in ((i / n, z0), ((i + 1) / n, z0), ((i + 1) / n, z1), (i / n, z1))]
-                N.flaeche(f, mat)
-                N.flaeche(f[::-1], mat)
-        for i, (px, py) in enumerate(((-24., -122.), (-26., -135.), (-31., -70.), (-29., -80.))):
+                yy = lambda t: y - .3 - 12. * t
+                xx = lambda t: x + 1.1 * math.sin(t * 7.) * t
+                k = [(xx(t), yy(t), z + 20.6 + e - 2.2 * t * t) for t, e in ((i / n, z0), ((i + 1) / n, z0), ((i + 1) / n, z1), (i / n, z1))]
+                N.flaeche(k, mat)
+                N.flaeche(k[::-1], mat)
+        for px, py in ((-24., -122.), (-26., -135.), (-31., -70.), (-29., -80.)):
             kanone(B, px, py, Z['fuss'], 180)
         return [N]
     abschluss(M, netze)
     w = welt(LA, LO, 0)
-    M.fertig(LA, LO, 0, name_lokal='Castillo San Felipe de Barajas', wikidata='Q2942004', sicht=3500, licht=[1.4, 1.27, 1.06], hoehe=NULL, grund=[w(*p) for p in FELIPE['fuss'][:28] + FELIPE['nord'][:9] + FELIPE['fuss'][29:]])
+    # Umriss mit Hügel. weg: die Häuserzeile zwischen Straße und Festung bliebe sonst vor der Mauer stehen
+    M.fertig(LA, LO, 0, name_lokal='Castillo San Felipe de Barajas', wikidata='Q2942004', sicht=3500, licht=[1.4, 1.27, 1.06], hoehe=NULL,
+             grund=[w(*p) for p in ((-64., -88.), (-63., -120.), (-50., -140.), (-46., -160.), (-10., -178.), (28., -160.), (64., -112.), (82., -82.), (102., -68.), (126., -48.), (128., 14.), (96., 22.), (60., 12.), (46., 40.), (64., 108.), (62., 136.), (40., 162.), (0., 146.), (-32., 74.), (-56., 52.), (-62., 26.), (-60., -40.))])
 
 
 ALLE = dict(uhrturm=torre_del_reloj, kathedrale=cartagena_cathedral, mauer_nord=mauer_nord, mauer_sued=mauer_sued, castillo=castillo)

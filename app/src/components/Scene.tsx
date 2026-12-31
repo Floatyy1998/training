@@ -28,14 +28,14 @@ export default function Scene({ name, routeKey, track, pins, follow, inset = 0, 
   const shots = on && got?.key === routeKey ? got!.shots : null, d = follow.d, here = !!shots?.length && shotAt(shots, d) >= 0;
   // Die Karte schon vor einer Lücke laden, dann gibt es keinen leeren Moment
   const ahead = useMemo(() => !!shots?.length && shotAt(shots, Math.min(length(track), d + 60 + follow.v * 8)) >= 0, [shots, Math.floor(d / 10), follow.v > 0]);
-  const second = here && ready, street = gOn || second, darf = !!riders && (PRUEFT || weltstandVon(routeKey) !== 'aus'), welt = mode === 'welt' && darf && !!riders?.length, inPic = welt && !!hud && inset > 0, map = !welt && !(gOn && g.next !== false) && !(street && ahead);
+  const second = here && ready, street = gOn || second, darf = !!riders && (PRUEFT || weltstandVon(routeKey) !== 'aus'), welt = mode === 'welt' && darf && !!riders?.length, /* Breit stehen die Werte in jeder Ansicht im Bild, überall gleich */ inPic = !!hud && inset > 0, map = !welt && !(gOn && g.next !== false) && !(street && ahead);
   return <div className={'map scene' + (street ? ' photo' : '') + (inPic ? ' hudon' : '')}>
-    {map && <Suspense fallback={null}><MapView track={track} pins={pins} inset={inset} follow={follow} /></Suspense>}
-    {welt && <Suspense fallback={null}><World track={track} riders={riders!} inset={inPic ? 0 : inset} sport={sport} lift={inPic} onFail={() => { setEng(true); setMode('karte'); }} /></Suspense>}
-    {!!shots?.length && <Suspense fallback={null}><StreetView track={track} shots={shots} follow={follow} inset={inset} shown={second} onReady={setReady} onFail={() => { setBroken(true); setReady(false); }} /></Suspense>}
-    {street1 && <Suspense fallback={null}><GoogleView track={track} follow={follow} inset={inset} shown={gOn} onState={setG} /></Suspense>}
+    {map && <Suspense fallback={null}><MapView track={track} pins={pins} inset={inPic ? 0 : inset} follow={follow} /></Suspense>}
+    {welt && <Suspense fallback={null}><World track={track} riders={riders!} inset={inPic ? 0 : inset} sport={sport} lift={false} onFail={() => { setEng(true); setMode('karte'); }} /></Suspense>}
+    {!!shots?.length && <Suspense fallback={null}><StreetView track={track} shots={shots} follow={follow} inset={inPic ? 0 : inset} shown={second} onReady={setReady} onFail={() => { setBroken(true); setReady(false); }} /></Suspense>}
+    {street1 && <Suspense fallback={null}><GoogleView track={track} follow={follow} inset={inPic ? 0 : inset} shown={gOn} onState={setG} /></Suspense>}
     {(street || welt) && <Mini track={track} pins={pins} d={d} />}
-    {inPic && <WorldHud hud={hud!} track={track} d={d} riders={riders!} />}
+    {inPic && <WorldHud hud={hud!} track={track} d={d} riders={riders ?? []} hints={welt || street} />}
     {inset > 0 && name && routeKey && <Where name={name} routeKey={routeKey} track={track} d={d} />}
     {(can || darf) && <div className="viewctl"><Seg label="Ansicht" value={mode === 'welt' && !darf ? 'karte' : mode} set={v => { setMode(v); setBroken(false); setEng(false); if (v === 'karte') { setReady(false); setG({ on: false, next: null }); } save('ansicht', v); }} items={[['karte', 'Karte'], ...(darf ? [['welt', 'Welt']] : []), ...(can ? [['strasse', 'Straße']] : [])] as [Mode, string][]} />
       {welt && <Welthinweis key={routeKey} k={routeKey} name={name} />}

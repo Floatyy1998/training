@@ -24,6 +24,7 @@ import { Plan } from '../components/Plan';
 import { Confirm, Fig, Finish, Icon, Note, Seg, useLoad } from '../components/ui';
 import type { Pin } from '../components/MapView';
 import Scene from '../components/Scene';
+import { Werte, type Hud } from '../components/WorldHud';
 import type { Rider } from '../components/World'; import { gastLook, lookVon } from '../lib/look';
 import { Where } from '../components/Where';
 import { PetPick } from '../components/PetPick';
@@ -190,17 +191,19 @@ function Cockpit() {
       {!bike && belt.canIncline && !s.demo && !(t && belt.following) && <div className="manual"><Stepper v={`${num(belt.tilt ?? belt.incline ?? 0, 1)} %`} name="Prozent Neigung" steps={[-1, -.5, .5, 1]} go={x => belt.setTilt((belt.tilt ?? belt.incline ?? 0) + x)} /><span className="dim">Neigung</span></div>}
       {!bike && <div className="manual"><button className="btn small" onClick={() => setMsg(s.measureStride())}>{s.strideFrom === null ? 'Schrittlänge mit 100 Schritten messen' : '100 Schritte geschafft'}</button><span className="dim" role="status">{msg || `Schrittlänge ${s.settings.stride} cm`}</span></div>}
   </>;
+  const hud: Hud = { sport: s.sport, w, target, v: s.v, cad: c, hr: s.hr, grade: s.grade, gear: s.shifted, steps: s.stepCount, kcal: s.kcal, plan: s.planNow };
   return <main className={'cockpit' + (t ? '' : ' nomap')}>
     {s.count > 0 && <div className="count" role="alert"><p>Das Laufband startet gleich</p><strong key={s.count}>{s.count}</strong>{belt.canSpeed && <p>Es geht langsam auf {num(belt.base ?? s.settings.pace, 1)} km/h.</p>}<button className="btn big" autoFocus onClick={() => s.pause()}>Abbrechen</button></div>}
     <section className="field-main" style={{ '--c': color } as CSSProperties}>
       <div className="wedge" style={{ height: Math.min(60, Math.max(0, s.grade) * 4) + '%' }} aria-hidden="true" />
+      {t && <Werte hud={hud} fest />}
       <div className="lead"><h2>{bike ? 'Watt' : 'Tempo'}</h2><strong>{bike ? w ?? '–' : belt.speed !== null ? num(s.v * 3.6, 1) : '–'}</strong>{bike ? target !== null ? <p>Ziel {target} Watt</p> : s.shifted !== null && <Gear gear={s.shifted} /> : <p>{pace(s.v)} pro Kilometer</p>}<ZoneNow hr={s.hr} /></div>
       <div className="trio"><div><h2>Steigung</h2><b>{num(s.grade, 1)} %</b></div>{bike ? <><div><h2>Trittfrequenz</h2><b>{c === null ? '–' : Math.round(c)}</b></div><div><h2>km/h</h2><b>{num(s.v * 3.6, 1)}</b></div></> : <div><h2>Schritte ca.</h2><b>{num(s.stepCount)}</b></div>}<div><h2>kcal</h2><b>{num(s.kcal)}</b></div>{s.hr !== null && <div><h2>Puls</h2><b>{s.hr}</b></div>}</div>
       {wantInc !== null && !belt.following && dev.state === 'on' && setInc !== null && Math.abs(wantInc - setInc) >= .5 && <p className="todo">Stell das Band auf <b>{num(wantInc, 1)} %</b></p>}
       {over && <p className="todo">{s.shifted !== null ? 'Mehr Widerstand schafft dein Trainer nicht. Schalte leichter.' : `${bike ? 'Dein Trainer' : 'Dein Band'} schafft höchstens ${num(most)} %`}</p>}
     </section>
     {dark && <Dark close={() => setDark(false)} />}
-    {t && dark && <div className="map" />}{t && !dark && <Scene name={s.route!.name} routeKey={s.route!.key} track={t} pins={pins} inset={wide ? 380 : 0} follow={{ d: s.dist, v: moving }} riders={riders} sport={s.sport} hud={{ sport: s.sport, w, target, v: s.v, cad: c, hr: s.hr, grade: s.grade, gear: s.shifted, steps: s.stepCount, plan: s.planNow }} />}
+    {t && dark && <div className="map" />}{t && !dark && <Scene name={s.route!.name} routeKey={s.route!.key} track={t} pins={pins} inset={wide ? 380 : 0} follow={{ d: s.dist, v: moving }} riders={riders} sport={s.sport} hud={hud} />}
     <section className="under">
       <DebugBox small />
       {!wide && shifter}

@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { buendel, klotzstand, ordne, type Block } from '../src/lib/klotzpaket.ts';
+import { buendel, klotzstand, ohne, ordne, type Block } from '../src/lib/klotzpaket.ts';
 
 /** Ein Netz aus n Blöcken zu je `je` Dreiecken. Block b hat die Indizes b * 100 + 1 … (nie 0: So ist ein geleertes Dreieck zu erkennen) */
 const netz = (pakete: number[], je = 4) => { const idx: number[] = [], bloecke: Block[] = []; pakete.forEach((nr, b) => { const von = idx.length; for (let i = 0; i < je * 3; i++) idx.push(b * 100 + 1 + i); bloecke.push({ von, bis: idx.length, nr }); }); return { idx, bloecke }; };
@@ -71,4 +71,9 @@ test('buendel: fertig läuft genau einmal, nach der letzten Zelle; gleich() erke
   assert.ok(B.gleich(a, b)); assert.equal(B.gleich(a, fremd), false); assert.equal(B.gleich(fremd, fremd), false); assert.equal(B.gleich(undefined, a), false);
   assert.equal(B.steht(a), true); assert.equal(fertig, 0); assert.equal(B.steht(a), false, 'dieselbe Zelle zählt nicht doppelt'); assert.equal(B.steht(c), true); assert.equal(B.steht(fremd), false); assert.equal(fertig, 0); assert.equal(B.steht(b), false); assert.equal(fertig, 1);
   let leer = 0; B.packe([], () => leer++); assert.equal(leer, 1);
+});
+
+test('Blöcke von Paketen jenseits der Sichtweite fallen weg, die übrigen behalten ihre Dreiecke', () => {
+  const k = ordne([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], [{ von: 0, bis: 3, nr: 2 }, { von: 3, bis: 6, nr: 1 }, { von: 6, bis: 9, nr: 2 }, { von: 9, bis: 12, nr: 3 }]), o = ohne(k, new Set([2]));
+  assert.deepEqual([...o.idx], [3, 4, 5, 9, 10, 11]); assert.deepEqual([...o.gruppen], [1, 0, 3, 3, 3, 3]); assert.equal(ohne(k, new Set()), k);
 });

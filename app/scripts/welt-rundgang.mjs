@@ -181,7 +181,7 @@ export async function oeffne(browser, url, route, { w = 1600, h = 900, tier = nu
 }
 /** Stellt Kamera und Stelle ein und wartet, bis die Welt dort steht (Kachelzahl ändert sich nicht mehr). Liefert die Wartezeit, `spaet`, wenn sie nicht zur Ruhe kam. */
 export async function stelle(v, at, cam = 'Hinten', hoechstens = 14000) {
-  if (cam.includes('/')) await v.box.evaluate((e, c) => { e.dataset.cam = c; }, cam); else { await v.box.evaluate(e => { delete e.dataset.cam; }); await v.p.getByLabel('Kamera').selectOption({ label: cam.replace(/_/g, ' ') }); }
+  if (cam.includes('/')) await v.box.evaluate((e, c) => { e.dataset.cam = c; }, cam); else { await v.box.evaluate(e => { delete e.dataset.cam; }); await v.p.getByLabel('Kamera').selectOption({ label: cam.replace(/_/g, ' ') }, { force: true }); }
   await v.box.evaluate((e, a) => { e.dataset.at = String(a); }, at);
   const t0 = Date.now(); let was = '', seit = Date.now();
   for (;;) { const n = await v.box.evaluate(e => `${e.dataset.tiles}/${e.dataset.d}`); if (n !== was) { was = n; seit = Date.now(); }

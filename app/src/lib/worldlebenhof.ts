@@ -33,7 +33,7 @@ export function hallen(bauten: readonly { typ: string; x: number; z: number; yaw
   for (const q of bauten) { if (!/^arkade_(japan|korea)(_laterne)?$/.test(q.typ)) { if (q.typ.startsWith('arkade_gehweg')) zu(); continue; } const v = l[l.length - 1]; if (v && Math.hypot(v.x - q.x, v.z - q.z) > (q.d ?? 5) * 1.6) zu(); l.push(q); } zu(); return out;
 }
 /** Abstand zur Mittellinie einer Halle */
-const ab = (p: number[], x: number, z: number) => { let b = 1e9; for (let i = 0; i + 3 < p.length; i += 2) { const ex = p[i + 2] - p[i], ez = p[i + 3] - p[i + 1], t = Math.max(0, Math.min(1, ((x - p[i]) * ex + (z - p[i + 1]) * ez) / (ex * ex + ez * ez || 1))); b = Math.min(b, Math.hypot(p[i] + ex * t - x, p[i + 1] + ez * t - z)); } return b; };
+const ab = (p: number[], x: number, z: number) => { let b = 1e18; for (let i = 0; i + 3 < p.length; i += 2) { const ex = p[i + 2] - p[i], ez = p[i + 3] - p[i + 1], t = Math.max(0, Math.min(1, ((x - p[i]) * ex + (z - p[i + 1]) * ez) / (ex * ex + ez * ez || 1))); b = Math.min(b, (p[i] + ex * t - x) ** 2 + (p[i + 1] + ez * t - z) ** 2); } return Math.sqrt(b); };
 /** Unter dem Dach fährt niemand, auch wenn die Karte dort eine Straße kennt: Die Halle wird zur Fußgängerstraße, was ganz darin liegt, fällt weg */
 export function ladenstrassen(H: Halle[], linien: Linie[], belegt: (x: number, z: number) => number): { linien: Linie[]; belegt: (x: number, z: number) => number } {
   if (!H.length) return { linien, belegt }; const drin = (x: number, z: number, r = 0) => H.some(h => ab(h.pts, x, z) < h.b / 2 + r);

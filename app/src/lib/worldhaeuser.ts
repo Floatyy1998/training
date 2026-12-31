@@ -34,13 +34,18 @@ async function oeffne(): Promise<Datei> {
   const kopf = await teil(0, 16384), v = new DataView(kopf.buffer), u = (o: number) => Number(v.getBigUint64(o, true)); if (kopf[7] !== 3 || kopf[97] !== 2 || kopf[98] !== 2) throw new Error('Gebäudekarte: anderes Format');
   return { teil, wurzel: verzeichnis(await auspacken(kopf.subarray(u(8), u(8) + u(16)))), blatt: u(40), daten: u(56) };
 }
+/** Wo die Kachel in der Gebäudekarte liegt. null: dort steht nichts */
+async function eintrag(z: number, x: number, y: number) {
+  const d = await (datei ??= oeffne().catch(e => { datei = null; throw e; })), id = nummer(z, x, y); let l = d.wurzel;
+  for (let k = 0; k < 4; k++) { const q = finde(l, id); if (!q) return null; if (q.lauf) return { d, q };
+    let b = blaetter.get(q.ab); if (!b) { b = d.teil(d.blatt + q.ab, q.lang).then(auspacken).then(verzeichnis); blaetter.set(q.ab, b); b.catch(() => blaetter.delete(q.ab)); if (blaetter.size > 12) blaetter.delete(blaetter.keys().next().value!); } l = await b; }
+  return null;
+}
+/** Nur die Verzeichnisse der Gebäudekarte holen (drei kleine Stücke), damit die erste Kachel nicht darauf wartet */
+export const gebaeudeVor = (z: number, x: number, y: number) => { void eintrag(z, x, y).catch(() => { /* die Kachel versucht es noch einmal */ }); };
 /** Eine Kachel (Stufe 14) der Gebäudekarte. Fehler und lange Wartezeit heißen: keine Ergänzung */
 export async function gebaeudeKachel(z: number, x: number, y: number, geduld = 7000): Promise<VectorTile | null> {
-  const los = async () => {
-    const d = await (datei ??= oeffne().catch(e => { datei = null; throw e; })), id = nummer(z, x, y); let l = d.wurzel;
-    for (let k = 0; k < 4; k++) { const q = finde(l, id); if (!q) return null; if (q.lauf) return new VectorTile(new PbfReader(await auspacken(await d.teil(d.daten + q.ab, q.lang))));
-      let b = blaetter.get(q.ab); if (!b) { b = d.teil(d.blatt + q.ab, q.lang).then(auspacken).then(verzeichnis); blaetter.set(q.ab, b); b.catch(() => blaetter.delete(q.ab)); if (blaetter.size > 12) blaetter.delete(blaetter.keys().next().value!); } l = await b; }
-    return null; };
+  const los = async () => { const e = await eintrag(z, x, y); return e && new VectorTile(new PbfReader(await auspacken(await e.d.teil(e.d.daten + e.q.ab, e.q.lang)))); };
   let uhr: ReturnType<typeof setTimeout> | undefined; try { return await Promise.race([los(), new Promise<null>(r => { uhr = setTimeout(() => r(null), geduld); })]); } catch { return null; } finally { clearTimeout(uhr); }
 }
 

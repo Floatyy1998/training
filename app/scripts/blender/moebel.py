@@ -2,6 +2,7 @@
 # Alle Stücke teilen sich ein Bild (moebel.webp: Rot, Grün, Blau feste Farbe. Deckkraft 1 heißt nur feste Farbe, darunter kommt (1 - Deckkraft) / .75 mal die eigene Farbe des Stücks dazu. So verliert keine feste Farbe beim Packen ihren Wert)
 # und ein Wertebild (moebel.w.webp: Rot Schatten in Ecken, Grün Rauheit, Blau Metall). Je Stück drei Fassungen: nah, mittel, fern.
 # Ergebnis: moebel.bin (Netze, je Punkt 16 Byte), moebel.json (Verzeichnis, Quellen), moebel.webp, moebel.w.webp. Die kleinen Größen für Stufe 0 und 1 (.k, .wk, .m, .wm) macht danach scripts/moebel-klein.mjs.
+# Am Ende läuft von selbst scripts/moebel-raeder.mjs (Radmerkmal zum Drehen, Unterboden, runde ferne Räder)
 # Aufruf: blender -b --factory-startup -P moebel.py -- <lib/tex> <Zielordner> [Ordner für Vorschaubilder] [Name,Name nur diese] [Buch: moebel, strasse, kutsche] [Figuren] [models/leben] [Tafelbilder]
 import bpy, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -116,6 +117,8 @@ with open(neben(BUCH + '.bin'), 'wb') as d: d.write(daten)
 L.write_webp(farbe, neben(BUCH + '.webp'), 86); L.write_webp(L.resize(werte, BW // 2, BH // 2), neben(BUCH + '.w.webp'), 84)
 with open(neben(BUCH + '.json'), 'w', encoding='utf-8') as d: json.dump(dict(bytes=len(daten), gebaut='scripts/blender/moebel.py', lizenz='eigene Modelle; Texturen CC0 1.0' + ('; Menschen: Microsoft Rocketbox, MIT (siehe ../rocketbox-LICENSE.txt)' if BUCH in ('strasse', 'kutsche', 'moped') else ''), bild=[BW, BH], texturen=B.QUELLEN, netze=buch), d, ensure_ascii=False, separators=(',', ':'))
 for n in (BUCH + e for e in ('.webp', '.w.webp', '.bin', '.json')): os.replace(neben(n), os.path.join(OUT, n))
+# Räder zum Drehen, Unterboden, runde ferne Räder: gehört zum Bau dazu, ohne das stehen in der Welt alle Räder still. Scheitert es, scheitert der Bau
+if BUCH in ('moebel', 'verkehr', 'moped'): import subprocess; subprocess.run(['node', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'moebel-raeder.mjs'), os.path.abspath(OUT), BUCH], check=True)
 print('FERTIG', len(daten), 'Byte Netze,', sum(e[0]['m'] for e in buch.values()) // 3, 'Dreiecke nah', flush=True)
 
 # ---------- Vorschau ----------

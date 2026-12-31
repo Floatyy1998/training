@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { FAELLE } from '../src/lib/faelle.ts';
 import { freieRinge, netzGischt, netzSturz, netzWand } from '../src/lib/fallnetz.ts';
 
-const MIT_WAND = FAELLE.filter(e => e.wand), ort = (e: (typeof FAELLE)[number]) => (la: number, lo: number): [number, number] => [(lo - e.lon) * 111320 * Math.cos(e.lat * Math.PI / 180), -(la - e.lat) * 110950];
+const MIT_WAND = FAELLE.filter(e => e.wand && !e.trocken), TROCKEN = FAELLE.filter(e => e.trocken), ort = (e: (typeof FAELLE)[number]) => (la: number, lo: number): [number, number] => [(lo - e.lon) * 111320 * Math.cos(e.lat * Math.PI / 180), -(la - e.lat) * 110950];
 
 test('Lauterbrunnen: Alle fünf Fälle haben ihre senkrechte Wand, und die Schnitte laufen der Reihe nach', () => {
   assert.equal(MIT_WAND.length, 5); for (const e of MIT_WAND) { const P = e.wand!.profil; assert.ok(P.length > 5 && P[0][0] < -100 && P[P.length - 1][0] > 100, e.id); P.forEach((q, i) => { assert.ok(q.length === 5 && q.every(Number.isFinite), e.id); assert.ok(!i || q[0] > P[i - 1][0], e.id); assert.ok(q[4] - q[2] > 200 && q[1] > q[3], `${e.id} bei ${q[0]}: ${q[4] - q[2]} m hoch`); }); }
@@ -27,4 +27,10 @@ test('Auf dem groben Gelände der Ferne rückt die Wand vor, bis kein Hang vor i
 
 test('Durch die Wand wächst kein Baum: Streifen ohne Wald auf ihrer ganzen Länge', () => {
   for (const e of MIT_WAND) { const r = freieRinge(e, []); assert.ok(r.length >= e.wand!.profil.length - 1); assert.ok(r.flat().every(p => Math.abs(p[0] - e.lon) < .02 && Math.abs(p[1] - e.lat) < .02), e.id); }
+});
+
+test('Talwände ohne Wasser: durchgehend Fels, hoch, im Budget, keine Schneise und kein Baum in der Wand', () => {
+  assert.ok(TROCKEN.length >= 8); for (const e of TROCKEN) { const P = e.wand!.profil; P.forEach((q, i) => { assert.ok(q.length === 5 && q.every(Number.isFinite), e.id); assert.ok(!i || q[0] > P[i - 1][0], e.id); assert.ok(q[4] - q[2] > 150 && q[1] > q[3], `${e.id} bei ${q[0]}: ${q[4] - q[2]} m hoch`); });
+    assert.equal(freieRinge(e, [[e.lat, e.lon]]).length, P.length - 1, e.id);
+    for (const tier of [0, 1, 2, 3]) { const w = netzWand(e, ort(e), tier).fels; assert.ok(w.pos.every(Number.isFinite) && w.fall.every(Number.isFinite), e.id); assert.ok(w.idx.length / 3 < [5000, 12000, 20000, 30000][tier], `${e.id}: ${w.idx.length / 3} Dreiecke`); for (let i = 3; i < w.fall.length; i += 4) assert.equal(w.fall[i], 0); } }
 });

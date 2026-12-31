@@ -11,7 +11,7 @@ import type { Tier } from './worldtier';
 import type { Bahn } from './worldbahn';
 import { einmal, hole, holeJson } from './adresse.ts';
 import { bedarf } from './worldtypbedarf.ts';
-import { blickWinkel, DREH, imBild, schattenImBild } from './blickfeld.ts'; // Kern
+import { blickWinkel, DREH, imBild, schattenImBild } from './blickfeld.ts'; import { istFest, verdeckt, type Kasten } from './typsicht.ts'; // Kern
 import { faelle } from './worldfall.ts'; // Natur2: Wasserfälle
 import { beiblatt, brauchbar, brauchbareTypen } from './markpruefung.ts'; // Register: kaputte Einträge und Modelle fallen einzeln aus
 
@@ -59,7 +59,7 @@ type Opts = { tier: Tier; base?: string; anisotropy?: number; onMaterial?: (m: M
   /** Zweite Bühne für alles, was weiter weg ist als so viele Meter: dort verdecken es ferne Berge richtig */ fern?: { group: Group; ab: () => number; /** Kern: liegt hier Boden einer nahen Kachel? */ nah?: (x: number, z: number) => boolean } };
 
 /** Dreiecke, die die feinste Stufe je Gerätestufe haben darf; darunter: nur kleine Texturen? */
-const NAH = [8000, 40000, 1e9, 1e9], KLEIN = [true, true, false, false];
+const NAH = [13000 /* vorher 8000: 26 bekannte Bauwerke (Notre-Dame, Brandenburger Tor, Himeji …) zeigten auf Sparsam nur die grobe Fernfassung, ihre mittlere hat 8.100 bis 12.600 Dreiecke */, 40000, 1e9, 1e9], KLEIN = [true, true, false, false];
 /** Abstand in Halbmessern des Modells, bis zu dem die feinste und die mittlere Stufe gezeigt werden */
 const Q0 = [1.5, 2.5, 3, 4], Q1 = [5, 9, 14, 18];
 /** Die feinste Stufe nie weiter weg als so viele Meter (vom Rand des Modells): dahinter flimmern feine Stufen und Fugen nur noch */
@@ -335,13 +335,14 @@ export function types(o: Opts) {
   function update(camera: Camera) {
     const c = camera.position, dreh = blickWinkel(), moved = last.distanceToSquared(c) > 16 || /* Kern: */ Math.abs(Math.sin((dreh - lastDreh) / 2)) > Math.sin(DREH * Math.PI / 360); if (!moved && ![...all.values()].some(t => t.dirty)) return; last.copy(c); lastDreh = dreh; stamp++;
     let grenze = Infinity; { const l: { d: number; n: number }[] = []; let s = 0; for (const t of all.values()) if (t.near.satz && t.far.satz) { const n = t.e.dreiecke[t.e.stufen.indexOf(t.near.stufe)] ?? 0, dn = t.e.r * Q0[tier] * 2 + 40; for (const p of t.pos) { const d = p.distanceTo(c); if (d < dn) { l.push({ d, n }); s += n; } } } if (s > TYPLAST[tier]) { l.sort((a, b) => a.d - b.d); let n = 0; for (const q of l) if ((n += q.n) > TYPLAST[tier]) { grenze = q.d; break; } } }
-    for (const t of all.values()) { t.dirty = false; const r = t.e.r, dn = r * Q0[tier] * 2 + 40, dmax = Math.max(WEIT[tier], t.e.h * 90), einzig = t.near.stufe === t.far.stufe;
+    /* Kern: Was ganz hinter geschlossenen Hallen steht, wird nicht gezeichnet (typsicht.ts; Peking: die Hälfte). ab: je Typ, ab welcher Nummer seine Plätze in der Liste stehen */ let zu: Uint8Array | null = null; const ab = new Map<T, number>(); { const l: Kasten[] = []; let fest = 0; for (const t of all.values()) { ab.set(t, l.length); const f = istFest(t.e.id), s = t.sheet, b = s.b ?? s.masse.b, tief = s.t ?? s.masse.t, h = s.h ?? s.masse.h; if (f) fest += t.at.length; for (const m of t.at) l.push({ m: m.elements, b, t: tief, h, fest: f }); } if (fest > 20) zu = verdeckt(l, c.x, c.y, c.z, 1500); }
+    for (const t of all.values()) { t.dirty = false; const r = t.e.r, erst = ab.get(t)!, dn = r * Q0[tier] * 2 + 40, dmax = Math.max(WEIT[tier], t.e.h * 90), einzig = t.near.stufe === t.far.stufe;
       let dmin = Infinity; for (const p of t.pos) dmin = Math.min(dmin, p.distanceTo(c));
       const will = bedarf(dmin, dn, dmax, { nah: !!(t.near.satz || t.near.laedt), fern: !!(t.far.satz || t.far.laedt) });
       // hat ein Typ nur eine Stufe, ist sie die nahe und gilt bis zur Sichtgrenze
       for (const [slot, soll] of [[t.near, einzig ? will.fern : will.nah], [t.far, !einzig && will.fern]] as const) { if (!soll) drop(t, slot); else if (!slot.satz && slot.laedt == null && !slot.fehlt) void lade(t, slot); }
       const near = t.near.satz, far = t.far.satz, dg = Math.min(dn, grenze); for (const set of saetze(t)) for (const me of set.meshes) me.count = 0;
-      /* Kern: drei Durchgänge, damit die Plätze nach Gebrauch sortiert liegen: im Bild und im Schatten, nur im Bild, nur im Schatten */ const art = t.at.map((m, i) => { const e = m.elements, k = Math.hypot(e[0], e[1], e[2]), k2 = Math.hypot(e[8], e[9], e[10]), R = r * Math.max(k, k2, 1) + 6 /* so weit läuft die Kamera bis zur nächsten Auswahl, mit Rand */, p = t.pos[i], b = imBild(p.x, p.z, R), s = Math.hypot(p.x - c.x, p.z - c.z) < R + 190 /* so weit reicht die Schattenkarte */ && schattenImBild(p.x, p.z, R, t.e.h * Math.hypot(e[4], e[5], e[6]) + 5); return b ? s ? 0 : 1 : s ? 2 : 3; });
+      /* Kern: drei Durchgänge, damit die Plätze nach Gebrauch sortiert liegen: im Bild und im Schatten, nur im Bild, nur im Schatten */ const art = t.at.map((m, i) => { const e = m.elements, k = Math.hypot(e[0], e[1], e[2]), k2 = Math.hypot(e[8], e[9], e[10]), R = r * Math.max(k, k2, 1) + 6 /* so weit läuft die Kamera bis zur nächsten Auswahl, mit Rand */, p = t.pos[i], b = !zu?.[erst + i] && imBild(p.x, p.z, R), s = Math.hypot(p.x - c.x, p.z - c.z) < R + 190 /* so weit reicht die Schattenkarte */ && schattenImBild(p.x, p.z, R, t.e.h * Math.hypot(e[4], e[5], e[6]) + 5); return b ? s ? 0 : 1 : s ? 2 : 3; });
       for (let gang = 0; gang < 3; gang++) { for (let i = 0; i < t.at.length; i++) { if (art[i] !== gang) continue; const d = t.pos[i].distanceTo(c), set: Satz | null | undefined = d < dg || !far && d < dn ? near ?? far : d < dmax ? (einzig ? near : far ?? near) : null; if (!set) continue; const kahl = t.kahl.has(t.at[i]);
         for (let j = 0; j < set.parts.length; j++) { if (kahl && set.parts[j].lose === 1) continue; const me = set.meshes[j]; me.setMatrixAt(me.count++, M.multiplyMatrices(t.at[i], set.parts[j].local)); } }
         for (const set of saetze(t)) for (const me of set.meshes) { const u = me.userData; if (!gang) u.schatten = me.count; else if (gang === 1) u.bild = me.count; else { if (me.count > u.bild) u.schatten = me.count; me.count = u.bild; } } }

@@ -1,18 +1,21 @@
 // Aktuelle Herzfrequenzzone beim Gehen und Radfahren, über die Brücke und danach im Training: node scripts/zone-live-check.mjs <Bilderordner> [Adresse]. Das Testkonto wird am Ende gelöscht
-import { chromium } from 'playwright-core'; import { mock } from './mock.mjs';
+import { chromium } from 'playwright-core';
+import { bildplatz } from './schlange.mjs'; import { mock } from './mock.mjs';
 const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pw = 'Test-' + crypto.randomUUID(); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
-const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+await bildplatz(); const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] });
 // Zusätzlicher Pulsgurt, der Wert kommt aus window.__hr
 const strap = () => { window.__hr = 125; const old = navigator.bluetooth.requestDevice, c = new EventTarget(); c.startNotifications = async () => { setInterval(() => { c.value = new DataView(Uint8Array.from([0, window.__hr]).buffer); c.dispatchEvent(new Event('characteristicvaluechanged')); }, 300); return c; }; const d = new EventTarget(); d.name = 'GURT-TEST'; d.gatt = { connected: false, async connect() { this.connected = true; return this; }, disconnect() { this.connected = false; }, getPrimaryService: async () => ({ getCharacteristic: async () => c }) }; navigator.bluetooth.requestDevice = async o => JSON.stringify(o).toLowerCase().includes('180d') && !JSON.stringify(o).includes('1826') ? d : old(o); };
 const open = async (kind, w, h) => { const c = await b.newContext({ viewport: { width: w, height: h } }); if (kind) { await c.addInitScript(mock, kind); await c.addInitScript(strap); } await c.route(/maps\.googleapis\.com/, r => r.abort()); const p = await c.newPage(); p.setDefaultTimeout(15000); p.on('pageerror', e => ok('Seitenfehler', false, e.message)); return p; };
 const ride = async (p, kind, route) => { await p.goto(url + '/fahren?strecke=' + route); await p.getByRole('button', { name: 'Verbinden', exact: true }).first().click(); await p.getByText(/^(KICKR TEST|BAND-TEST)$/).waitFor(); await p.locator('.device').filter({ hasText: 'Pulsgurt' }).getByRole('button', { name: 'Verbinden', exact: true }).click(); await p.getByText('GURT-TEST').waitFor(); await p.getByRole('button', { name: kind === 'bike' ? 'Losfahren' : 'Loslaufen', exact: true }).click(); };
-const zone = async (p, t) => p.locator('.hz', { hasText: t }).waitFor({ timeout: 9000 }).then(() => true, () => false), color = p => p.locator('.hz i').evaluateAll(l => l.map(i => i.getAttribute('style') ? 1 : 0).join(''));
+const zone = async (p, t) => p.locator(`.hz:visible:has-text("${t}"), :is(.whud, .wfest) .wv:has(> span:text-is("${t === 'Unter Zone 1' ? 'Puls' : 'Puls, ' + t}")):visible`).waitFor({ timeout: 9000 }).then(() => true, () => false);
+// Welches der fünf Felder ist gefärbt. In der Leiste steht ein Punkt in der Zonenfarbe: Er muss zum gefärbten Feld der (verdeckten) Tafel passen, unter Zone 1 fehlt er
+const color = p => p.evaluate(() => { const l = [...document.querySelectorAll('.hz i')], code = l.map(i => i.getAttribute('style') ? 1 : 0).join(''); const bar = [...document.querySelectorAll('.whud, .wfest')].find(e => e.getClientRects().length); if (!bar) return code; const dot = [...bar.querySelectorAll('.wv')].find(c => /^Puls/.test(c.querySelector('span').textContent))?.querySelector('i'), on = l.find(i => i.getAttribute('style')); return (on ? !!dot && getComputedStyle(dot).backgroundColor === getComputedStyle(on).backgroundColor : !dot) ? code : 'Punktfarbe falsch ' + code; });
 const bike = async () => {
   const p = await open('bike', 1366, 768); await p.goto(url + '/datenschutz'); await p.evaluate(() => localStorage.setItem('settings', JSON.stringify({ hrMax: 190 }))); await ride(p, 'bike', 'c.alpe-dhuez');
   ok('Rad: Zone 2', await zone(p, 'Zone 2') && await color(p) === '01000'); await p.evaluate(() => { window.__hr = 178; }); ok('Rad: Zone 5', await zone(p, 'Zone 5') && await color(p) === '00001'); await p.evaluate(() => { window.__hr = 80; }); ok('Rad: unter Zone 1', await zone(p, 'Unter Zone 1') && await color(p) === '00000'); await p.evaluate(() => { window.__hr = 160; }); await zone(p, 'Zone 4'); await p.screenshot({ path: out + '/zone-rad-pc.png' });
   await p.evaluate(() => { localStorage.removeItem('settings'); });
 };
-const none = async () => { const p = await open('run', 390, 844); await ride(p, 'run', 'c.yanaka'); await p.locator('.trio', { hasText: '125' }).waitFor(); ok('Ohne maximale Herzfrequenz nur der Puls', await p.locator('.hz').count() === 0); };
+const none = async () => { const p = await open('run', 390, 844); await ride(p, 'run', 'c.yanaka'); await p.locator('.wfest:visible, .trio:visible', { hasText: '125' }).waitFor(); ok('Ohne maximale Herzfrequenz nur der Puls', await p.locator('.hz').count() === 0); };
 const walk = async () => {
   const H = await open('run', 390, 844), P = await open(null, 1440, 900); let made = false;
   try {
@@ -29,4 +32,5 @@ const walk = async () => {
   } catch (e) { ok('Gehen Ablauf', false, e.message.slice(0, 400)); await H.screenshot({ path: out + '/zone-fehler.png' }).catch(() => {}); }
   if (made) { await H.goto(url + '/einstellungen'); await H.getByRole('button', { name: 'Konto löschen' }).click(); await H.getByLabel('Passwort zur Bestätigung').fill(pw); await H.getByRole('button', { name: 'Konto endgültig löschen' }).click(); await H.locator('text=Melde dich an').waitFor().then(() => ok('Testkonto gelöscht', true), () => ok('Testkonto gelöscht', false)); }
 };
-await Promise.all([bike(), none(), walk()].map(x => x.catch(e => ok('Ablauf', false, e.message.slice(0, 300))))); await b.close(); process.exit(bad ? 1 : 0);
+// Nacheinander: zugleich sprengen die Karten den Speicher des Prüf-Browsers
+for (const f of [bike, none, walk]) await f().catch(e => ok('Ablauf', false, e.message.slice(0, 300))); await b.close(); process.exit(bad ? 1 : 0);

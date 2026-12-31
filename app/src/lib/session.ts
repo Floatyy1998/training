@@ -6,7 +6,7 @@ import { MOVING, belt, strap, trainer, clicker } from './ble';
 import { gearGrade, median, OWN, RATIOS, START_GEAR, Steady, WHEEL } from './gears';
 import { ascent, at, climbs, decode, encode, interp, length, type Climb, type Track } from './geo';
 import { effortOf, type Effort } from './adapt';
-import { avg, bestAvg, hrZones, normalized, powerZones, rideStep, runKcalMin, tss } from './metrics';
+import { avg, bestAvg, fillHr, hrZones, normalized, powerZones, rideStep, runKcalMin, tss } from './metrics';
 import { headline, judge, type Found, type Span } from './results';
 import { totalTime, wattsAt, type Step, type TestKind, type Workout } from './workouts';
 import { floor, guard, stepsOf, watch, zoneWorkout, ZONE_PLANS, type Guard } from './zones';
@@ -350,21 +350,21 @@ class Session extends Store {
     else belt.feed(Math.max(1.4, 2.9 - Math.max(0, this.grade) * .11 + .1 * Math.sin(t / 9)), this.route ? Math.max(0, Math.round(this.grade * 2) / 2) : 1);
   }
   private summarize(route: Result['route'], workoutName: string | null): Result {
-    const r = this.raw, w = r.w, bike = this.sport === 'bike', np = bike ? normalized(w) : 0, hrs = r.h.filter(h => h > 0);
+    const r = this.raw, w = r.w, bike = this.sport === 'bike', np = bike ? normalized(w) : 0, hf = fillHr(r.h, 15), hrs = hf.filter(h => h > 0);
     const n = r.t.length, k = Math.max(1, Math.ceil(n / 900)), pick = Array.from({ length: Math.ceil(n / k) }, (_, i) => Math.min(n - 1, i * k));
     if (pick[pick.length - 1] !== n - 1) pick.push(n - 1);
     const mean = (a: number[], i: number) => Math.round(avg(a.slice(i, i + k)));
     const series: Series = { t: pick.map(i => r.t[i]), d: pick.map(i => r.d[i]), v: pick.map(i => r.v[i]), g: pick.map(i => r.g[i]), w: bike ? pick.map(i => mean(w, i)) : [], c: bike ? pick.map(i => mean(r.c, i)) : [] };
     if (!bike) { series.w = pick.map(() => 0); series.c = pick.map(() => 0); }
-    const test = this.test && judge(this.test, w, r.h, this.spans, this.settings.weight), mark = this.test && test && headline(this.test, test);
+    const test = this.test && judge(this.test, w, hf, this.spans, this.settings.weight), mark = this.test && test && headline(this.test, test);
     const word = this.sport === 'bike' ? 'Radtraining' : 'Lauf';
     return {
       sport: this.sport, name: route?.name ?? workoutName ?? word, start: this.start, parts: this.parts.map(p => ({ ...p, m: Math.round(p.m) })), dur: Math.round(this.elapsed), dist: Math.round(this.dist), up: Math.round(this.up), kcal: Math.round(this.kcal),
       avgW: Math.round(bike ? avg(w) : 0), np: Math.round(np), maxW: bike ? w.reduce((a, b) => Math.max(a, b), 0) : 0, avgCad: Math.round(avg(r.c.filter(c => c > 0))), avgV: this.elapsed ? this.dist / this.elapsed : 0,
       tss: bike ? Math.round(tss(this.elapsed, np, this.settings.ftp)) : 0,
       best: bike ? Object.fromEntries([5, 15, 30, 60, 120, 300, 600, 1200, 3600].filter(s => n >= s).map(s => [s, Math.round(bestAvg(w, s))])) : {},
-      avgHr: Math.round(avg(hrs)), maxHr: hrs.reduce((a, b) => Math.max(a, b), 0), hr: hrs.length > 10 ? pick.map(i => r.h[i]) : null,
-      series, done: this.finished, demo: this.demo, steps: this.sport === 'run' ? this.stepCount : 0, route, workoutName, workoutId: this.didId, zones: bike ? powerZones(w, this.settings.ftp) : null, effort: bike ? effortOf(w, r.h, this.start) : null, test, testResult: this.test && mark ? { kind: this.test, w: mark } : null,
+      avgHr: Math.round(avg(hrs)), maxHr: hrs.reduce((a, b) => Math.max(a, b), 0), hr: hrs.length > 10 ? pick.map(i => hf[i]) : null,
+      series, done: this.finished, demo: this.demo, steps: this.sport === 'run' ? this.stepCount : 0, route, workoutName, workoutId: this.didId, zones: bike ? powerZones(w, this.settings.ftp) : null, effort: bike ? effortOf(w, hf, this.start) : null, test, testResult: this.test && mark ? { kind: this.test, w: mark } : null,
     };
   }
   private beep(hz: number, ms: number) {

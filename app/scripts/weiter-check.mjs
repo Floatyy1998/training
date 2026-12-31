@@ -1,15 +1,16 @@
 // Training nach dem Neuladen fortsetzen: node scripts/weiter-check.mjs <Bilderordner> [Adresse]. Testkonto wird am Ende gelöscht
 import { chromium } from 'playwright-core';
+import { bildplatz } from './schlange.mjs'; import { tafel } from './leiste.mjs';
 import { mock } from './mock.mjs';
 const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179', tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pw = 'Test-' + crypto.randomUUID(); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
-const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+await bildplatz(); const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] });
 const open = async (kind, w, h) => { const c = await b.newContext({ viewport: { width: w, height: h } }); if (kind) await c.addInitScript(mock, kind); else await c.addInitScript(() => Object.defineProperty(navigator, 'bluetooth', { value: undefined, configurable: true })); return [c, await tab(c, kind ?? 'PC')]; };
 const tab = async (c, n) => { const p = await c.newPage(); p.setDefaultTimeout(15000); p.on('pageerror', e => ok('Seitenfehler ' + n, false, e.message)); return p; };
 const big = (p, n) => p.getByRole('button', { name: n, exact: true });
 const connect = async (p, name) => { await big(p, 'Verbinden').first().click(); await p.getByText(name).first().waitFor(); };
 const fig = async (p, k) => { const t = (await p.locator('dl > div').filter({ hasText: k }).first().innerText()).replace(/\s+/g, ' '); return k === 'Zeit' ? t.match(/[\d:]+/)[0].split(':').reduce((a, x) => a * 60 + +x, 0) : +t.match(/\d+,\d+/)[0].replace(',', '.'); };
 const draft = p => p.evaluate(() => JSON.parse(localStorage.getItem('draft')));
-const start = async (p, key, name, go) => { await p.goto(url + '/fahren?strecke=' + key); await connect(p, name); await big(p, go).click(); await p.locator('.trio').waitFor(); await p.waitForFunction(() => (JSON.parse(localStorage.getItem('draft'))?.raw.t.length ?? 0) > 21, null, { timeout: 55000, polling: 500 }); };
+const start = async (p, key, name, go) => { await p.goto(url + '/fahren?strecke=' + key); await connect(p, name); await big(p, go).click(); await tafel(p).waitFor(); await p.waitForFunction(() => (JSON.parse(localStorage.getItem('draft'))?.raw.t.length ?? 0) > 21, null, { timeout: 55000, polling: 500 }); };
 const end = async p => { await big(p, 'Beenden').click(); await big(p, 'Wirklich beenden?').click(); await p.getByRole('heading', { name: /Training beendet|Geschafft/ }).waitFor(); };
 
 /** Mit Konto, Band läuft beim Neuladen weiter, PC schaut über die Brücke zu */
@@ -22,7 +23,7 @@ const account = async () => {
     const z0 = await fig(H, 'Zeit'), v = await H.evaluate(() => window.__belt.v); await H.reload(); await H.getByRole('heading', { name: 'Weiterlaufen?' }).waitFor(); const d = await draft(H);
     ok('Beim Neuladen geht höchstens eine Sekunde verloren', d.meta.elapsed >= z0 - 1, `${z0} s, gesichert ${d.meta.elapsed.toFixed(1)} s`); ok('Ohne Laufband geht es noch nicht weiter', await big(H, 'Weiterlaufen').isDisabled());
     await H.evaluate(v => window.__hand(v), v); await connect(H, 'BAND-TEST'); await big(H, 'Laufband anhalten').waitFor(); await H.screenshot({ path: out + '/weiter-lauf.png', fullPage: true });
-    await H.evaluate(() => { window.__sent.length = 0; }); await big(H, 'Weiterlaufen').click(); await H.locator('.trio').waitFor(); await H.waitForTimeout(9000);
+    await H.evaluate(() => { window.__sent.length = 0; }); await big(H, 'Weiterlaufen').click(); await tafel(H).waitFor(); await H.waitForTimeout(9000);
     const z = await fig(H, 'Zeit'), x = await fig(H, 'Strecke'), cmd = await H.evaluate(() => window.__sent.map(x => x[0]));
     ok('Zeit und Strecke zählen weiter', z >= d.meta.elapsed + 6 && z <= d.meta.elapsed + 13 && x * 1000 > d.meta.dist, `${d.meta.elapsed.toFixed(0)} auf ${z} s, ${d.meta.dist.toFixed(0)} auf ${x * 1000} m`); ok('Laufendes Band wird nicht neu gestartet', !cmd.includes(7) && !cmd.includes(8), JSON.stringify(cmd));
     ok('Tempo bleibt', Math.abs(await H.evaluate(() => window.__belt.v) - v) < .4, `vorher ${v.toFixed(1)}`);
@@ -49,8 +50,9 @@ const old = async () => {
 };
 const bike = async () => {
   const [c, p] = await open('bike', 1200, 800); await start(p, 'c.alpe-dhuez', 'KICKR TEST', 'Losfahren'); await big(p, 'Feste Watt halten').click(); await p.waitForTimeout(1500); await p.reload(); await p.getByRole('heading', { name: 'Weiterfahren?' }).waitFor(); const d = await draft(p);
-  await connect(p, 'KICKR TEST'); await big(p, 'Weiterfahren').click(); await p.waitForTimeout(6000); const z = await fig(p, 'Zeit'), n = await draft(p); ok('Rad: geht weiter, feste Watt bleiben', z >= d.meta.elapsed + 4 && d.meta.mode === 'erg' && /Ziel \d+ Watt/.test(await p.locator('.lead').innerText()) && n.meta.start === d.meta.start, `${d.meta.elapsed.toFixed(0)} auf ${z} s`);
+  await connect(p, 'KICKR TEST'); await big(p, 'Weiterfahren').click(); await p.waitForTimeout(6000); const z = await fig(p, 'Zeit'), n = await draft(p); ok('Rad: geht weiter, feste Watt bleiben', z >= d.meta.elapsed + 4 && d.meta.mode === 'erg' && /Ziel \d+\s*Watt|Watt\s*Ziel \d+/.test(await p.locator(':is(.whud, .wfest) .wmain:visible, .lead:visible').innerText()) && n.meta.start === d.meta.start, `${d.meta.elapsed.toFixed(0)} auf ${z} s`);
   await end(p); ok('Rad: ein Ergebnis über die ganze Zeit', await fig(p, 'Zeit') >= z); await c.close();
 };
-await Promise.all([account(), old().catch(e => ok('Ablauf alt', false, e.message.slice(0, 400))), bike().catch(e => ok('Ablauf Rad', false, e.message.slice(0, 400)))]);
+// Nacheinander: Drei Abläufe mit Karte zugleich sprengen den Speicher des Prüf-Browsers
+for (const [n, f] of [['mit Konto', account], ['alt', old], ['Rad', bike]]) await f().catch(e => ok('Ablauf ' + n, false, e.message.slice(0, 400)));
 await b.close(); process.exit(bad ? 1 : 0);

@@ -7,7 +7,9 @@ import { dirname, join, resolve } from 'node:path';
 
 const dist = resolve('dist'), zettel = join(dist, 'welt-fassung.json');
 if (!existsSync(zettel)) process.exit(0);
-const { fassung, dateien } = JSON.parse(readFileSync(zettel, 'utf8')), basis = resolve(process.env.WELT_PAKET || 'welt-paket'), ziel = join(basis, fassung), halb = ziel + '.halb';
+const { fassung, dateien, fest } = JSON.parse(readFileSync(zettel, 'utf8'));
+if (fest) { for (const d of ['models', 'world', 'fest/models', 'fest/world']) rmSync(join(dist, d), { recursive: true, force: true }); rmSync(zettel); console.log(`welt-paket: App für die Dateien der Fassung ${fassung} auf dem Server gebaut, kein neues Paket.`); process.exit(0); }
+const basis = resolve(process.env.WELT_PAKET || 'welt-paket'), ziel = join(basis, fassung), halb = ziel + '.halb';
 let bytes = 0;
 rmSync(halb, { recursive: true, force: true });
 for (const p of dateien) { const von = join(dist, p), nach = join(halb, p); if (!existsSync(von)) { console.error('welt-paket: fehlt in dist: ' + p); process.exit(1); } mkdirSync(dirname(nach), { recursive: true }); copyFileSync(von, nach); bytes += statSync(nach).size; }

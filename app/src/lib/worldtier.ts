@@ -11,10 +11,15 @@ export function gpuName(gl: WebGLRenderingContext | WebGL2RenderingContext | nul
   try { const e = gl.getExtension('WEBGL_debug_renderer_info'); return String(e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || ''; } catch { return ''; }
 }
 
+/** Handy oder Tablet? Auch das iPad, das sich als Mac ausgibt */
+export const mobil = (): boolean => { if (typeof navigator === 'undefined') return false; const n = navigator; return /Android|iPhone|iPad|iPod/i.test(n.userAgent || '') || (n.maxTouchPoints > 1 && /Macintosh/.test(n.userAgent || '')); };
+/** Höchste Stufe, die ein Gerät bekommt, auch von Hand gewählt. Handys und Tablets höchstens Mittel: Auf „Hoch" schließt selbst ein iPhone 17 Pro Max die Seite (Speicher, vom Nutzer am 30.12. gemeldet), Mittel läuft dort mit 50 bis 60 Bildern */
+export const topTier = (mobile: boolean): Tier => mobile ? 1 : 3;
+
 export type Device = { gpu: string; cores: number; memory: number; mobile: boolean; width: number };
 export function device(gl: WebGLRenderingContext | WebGL2RenderingContext | null): Device {
   const n = navigator as Navigator & { deviceMemory?: number };
-  return { gpu: gpuName(gl), cores: n.hardwareConcurrency || 4, memory: n.deviceMemory || 4, mobile: /Android|iPhone|iPad|iPod/i.test(n.userAgent) || (n.maxTouchPoints > 1 && /Macintosh/.test(n.userAgent)), width: Math.max(innerWidth, innerHeight) };
+  return { gpu: gpuName(gl), cores: n.hardwareConcurrency || 4, memory: n.deviceMemory || 4, mobile: mobil(), width: Math.max(innerWidth, innerHeight) };
 }
 
 /** Schätzt die Stufe aus dem Gerät. Im Zweifel eine Stufe zu niedrig: der Regler unten hebt sie an, wenn Luft ist. */
@@ -39,7 +44,7 @@ export function guessTier(d: Device): Tier {
 }
 
 export function tierChoice(): TierChoice {
-  try { const v = localStorage.getItem(KEY); return v === '0' || v === '1' || v === '2' || v === '3' ? +v as Tier : 'auto'; } catch { return 'auto'; }
+  try { const v = localStorage.getItem(KEY); return v === '0' || v === '1' || v === '2' || v === '3' ? Math.min(+v, topTier(mobil())) as Tier /* eine früher gewählte, zu hohe Stufe stürzt sonst bei jedem Öffnen wieder ab */ : 'auto'; } catch { return 'auto'; }
 }
 export function setTierChoice(c: TierChoice) { try { if (c === 'auto') localStorage.removeItem(KEY); else localStorage.setItem(KEY, String(c)); } catch { /* privates Fenster */ } }
 

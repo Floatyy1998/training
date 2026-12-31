@@ -30,6 +30,17 @@ diffuseColor = vec4(diffuseColor.rgb * mix(vec3(1.), min(vec3(1.1), vColor.rgb *
 #else
 discard;
 #endif`;
+/** Räder drehen sich: aRad ist Höhe und Länge der Achse in Millimetern (0, 0: kein Rad), gerechnet wird in der Grafikkarte. Der Winkel steckt mit der Deckkraft in der vierten Farbzahl des Wagens, siehe radfarbe() */
+export const raddreh = (vertex: string): string => vertex.replace('#include <common>', '#include <common>\nattribute vec2 aRad;')
+  .replace('#include <color_vertex>', `#include <color_vertex>
+float radC = 1., radS = 0.;
+#ifdef USE_BATCHING_COLOR
+if (vColor.a > 1.5) { float q = vColor.a - 2., f = floor(q / 8.); if (aRad.x > 0.) { radC = cos(q - f * 8.); radS = sin(q - f * 8.); } vColor.a = f / 63.; }
+#endif`)
+  .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal.yz = mat2(radC, radS, -radS, radC) * objectNormal.yz;')
+  .replace('#include <begin_vertex>', '#include <begin_vertex>\n{ vec2 achse = aRad * .001; transformed.yz = achse + mat2(radC, radS, -radS, radC) * (transformed.yz - achse); }');
+/** Deckkraft 0 bis 1 und Radwinkel 0 bis 2π in einer Zahl. Werte bis 1 sind nur Deckkraft */
+export const radfarbe = (fade: number, winkel: number): number => 2 + 8 * Math.round(Math.max(0, Math.min(1, fade)) * 63) + winkel;
 export const warenfarben = (fragment: string): string => fragment.replace('#include <color_fragment>', WARENTEIL).replace('#include <normal_fragment_begin>', normalteil(true));
 export const moebelfarben = (fragment: string): string => fragment.replace('#include <normal_fragment_begin>', NORMALTEIL).replace('#include <color_fragment>', FARBTEIL).replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + SPIEGELTEIL);
 /** Beim Vereinfachen heben sich an dünnen Teilen (Speichen, Schirmkanten, Griffe) die Normalen beider Seiten auf und werden null. Solche Ecken bekommen die Richtung ihrer Flächen. Gibt zurück, wie viele es waren */

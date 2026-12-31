@@ -1,4 +1,5 @@
 // Kleine Bilder der Straßenmöbel für die beiden sparsamen Stufen: node scripts/moebel-klein.mjs [ordner] [buch …]
+// Die Räder (scripts/moebel-raeder.mjs) macht moebel.py schon selbst
 // Ausgewogen .m (35 % der vollen Kante, halb so viel Speicher wie .h) und Sparsam .k (25 %), dazu die Werkstoffbilder .wm und .wk.
 // Farbe und Alpha werden getrennt verkleinert: Alpha ist hier keine Deckung, sondern sagt, wo ein Stück seine eigene Farbe trägt.
 import sharp from 'sharp'; import { existsSync, statSync } from 'node:fs';

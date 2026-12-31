@@ -1,10 +1,11 @@
 // Steile eigene Strecken: node scripts/steil-check.mjs <Bilderordner> [Adresse]
-import { chromium } from 'playwright-core'; import { readFileSync } from 'node:fs'; import { mock } from './mock.mjs'; import { decode } from '../src/lib/geo.ts';
+import { chromium } from 'playwright-core';
+import { bildplatz } from './schlange.mjs'; import { readFileSync } from 'node:fs'; import { mock } from './mock.mjs'; import { decode } from '../src/lib/geo.ts';
 const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179'; let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
 const gpx = (pts, ele) => Buffer.from(`<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Steil</name><trkseg>${pts.map(p => `<trkpt lat="${p[0].toFixed(6)}" lon="${p[1].toFixed(6)}">${ele ? `<ele>${p[2].toFixed(1)}</ele>` : ''}</trkpt>`).join('')}</trkseg></trk></gpx>`);
 // 86 km, gleich am Anfang 300 m mit 24 %, sonst flach
 const long = Array.from({ length: 4301 }, (_, i) => [47 + i * 20 / 111195, 11, 500 + Math.max(0, Math.min(300, i * 20 - 40)) * .24]);
-const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+await bildplatz(); const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] });
 const open = async (kind, buffer) => { const c = await b.newContext({ viewport: { width: 390, height: 844 } }); await c.addInitScript(mock, kind); const p = await c.newPage(); p.setDefaultTimeout(20000); p.on('pageerror', e => ok('Seitenfehler', false, e.message)); await p.goto(url + '/strecken'); await p.locator('input[type=file]').setInputFiles({ name: 'x.gpx', mimeType: 'application/gpx+xml', buffer }); const t = await p.getByText(/steilste Stelle/).innerText(); return { p, max: +t.match(/steilste Stelle\s*([\d,]+)/)[1].replace(',', '.'), t }; };
 const go = async (p, sport, start) => { await p.locator('.drop').getByRole('button', { name: sport }).click(); await p.getByRole('button', { name: 'Gleich fahren' }).click(); await p.getByRole('button', { name: 'Verbinden', exact: true }).first().click(); await p.getByText(/^(KICKR TEST|BAND-TEST)$/).waitFor(); if (sport === 'Laufen') await p.getByLabel(/Neigung automatisch/).check(); await p.getByRole('button', { name: start, exact: true }).click(); };
 await Promise.all([

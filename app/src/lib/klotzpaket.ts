@@ -16,6 +16,12 @@ export function ordne(idx: ArrayLike<number>, bloecke: Block[]): { idx: Uint32Ar
   return { idx: out, gruppen };
 }
 
+/** Dasselbe ohne die Blöcke der Pakete aus der Liste: Häuser jenseits der Sichtweite brauchen keinen Platzhalter (Peking: 66.000 Dreiecke) */
+export function ohne(k: { idx: Uint32Array; gruppen: Klotzgruppen }, weg: ReadonlySet<number>): { idx: Uint32Array; gruppen: Klotzgruppen } {
+  const g: number[] = []; let n = 0; for (let i = 0; i + 2 < k.gruppen.length; i += 3) if (!weg.has(k.gruppen[i])) { g.push(k.gruppen[i], n, k.gruppen[i + 2]); n += k.gruppen[i + 2]; } if (n === k.idx.length) return k;
+  const idx = new Uint32Array(n); for (let i = 0, q = 0; i + 2 < k.gruppen.length; i += 3) if (!weg.has(k.gruppen[i])) { idx.set(k.idx.subarray(k.gruppen[i + 1], k.gruppen[i + 1] + k.gruppen[i + 2]), g[q * 3 + 1]); q++; } return { idx, gruppen: Uint32Array.from(g) };
+}
+
 /** Auf der Seite: welche Blöcke einer Kachel noch stehen. idx ist der Index des Netzes und wird hier geändert: Ein Paket, das geht, wird zu leeren Dreiecken */
 export function klotzstand(idx: Uint32Array | Uint16Array, gruppen: Klotzgruppen) {
   const offen = new Map<number, [number, number]>(), halten = new Set<number>(); for (let i = 0; i + 2 < gruppen.length; i += 3) if (gruppen[i + 2]) offen.set(gruppen[i], [gruppen[i + 1], gruppen[i + 2]]); const alle = new Set(offen.keys());

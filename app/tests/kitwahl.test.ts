@@ -237,3 +237,20 @@ test('Istanbul: Stein in Beyoğlu, Holz in Sultanahmet, Bögen am Basar, alles a
   assert.equal(new Set(Object.keys(da).filter(k => k.startsWith('tuerkei')).map(k => da[k].satz)).size, 1, 'ein Bildsatz'); assert.equal(erste(41.031, 28.977, { h: 17, art: 'amt' }), 'tuerkei_stein', 'Amt in Beyoğlu');
 });
 // Tuerkei: Ende
+
+// Kern N: Bilder eines Nutzers mit Holzhaus und Turmwand galten als Außenalster, waren aber der Stanley Park in Vancouver. Beide Orte bleiben auseinander
+test('An der Außenalster steht nie ein nordamerikanisches Haus, in Vancouver schon', () => {
+  for (const [lat, lon] of [[53.5628, 10.0037], [53.5735, 9.9965], [53.5862, 10.0005], [53.5758, 10.0165], [53.5605, 10.0145]]) for (const h of [5, 8, 12, 18, 24, 34]) for (const city of [.1, .4, .9]) for (let i = 0; i < 20; i++) { const k = erste(lat, lon, { h, city, los: (i + .5) / 20 })!; assert.doesNotMatch(k, /^nordamerika|^hochhaus/, `${lat} ${lon} ${h}`); }
+  assert.match(erste(49.2934, -123.134, { h: 8 })!, /^nordamerika/, 'West End');
+});
+test('Türme über 50 m bleiben Hochhäuser', () => {
+  for (const [ort, lat, lon] of [['Lujiazui', 31.236, 121.505], ['Manhattan', 40.755, -73.98], ['Frankfurt', 50.112, 8.67], ['Shinjuku', 35.69, 139.692], ['Vancouver', 49.2859, -123.1236], ['Berliner Tor', 53.5543, 10.0219]] as const) assert.equal(erste(lat, lon, { h: 90, f: 700, lang: 30, kurz: 23 }), 'hochhaus', ort);
+  const haus1 = (kit: string, h: number, n: number) => Array.from({ length: n }, () => ({ w: [{ kit, h }, { kit: 'mitteleuropa', h }], gewicht: 1 })), l = (n: number) => [...haus1('mitteleuropa', 9, 900), ...haus1('hochhaus', 80, n)];
+  assert.equal(auswahl(da, 1)(l(6), 'mitteleuropa').at(-1)!.kit, 'hochhaus', 'sechs Türme bekommen ihren Bildsatz'); 
+});
+// Kern O: Hamburg 53.5519,10.0214: Zwei Türme von 57 und 62 m standen als Giebelhaus aus Klinker
+test('Auch ein einzelner Turm bekommt nie ein Giebeldach', () => {
+  const haus1 = (kit: string, h: number, n: number) => Array.from({ length: n }, () => ({ w: [{ kit, h }, ...(kit === 'mitteleuropa' ? [] : [{ kit: 'mitteleuropa', h }])], gewicht: 1 })), nur = (h: number) => auswahl(da, 1)([...haus1('mitteleuropa', 9, 900), ...haus1('hochhaus', h, 1)], 'mitteleuropa').at(-1)!;
+  assert.deepEqual(nur(57), { kit: 'hochhaus', h: 57 }); assert.equal(nur(45).kit, 'mitteleuropa', 'unter 50 m wie bisher, der Bildsatz lohnt nicht');
+  const voll = auswahl(da, 1)([...haus1('mitteleuropa', 9, 900), ...haus1('gruenderzeit', 20, 900), ...haus1('amsterdam', 12, 900), ...haus1('hochhaus', 62, 1)], 'mitteleuropa').at(-1)!; assert.ok(da[voll.kit].flach && !/^gewerbe|^hochhaus/.test(voll.kit), 'kein Platz mehr: ' + voll.kit); assert.equal(voll.h, 62);
+});

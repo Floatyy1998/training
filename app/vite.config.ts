@@ -21,10 +21,14 @@ const FASSUNG = '1', festeAdressen = (fern: boolean): Plugin => { let quelle = '
   configurePreviewServer: s => { s.middlewares.use((q, r, weiter) => { if (/^\/(fest|assets)\//.test(q.url ?? '')) { const w = r.writeHead.bind(r) as (...a: unknown[]) => typeof r; r.writeHead = ((code: number, ...rest: unknown[]) => { const h = rest.pop(); return w(code, ...rest, code < 300 ? { ...h as object, 'Cache-Control': 'public, max-age=31536000, immutable' } : h); }) as typeof r.writeHead; } weiter(); }); } }; };
 
 /** Liegen Modelle und Bilder auf einem eigenen Server (VITE_WELT_BASIS, siehe src/lib/weltquelle.ts), bekommt die App hier die Fassung, und scripts/welt-paket.mjs legt nach dem Bau genau diesen Ordner an */
-const weltFern = (mode: string): { fern: boolean; plugin: Plugin | false } => {
-  if (!loadEnv(mode, process.cwd(), 'VITE_').VITE_WELT_BASIS) return { fern: false, plugin: false };
-  const { dateien } = welt(process.cwd()), f = weltFassung(process.cwd(), dateien, FASSUNG); process.env.VITE_WELT_FASSUNG = f;
-  let ziel = ''; return { fern: true, plugin: { name: 'welt-fern', apply: 'build', configResolved: c => { ziel = resolve(c.root, c.build.outDir); }, closeBundle: () => { writeFileSync(resolve(ziel, 'welt-fassung.json'), JSON.stringify({ fassung: f, dateien })); } } };
+/** Ohne Angabe nimmt ein Bau die Dateien der Live-Seite (welt-live.json): Ein frischer Git-Stand hat die 3D-Dateien nicht, die App bliebe sonst ohne Welt. WELT_LOKAL=1 baut wie früher mit den Dateien aus public/.
+ * Nach jedem neuen Paket auf dem Server die Fassung in welt-live.json nachtragen */
+const weltFern = (mode: string, bau: boolean): { fern: boolean; plugin: Plugin | false } => {
+  const env = loadEnv(mode, process.cwd(), 'VITE_').VITE_WELT_BASIS, zettel = resolve(process.cwd(), 'welt-live.json'), live = !env && bau && process.env.WELT_LOKAL !== '1' && existsSync(zettel) ? JSON.parse(readFileSync(zettel, 'utf8')) as { basis: string; fassung: string } : null;
+  if (!env && !live) return { fern: false, plugin: false };
+  if (live) process.env.VITE_WELT_BASIS = live.basis;
+  const fest = live?.fassung || process.env.WELT_FASSUNG_FEST /* App neu bauen, ohne die Dateien auf dem Server zu ändern */, { dateien } = fest ? { dateien: [] as string[] } : welt(process.cwd()), f = fest || weltFassung(process.cwd(), dateien, FASSUNG); process.env.VITE_WELT_FASSUNG = f;
+  let ziel = ''; return { fern: true, plugin: { name: 'welt-fern', apply: 'build', configResolved: c => { ziel = resolve(c.root, c.build.outDir); }, closeBundle: () => { writeFileSync(resolve(ziel, 'welt-fassung.json'), JSON.stringify(fest ? { fassung: f, fest: true } : { fassung: f, dateien })); } } };
 };
 
-export default defineConfig(({ mode }) => { const w = weltFern(mode); return { plugins: [react(), modellePacken(), festeAdressen(w.fern), w.plugin], worker: { format: 'es' }, build: { target: 'es2022', chunkSizeWarningLimit: 1200, rollupOptions: { output: { manualChunks: id => /classics\.json/.test(id) ? 'strecken' : /node_modules.(@firebase|firebase)/.test(id) ? 'firebase' : undefined } } } }; });
+export default defineConfig(({ mode, command }) => { const w = weltFern(mode, command === 'build'); return { plugins: [react(), modellePacken(), festeAdressen(w.fern), w.plugin], worker: { format: 'es' }, build: { target: 'es2022', chunkSizeWarningLimit: 1200, rollupOptions: { output: { manualChunks: id => /classics\.json/.test(id) ? 'strecken' : /node_modules.(@firebase|firebase)/.test(id) ? 'firebase' : undefined } } } }; });

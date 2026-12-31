@@ -5,13 +5,16 @@ type P = { class?: unknown; subclass?: unknown; rank?: unknown };
 export function zugkraft(p: P): readonly [number, number] { const c = String(p.class ?? ''), s = String(p.subclass ?? ''), rang = +(p.rank ?? 99) || 99;
   if (s === 'marketplace') return [.8, 1]; if (s === 'attraction') return [rang <= 40 ? 1 : .35, 0]; if (c === 'monument' || s === 'castle' || s === 'viewpoint') return [.6, 0]; if (s === 'fountain' || s === 'town_hall' || s === 'townhall' || c === 'museum' || c === 'theatre') return [.3, 0];
   if (s === 'artwork' || s === 'subway_entrance' || s === 'train_station_entrance') return [.15, 0]; return [0, 0]; }
+/** Läden, Cafés und Lokale der Karte: Wo viele beieinander liegen, ist eine Geschäftsstraße */
+const LADEN = /^(shop|clothing_store|grocery|bakery|restaurant|cafe|bar|beer|fast_food|ice_cream|alcohol_shop|music)$/, LADENWEIT = 50, LADENVOLL = 9;
 /** Name eines Markts in der Karte, auch wo er nur als Sehenswürdigkeit steht */
 const MARKTNAME = /market|markt|march[eé]|mercat|mercado|marknad|souk|souq|bazaa?r|jemaa|ch[oợ] |pasar|市場|夜市|商店街|시장|ตลาด/i;
-export type Magnete = { /** 0 nichts Besonderes, 1 bekannter Ort, höchstens 2 */ reiz(x: number, z: number): number; /** 0 bis 1: Marktplatz */ markt(x: number, z: number): number; /** alle Orte: x, z, Zugkraft, Markt */ orte: readonly number[] };
-export function magnete(): Magnete & { dazu(p: P & { name?: unknown }, x: number, z: number): void } { const L: number[] = [], /** so weit reicht ein Ort in Metern: bekannte weiter */ reich = (i: number) => L[i + 2] >= 1 ? 135 : 95;
-  return { orte: L, dazu(p, x, z) { let [r, m] = zugkraft(p); if (r >= .35 && p.subclass === 'attraction' && MARKTNAME.test(String(p.name ?? ''))) m = 1; if (r) L.push(x, z, r, m); },
+export type Magnete = { /** 0 nichts Besonderes, 1 bekannter Ort, höchstens 2 */ reiz(x: number, z: number): number; /** 0 bis 1: Marktplatz */ markt(x: number, z: number): number; /** 0 bis 1: wie dicht hier Läden und Lokale liegen. 1 ist eine Einkaufsstraße */ laden(x: number, z: number): number; /** alle Orte: x, z, Zugkraft, Markt */ orte: readonly number[] };
+export function magnete(): Magnete & { dazu(p: P & { name?: unknown }, x: number, z: number): void } { const L: number[] = [], S: number[] = [], /** so weit reicht ein Ort in Metern: bekannte weiter */ reich = (i: number) => L[i + 2] >= 1 ? 135 : 95;
+  return { orte: L, dazu(p, x, z) { if (LADEN.test(String(p.class ?? ''))) S.push(x, z); let [r, m] = zugkraft(p); if (r >= .35 && p.subclass === 'attraction' && MARKTNAME.test(String(p.name ?? ''))) m = 1; if (r) L.push(x, z, r, m); },
     reiz(x, z) { let s = 0; for (let i = 0; i < L.length; i += 4) { const W = reich(i), d = Math.abs(L[i] - x) < W && Math.abs(L[i + 1] - z) < W ? Math.hypot(L[i] - x, L[i + 1] - z) : W; if (d < W) s += L[i + 2] * Math.min(1, (1 - d / W) * 1.6); } return Math.min(2, s); },
-    markt(x, z) { let s = 0; for (let i = 0; i < L.length; i += 4) if (L[i + 3]) { const W = reich(i), d = Math.hypot(L[i] - x, L[i + 1] - z); if (d < W) s = Math.max(s, Math.min(1, (1 - d / W) * 1.6)); } return s; } }; }
+    markt(x, z) { let s = 0; for (let i = 0; i < L.length; i += 4) if (L[i + 3]) { const W = reich(i), d = Math.hypot(L[i] - x, L[i + 1] - z); if (d < W) s = Math.max(s, Math.min(1, (1 - d / W) * 1.6)); } return s; },
+    laden(x, z) { let s = 0; for (let i = 0; i < S.length; i += 2) { const a = Math.abs(S[i] - x), b = Math.abs(S[i + 1] - z); if (a < LADENWEIT && b < LADENWEIT) s += Math.max(0, 1 - Math.hypot(a, b) / LADENWEIT * .6) * +(Math.hypot(a, b) < LADENWEIT); } return Math.min(1, s / LADENVOLL); } }; }
 
 /** Anteil der Felder von 6,5 m, auf denen jemand steht, ehe Größe und Karte mitreden */
 const GRUND = .2;

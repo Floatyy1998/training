@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 /** Schmale oder niedrige Fenster: Die Bedienung der 3D-Welt rückt zusammen. Dieselbe Grenze steht in styles.css beim Abschnitt „Bedienung der 3D-Welt“ */
-export const SCHMAL = '(max-width:1300px),(max-height:700px)';
+/** Kamera, Grafik und Tageszeit liegen überall hinter einem Knopf: Im Bild steht nur, was man beim Fahren braucht */ export const SCHMAL = 'all';
 function useSchmal() {
   const [s, setS] = useState(() => matchMedia(SCHMAL).matches);
   useEffect(() => { const q = matchMedia(SCHMAL), f = () => setS(q.matches); f(); q.addEventListener('change', f); return () => q.removeEventListener('change', f); }, []);

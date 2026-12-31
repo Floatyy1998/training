@@ -5,14 +5,14 @@ const MOST = 6000, HEAD = 400, hex = (n: number) => n.toString(16).padStart(2, '
 const short = (uuid: string) => uuid.toLowerCase().replace(/^0000(....)-0000-1000-8000-00805f9b34fb$/, '$1').replace(/^([0-9a-f]{8})-.*$/, '$1');
 /** Messwerte kommen mehrmals pro Sekunde: davon genügt alle paar Sekunden einer */
 const OFTEN = new Set(['2ad2', '2a63', '2acd']);
-/** Debug-Modus: schreibt mit, was zwischen Seite und Geräten passiert. Einschalten mit ?debug in der Adresse, bleibt an bis zum Ausschalten.
+/** Debug-Modus: schreibt mit, was zwischen Seite und Geräten passiert. Nur an, solange ?debug in der Adresse steht (wird bei jedem Laden neu geprüft).
  *  Der Mitschnitt liegt nur in diesem Browser, bis man ihn selbst weitergibt. Puls kommt nicht hinein */
 class Debug extends Store {
   on = false; lines: string[] = []; /** Selbstständiger Vergleich von Soll und Messung */ check = new Verdict(); private told = ''; private savedAt = 0; private drawnAt = 0; private often: Record<string, { n: number; t: number }> = {};
   constructor() {
     super(); if (typeof location === 'undefined') return;
-    if (new URLSearchParams(location.search).has('debug')) save('debug', true);
-    if (load('debug', false)) { this.lines = load<string[]>('debugLog', []); this.start(); }
+    /* Nur mit ?debug in der Adresse, bei jedem Laden neu: Früher blieb der Modus nach einem Besuch für immer an. Der alte Merker wird entfernt, der Mitschnitt bleibt für den nächsten Besuch mit ?debug liegen */
+    save('debug', null); if (new URLSearchParams(location.search).has('debug')) { this.lines = load<string[]>('debugLog', []); this.start(); }
   }
   private start() {
     this.on = true; this.add('=== Seite geöffnet, ' + new Date().toLocaleString('de-DE')); this.add('Fassung ' + (document.querySelector<HTMLScriptElement>('script[type=module]')?.src.split('/').pop() ?? '?')); this.add('Browser ' + navigator.userAgent);

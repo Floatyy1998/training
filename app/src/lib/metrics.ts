@@ -48,6 +48,12 @@ export function normalized(w: number[]) {
   for (let i = 0; i < w.length; i++) { s += w[i]; if (i >= 30) s -= w[i - 30]; if (i >= 29) { sum4 += (s / 30) ** 4; n++; } }
   return (sum4 / n) ** .25;
 }
+/** Kurze Lücken im Puls schließen. Apps, die den Puls der Uhr senden, melden ihn nur alle paar Sekunden, dazwischen stand früher 0. Eine Lücke von höchstens max Werten zwischen zwei Messungen bekommt den Wert davor; längere Lücken (Gurt ab) und der Rand bleiben 0 */
+export function fillHr(h: number[], max: number): number[] {
+  const out = h.slice(); let last = -1;
+  for (let i = 0; i < out.length; i++) if (out[i] > 0) { if (last >= 0 && i - last - 1 <= max) for (let k = last + 1; k < i; k++) out[k] = out[last]; last = i; }
+  return out;
+}
 export const avg = (v: number[]) => v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0;
 export function bestAvg(w: number[], sec: number) {
   if (w.length < sec) return 0;

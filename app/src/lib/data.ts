@@ -1,4 +1,5 @@
 import { glide, type Glide } from './glide';
+import { fillHr } from './metrics';
 import { createUserWithEmailAndPassword, deleteUser, EmailAuthProvider, onAuthStateChanged, reauthenticateWithCredential, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { arrayRemove, arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, startAt, endAt, updateDoc, where, writeBatch, type DocumentData, type Timestamp } from 'firebase/firestore';
 import { auth, db } from './firebase';
@@ -199,7 +200,8 @@ class Account extends Store {
     const a = activity(uid, id, s.data()), mine = uid === this.uid;
     const [ser, hr, own] = await Promise.all([getDoc(doc(ref, 'data', 'series')), mine || a.hrShared ? getDoc(doc(ref, 'data', 'hr')).catch(() => null) : null, mine ? getDoc(doc(ref, 'data', 'own')) : null]);
     if (own?.exists()) { a.route = own.data().route; a.name = own.data().name; }
-    return { a, series: (ser.data() ?? null) as Series | null, hr: (hr?.data() ?? null) as HrData | null };
+    const puls = (hr?.data() ?? null) as HrData | null; /* ältere Trainings: Aussetzer auf 0 zwischen zwei Messungen der Uhr schließen, höchstens 15 Sekunden */ if (puls?.hr?.length) puls.hr = fillHr(puls.hr, Math.max(1, Math.ceil(15 / Math.max(1, a.dur / puls.hr.length))));
+    return { a, series: (ser.data() ?? null) as Series | null, hr: puls };
   }
   async kudos(a: Activity, on: boolean) {
     const b = writeBatch(db), me = this.uid!, n = doc(db, 'users', a.uid, 'notices', kudosNotice(a.id, me)); b.update(doc(db, 'users', a.uid, 'activities', a.id), { kudos: on ? arrayUnion(me) : arrayRemove(me) });

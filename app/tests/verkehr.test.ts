@@ -6,9 +6,11 @@ import { getHeapStatistics } from 'node:v8';
 import { ampellicht } from '../src/lib/worldampel.ts';
 import { GEHT, gehzeit, menge, WARTET } from '../src/lib/worldlebenmenge.ts';
 import type { Linie } from '../src/lib/worldleben.ts';
+import { fahrgrund, merkeGrund } from '../src/lib/fahrgrund.ts';
 import { aufFahrbahn, HALT, SPURZAHL, spurlagen, UEBERWEG, verkehrsnetz, type Verkehrsvorgabe } from '../src/lib/worldverkehr.ts';
 import { ERSATZ, fuhrpark, GEGENDEN, schwarmgegend, waehle } from '../src/lib/worldverkehrart.ts';
 import { fluss, type Umwelt } from '../src/lib/worldverkehrfluss.ts';
+import { radfarbe } from '../src/lib/strassenmoebelstoff.ts';
 import { zebra } from '../src/lib/worldverkehrzebra.ts';
 
 const linie = (pts: number[], half: number, cls = 'secondary'): Linie => { let d = 0; return { w: { cls, sub: '', service: '', unpaved: false, paved: true, town: true, bridge: false, area: false, pts, holes: [] }, s: { half, kind: 0, walk: 2.4, rail: 0 }, car: true, foot: false, skip: false, near: true, v: Array.from({ length: pts.length / 2 }, (_, i) => { if (i) d += Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]); return { x: pts[i * 2], z: pts[i * 2 + 1], h: half, d }; }) } as unknown as Linie; };
@@ -60,3 +62,25 @@ test('Jede Gegend hat ihre Fahrzeuge, alle Netze gibt es', () => {
   for (const G of GEGENDEN) for (let u = 0; u < 1; u += .01) { const f = waehle(G.fuhren, u, false, false); assert.ok(f && !f.gross); const m = waehle(G.fuhren, u, true, true); if (m) assert.ok(m.name.startsWith('mo_') || !G.fuhren.some(q => q.name.startsWith('mo_'))); }
 });
 test('Fahrzeuge bleiben klein genug: nah höchstens 5000, fern höchstens 800 Dreiecke', () => { const N = JSON.parse(readFileSync(new URL('../public/models/moebel/verkehr.json', import.meta.url), 'utf8')).netze as Record<string, { m: number; lo: number[]; hi: number[] }[]>; for (const [n, l] of Object.entries(N)) { assert.equal(l.length, 3); assert.ok(l[0].m / 3 <= 5000, n + ' ' + l[0].m / 3); assert.ok(l[2].m / 3 <= 800, n + ' fern'); assert.ok(Math.abs(l[0].lo[2]) < .03 || Math.abs(l[0].lo[1]) < .03, n + ' steht nicht auf dem Boden'); } });
+// ---------- Räder auf dem Boden, keine Schlangen, drehende Räder ----------
+test('Jedes Rad steht auf der Fahrbahn, auch über Kuppen, Senken und Hängen; über eine Falte fährt keiner', () => {
+  const huegel = (x: number, z: number) => 5 + 1.6 * Math.sin(x / 14) + .05 * z, art2 = (n: number) => n % 3 ? { name: 'auto_kombi', lang: 4.6, halb: .9, zug: 1.5, eile: 1, achse: [1.42, -1.34] as const } : { name: 'bus', lang: 11, halb: 1.3, zug: 1, eile: 1, achse: [2.88, -2.6] as const };
+  const N = verkehrsnetz(ort({ hoch: huegel })); let nr = 0; const F = fluss({ art: () => art2(nr++) }); F.dazu({}, N); let am = 0, n = 0; for (let t = 0; t < 60; t += 1 / 30) { F.schritt(1 / 30, mitte, umwelt({ uhr: t })); for (const f of F.da) for (const a of f.art.achse!) for (const q of [-.72, .72]) { const l = Math.hypot(f.hx, f.hz), x = f.x + f.hx * a - f.hz / l * q, z = f.z + f.hz * a + f.hx / l * q; am = Math.max(am, Math.abs(f.y + f.hy * a + f.kipp * q - huegel(x, z))); n++; } } assert.ok(n > 2000, 'niemand fährt'); assert.ok(am < .05, `Rad ${(am * 100).toFixed(1)} cm neben dem Boden`);
+  // 90 cm tiefe Falte quer über die Straße bei x = 40: dort beginnt, endet und fährt keine Spur
+  const falte = (x: number) => 5 - .9 * Math.max(0, 1 - Math.abs(x - 40) / 4), M = verkehrsnetz(ort({ hoch: falte })); for (let i = 0; i < M.spuren.length; i += SPURZAHL) for (let k = M.spuren[i]; k < M.spuren[i] + M.spuren[i + 1]; k++) if (Math.abs(M.punkte[k * 3 + 2]) < 3.6) assert.ok(Math.abs(M.punkte[k * 3] - 40) > 3, 'Spur in der Falte'); assert.ok(M.spuren.length > 0); const G = fluss({ art }); G.dazu({}, M); for (let t = 0; t < 40; t += 1 / 30) { G.schritt(1 / 30, mitte, umwelt({ uhr: t })); for (const f of G.da) assert.ok(Math.abs(f.x - 40) > 2 || Math.abs(f.z) > 3.6, 'fährt durch die Falte'); }
+});
+test('Kein Dauerstau: höchstens ein Wagen je 50 m Spur, fahrend mindestens 8 m Luft', () => {
+  const N = verkehrsnetz(ort({ ampel: [] })), F = fluss({ art }); F.dazu({}, N); let eng = 0, paare = 0; for (let t = 0; t < 90; t += 1 / 30) { F.schritt(1 / 30, mitte, umwelt({ uhr: t, max: 46, sichtbar: () => true })); const lang = F.bahnen().reduce((s, B) => s + B.lang, 0); assert.ok(F.da.length <= Math.ceil(lang / 50) + 2, `${F.da.length} Wagen auf ${lang.toFixed(0)} m`); if (t > 8) for (const f of F.da) for (const g of F.da) if (g !== f && g.B === f.B && g.s > f.s && f.v > 4 && g.v > 4) { paare++; if (g.s - f.s - 4 < 7.5) eng++; } } assert.ok(eng <= paare * .02, `${eng} von ${paare} Paaren zu dicht`);
+});
+test('Räder: Winkel und Deckkraft passen in eine Farbzahl, jedes Fahrzeug kennt seine Achsen', () => {
+  for (const f of [0, .2, .5, 1]) for (const w of [0, 1, 3.3, 6.28]) { const a = Math.fround(radfarbe(f, w)), q = a - 2, k = Math.floor(q / 8); assert.ok(a > 1.5); assert.ok(Math.abs(k / 63 - f) < .009 && Math.abs(q - k * 8 - w) < .001); }
+  for (const b of ['moebel', 'verkehr', 'moped']) { const j = JSON.parse(readFileSync(new URL(`../public/models/moebel/${b}.json`, import.meta.url), 'utf8')) as { netze: Record<string, unknown>; raeder?: Record<string, [number, number, number][]> }; for (const n of Object.keys(j.netze)) if (/^(auto_|taxi|transporter$|kei$|minibus|bus$|doppelstock|tuktuk|mo_)/.test(n)) { const A = j.raeder?.[n]; assert.ok(A?.length === 2, `${n}: keine Räder, scripts/moebel-raeder.mjs laufen lassen`); for (const [y, , r] of A) assert.ok(Math.abs(y - r) < .02 && r > .2 && r < .55, n); } }
+});
+test('Fahrgrund: ohne gebaute Fahrbahn zählt das gezeichnete Dreieck, auf ihr die Fahrbahn', () => {
+  const eck = [0, 0, 0, 0, 0, 0, 0, 0, 1.8], pos = new Float32Array(27); for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) pos.set([i * 10, eck[j * 3 + i], j * 10], (j * 3 + i) * 3);
+  const vier = (x: number, z: number) => { const a = Math.min(1, Math.floor(x / 10)), b = Math.min(1, Math.floor(z / 10)), s = x / 10 - a, t = z / 10 - b, h = (i: number, j: number) => eck[j * 3 + i]; return (h(a, b) * (1 - s) + h(a + 1, b) * s) * (1 - t) + (h(a, b + 1) * (1 - s) + h(a + 1, b + 1) * s) * t; };
+  const netz = [{ kind: 0, pos: Float32Array.of(12, 0, 12, 12, 0, 19, 19, 0, 12, 0, 0, 0, 0, 0, 5, 5, 0, 0), idx: Uint32Array.of(3, 4, 5) }]; merkeGrund({ n: 2, pos }, netz); const G = fahrgrund([0, 0, 20, 20], vier);
+  assert.ok(Math.abs(vier(15, 15) - .45) < 1e-9); assert.ok(Math.abs(G.hoch(15, 15)) < 1e-6); assert.ok(Math.abs(G.hoch(18, 18) - 1.08) < 1e-6); assert.ok(G.sicher(15, 15));
+  assert.equal(G.hoch(1, 1), 0); assert.ok(G.sicher(1, 1)); assert.equal(fahrgrund([5, 5, 25, 25], vier).hoch(8, 8), vier(8, 8), 'fremde Kachel: alles wie bisher');
+  /* Im Browser sind die Flächen schon an die Seite übergeben, wenn das Leben rechnet */ const spaet = [{ kind: 0, pos: Float32Array.of(12, 0, 12, 12, 0, 19, 19, 0, 12), idx: Uint32Array.of(0, 1, 2) }]; merkeGrund({ n: 2, pos }, spaet); structuredClone(spaet, { transfer: [spaet[0].pos.buffer, spaet[0].idx.buffer] }); assert.equal(spaet[0].pos.length, 0); assert.equal(fahrgrund([0, 0, 20, 20], vier).hoch(14, 14), vier(14, 14), 'Fahrbahn auch nach der Übergabe bekannt');
+});

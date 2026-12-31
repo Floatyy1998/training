@@ -23,6 +23,8 @@ export const hasBluetooth = () => typeof navigator !== 'undefined' && !!navigato
 
 export type State = 'off' | 'busy' | 'on';
 const FRESH = 4000;
+/** Der Puls gilt länger: Apps, die den Puls einer Uhr senden (HealthCast und ähnliche), melden ihn nur etwa alle 5 Sekunden. Mit 4 Sekunden fiel er dazwischen jedes Mal auf 0 */
+const HR_FRESH = 15000;
 
 abstract class Device extends Store {
   state: State = 'off'; text = 'Nicht verbunden'; error = ''; log: string[] = []; demo = false;
@@ -32,7 +34,7 @@ abstract class Device extends Store {
   abstract label: string; abstract options(all: boolean): RequestDeviceOptions; protected abstract setup(g: BluetoothRemoteGATTServer): Promise<void>;
   protected tries = 6; /** So oft nach einem Abbruch neu verbinden */ protected rounds = 8;
   protected put(k: string, v: number | undefined) { if (v !== undefined && Number.isFinite(v)) this.vals[k] = { v, t: Date.now() }; }
-  get(k: string): number | null { const m = this.vals[k]; return m && Date.now() - m.t < FRESH ? m.v : null; }
+  get(k: string, fresh = FRESH): number | null { const m = this.vals[k]; return m && Date.now() - m.t < fresh ? m.v : null; }
   protected set(state: State, text: string) { debug.add(`${this.label}: ${text}`); this.state = state; this.text = text; this.emit(); }
   protected lost() { /* für Unterklassen */ }
   protected retryText(n: number) { return `Verbindung verloren, Versuch ${n} von ${this.rounds}`; }
@@ -505,10 +507,10 @@ export class HeartRate extends Device {
     await this.sub(hrs, 0x2A37, d => { const h = heartRate(d); if (h > 25) { this.put('hr', h); this.shown(); } });
   }
   /** Die Anzeige soll jeden Messwert zeigen, und auch merken, wenn keiner mehr kommt */
-  private shown() { this.emit(); clearTimeout(this.quiet); this.quiet = window.setTimeout(() => this.emit(), FRESH + 100); }
+  private shown() { this.emit(); clearTimeout(this.quiet); this.quiet = window.setTimeout(() => this.emit(), HR_FRESH + 100); }
   private quiet = 0;
   protected lost() { clearTimeout(this.quiet); }
-  get bpm() { return this.get('hr'); }
+  get bpm() { return this.get('hr', HR_FRESH); }
 }
 
 const ZWIFT = (n: number) => `0000000${n}-19ca-4651-86e5-fa29dcdd09d1`, ZWIFT2 = uuid(0xFC82);

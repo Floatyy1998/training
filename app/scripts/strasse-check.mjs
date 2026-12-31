@@ -1,8 +1,9 @@
 // Straßenansicht mit echten Bildern: node scripts/strasse-check.mjs <Bilderordner> [Adresse]
-import { chromium } from 'playwright-core'; import { readFileSync } from 'node:fs'; import { mock } from './mock.mjs'; import { decode } from '../src/lib/geo.ts';
+import { chromium } from 'playwright-core';
+import { bildplatz } from './schlange.mjs'; import { readFileSync } from 'node:fs'; import { mock } from './mock.mjs'; import { decode } from '../src/lib/geo.ts';
 
 const out = process.argv[2], url = process.argv[3] ?? 'http://localhost:4179'; let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
-const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+await bildplatz(); const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] });
 // Hier geht es um die Bilder von Mapillary. Google prüft google-check.mjs
 const open = b.newContext.bind(b); b.newContext = async o => { const c = await open(o); await c.route(/maps\.googleapis\.com/, r => r.abort()); return c; };
 /** Vorführung starten, dafür braucht es kein Gerät */
@@ -22,7 +23,7 @@ async function gehen() {
   await p.goto(url + '/fahren?strecke=c.brooklyn'); await p.getByRole('button', { name: 'Verbinden', exact: true }).first().click(); await p.getByText('BAND-TEST').waitFor(); await p.getByRole('button', { name: 'Loslaufen' }).click(); await p.locator('.street.on').waitFor(); await p.waitForFunction(() => window.__belt.v > 2.9);
   const fps = await p.evaluate(() => new Promise(ok => { let n = 0, max = 0, t0 = performance.now(), l = t0; const f = t => { n++; max = Math.max(max, t - l); l = t; t - t0 > 14000 ? ok([Math.round(n / 14), Math.round(max)]) : requestAnimationFrame(f); }; requestAnimationFrame(f); }));
   ok('gehen: scharfe Kacheln', sharp > 0, sharp + ' Bilder, ' + (bytes / 1e6).toFixed(1) + ' MB'); ok('gehen: läuft flüssig', fps[0] > 25, fps[0] + ' Bilder pro Sekunde, längste Pause ' + fps[1] + ' ms'); await p.screenshot({ path: out + '/strasse-gehen.png' });
-  ok('gehen: Tafel liegt oben', await p.evaluate(() => { const r = document.querySelector('.field-main').getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('.field-main'); }));
+  ok('gehen: Tafel liegt oben', await p.evaluate(() => { const el = document.querySelector('.whud') ?? document.querySelector('.field-main'), r = el.getBoundingClientRect(); return r.width > 0 && !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.whud, .field-main'); }));
 }
 /** Lücke zwischen 311 und 451 m: Karte springt ein, danach wieder Bilder */
 async function luecke() { const p = await page(1000, 700); await p.goto(url + '/fahren?strecke=c.peking'); await p.getByRole('button', { name: /Vorführung/ }).first().click(); await p.locator('.street.on').waitFor(); await p.locator('.street:not(.on)').waitFor({ state: 'attached', timeout: 40000 }); await p.waitForTimeout(700); ok('lücke: Karte springt ein', await p.locator('.maplibregl-canvas').count() === 1, await p.locator('.viewctl p').innerText()); await p.screenshot({ path: out + '/strasse-luecke.png' }); await p.locator('.street.on').waitFor({ timeout: 30000 }); ok('lücke: danach wieder Bilder', true); }

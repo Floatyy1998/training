@@ -489,7 +489,10 @@ def promenade(B):
             for k in range(n):
                 u = (k + .5) * l / n
                 klotz(B, P, u - .14, u + .14, -2.4, 1.05, 0., .28, 'stahl', 'u')
-            if st == 0:
+            if st == 1:                                            # Orte 4: ein Gitterband statt einzelner Pfosten, vier Dreiecke je Stück
+                klotz(B, P, 0, l, 1.27, 1.33, -.23, -.17, 'stahl')
+                B.q([P(0, .9, -.2), P(l, .9, -.2), P(l, 1.27, -.2), P(0, 1.27, -.2)], 'gitter', [(0, 0), (l, 0), (l, 1), (0, 1)])
+            else:
                 klotz(B, P, 0, l, 1.25, 1.33, -.24, -.16, 'stahl')
                 for k in range(n * 2):
                     u = (k + .5) * l / n / 2
@@ -560,16 +563,17 @@ def bruecke(B, a, b):
         for z0, z1, v in ((-.5, .1, w + .02), (h - .24, h + .02, w + .5)):
             k = [f(0, s * v, z0), f(l, s * v, z0), f(l, s * v, z1), f(0, s * v, z1)]
             B.q(k if s > 0 else k[::-1], 'stahl' if z0 < 0 else 'segel')
-        if st < 2:
-            n = 8 if st == 0 else 3
+        if st < 2:                                                  # Orte 4: Das Fachwerk beginnt hinter der Flutschutzmauer. Vorher stachen seine Enden aus dem Pflaster
+            n, u0 = (8 if st == 0 else 5), 2.2
+            stab(B, f(u0, s * w, 0.), f(u0, s * w, h - .1), .13, .13, 'stahl', 4 if st == 0 else 3)
             for i in range(n):
-                u, v_, m = l * i / n, l * (i + 1) / n, l * (i + .5) / n
+                u, v_, m = u0 + (l - u0) * i / n, u0 + (l - u0) * (i + 1) / n, u0 + (l - u0) * (i + .5) / n
                 stab(B, f(u, s * w, 0.), f(m, s * w, h - .2), .11, .11, 'stahl', 4 if st == 0 else 3)
                 stab(B, f(m, s * w, h - .2), f(v_, s * w, 0.), .11, .11, 'stahl', 4 if st == 0 else 3)
-            if st == 0:
-                stab(B, f(0, s * w, 1.05), f(l, s * w, 1.05), .05, .05, 'stahl', 4)
-                k = [f(0, s * (w - .05), .15), f(l, s * (w - .05), .15), f(l, s * (w - .05), .95), f(0, s * (w - .05), .95)]
-                B.q(k, 'gitter', [(0, 0), (l, 0), (l, 1), (0, 1)])
+            stab(B, f(0, s * w, 1.05), f(l, s * w, 1.05), .05, .05, 'stahl', 4 if st == 0 else 3)
+            k = [f(0, s * (w - .05), .15), f(l, s * (w - .05), .15), f(l, s * (w - .05), .95), f(0, s * (w - .05), .95)]
+            B.q(k, 'gitter', [(0, 0), (l, 0), (l, 1), (0, 1)])
+            B.N.quader(a[0] + s * (w + .55) - .5, a[1] - .2, -1.3, a[0] + s * (w + .55) + .5, a[1] + .8, 2.1, 'beton', ohne='u')      # Pfeiler am Brückenkopf
     # Glasdach: Trapez, zur Wasserseite ansteigend
     d = lambda q, v, z: (b[0] + q, b[1] + v, z)
     o = [d(-6.5, 3.5, ZP + 6.0), d(6.5, 3.5, ZP + 6.0), d(11., -9., ZP + 7.6), d(-11., -9., ZP + 7.6)]
@@ -675,7 +679,7 @@ def landung(lib, aus):
         faehre(B, 112., -24.4, 5., 28., zwei=False, farbe='blau')
         faehre(B, 60., -20.2, 185., 30., hell='gruenlack', farbe='rahmen')
         faehre(B, -60., -9., 6., 34., farbe='rot')
-        stufe(M, st, B.N, (.08, .5, 1.6))
+        stufe(M, st, B.N, (.08, .5, 1.6))                            # mittlere Fassung höchstens 8.000 Dreiecke: darüber zeigt "Sparsam" nur noch die ferne (NAH in worldmark.ts)
     w = weltpunkt(LAT, LON, 0.)
     wr = lambda r: [w(*p) for p in r]
     M.fertig(LAT, LON, 0., wikidata='Q2322102', name_lokal='St. Pauli-Landungsbrücken', sicht=5000, hoehe=HOCH,

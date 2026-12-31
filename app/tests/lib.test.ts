@@ -51,7 +51,7 @@ test('Schritte für Apple Health', async () => {
   walk(300); t += 20000; walk(300); const end1 = t; t += 9e5; const from2 = t + 1000; walk(300);
   assert.equal(parts.length, 2); assert.equal(parts[0].bis, end1); assert.equal(parts[1].von, from2);
   const q = JSON.parse(new URL(autoUrl(1000, parts)).searchParams.get('text')!).Abschnitte; assert.deepEqual(q.map((x: { Schritte: number }) => x.Schritte), [667, 333]);
-  const w = JSON.parse(new URL(distUrl(2500, parts)).searchParams.get('text')!).Abschnitte; assert.deepEqual(w.map((x: { Schritte: number }) => x.Schritte), [1.667, .833]); assert.equal(w[1].Bis, q[1].Bis);
+  const w = JSON.parse(new URL(distUrl(2500, parts)).searchParams.get('text')!).Abschnitte; assert.deepEqual(w.map((x: { Schritte: number }) => x.Schritte), [1.667, .833]); assert.equal(w[1].Bis, q[1].Bis); assert.deepEqual(q.map((x: { Dauer: number; Von: string; Bis: string }) => x.Dauer - Math.round((Date.parse(x.Bis) - Date.parse(x.Von)) / 1000)), [0, 0]); assert.ok(q.every((x: { Dauer: number }) => x.Dauer >= 1));
   assert.match(q[0].Von, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/); assert.equal(Date.parse(q[0].Bis), end1); assert.equal(iso(from2), q[1].Von); assert.equal(split(7, [1, 1, 1].map(m => ({ von: a, bis: a, m }))).reduce((s, p) => s + p.Schritte, 0), 7);
 });
 test('Laufband: Befehle und Tempo am Berg', async () => {
@@ -62,7 +62,9 @@ test('Laufband: Befehle und Tempo am Berg', async () => {
   for (const quick of [true, false]) for (const [from, goal] of [[1, 10], [5, 3.2], [3, 3.1]]) { let v = from; for (let i = 0; i < 60; i++) { const n = paceStep(v, goal, quick); assert.ok(n - v <= 1.001 && Math.max(from, goal) >= n && Math.min(from, goal) <= n); v = n; } assert.equal(v, goal); }
 });
 test('Kalorien für Apple Health ohne Ruheverbrauch', async () => {
-  const { activeKcal, kcalUrl } = await import('../src/lib/health.ts');
+  const { activeKcal, kcalUrl, kcalAutoUrl } = await import('../src/lib/health.ts');
+  // Mit Abgleich: nach Dauer auf die Abschnitte verteilt, die Summe bleibt genau, Pausen bekommen nichts
+  const ab = new URL(kcalAutoUrl(100, [{ von: 0, bis: 600000, m: 5 }, { von: 900000, bis: 1200000, m: 900 }])); assert.equal(ab.searchParams.get('name'), 'Rampe Kalorien Abgleich'); assert.deepEqual(JSON.parse(ab.searchParams.get('text')!).Abschnitte.map((x: { Schritte: number }) => x.Schritte), [67, 33]);
   assert.equal(activeKcal(229, 3600, 75), 150); assert.equal(activeKcal(5, 3600, 75), 0); assert.equal(kcalUrl(150), 'shortcuts://run-shortcut?name=Rampe%20Kalorien&input=text&text=150');
 });
 test('Steile Rampen bleiben steil, Rauschen wird keine Rampe', () => {
