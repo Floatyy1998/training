@@ -6,7 +6,7 @@ import { cmdGrade, cmdIncline, cmdPower, cyclingPower, heartRate, indoorBike, tr
 import { bestAvg, normalized, rideStep, tss } from '../../src/lib/metrics.ts';
 import { ownPlan, parse, parseTime, perSecond, planSteps, totalTime, unfold, wattsAt, type Block, type Step } from '../../src/lib/workouts.ts';
 import { tcx } from '../../src/lib/tcx.ts';
-import { clickPress, gearGrade, ownRatio, RATIOS, Steady, WHEEL } from '../../src/lib/gears.ts';
+import { clickPress, gearGrade, ownRatio, RATIOS, Steady, TRAINER_AIR, WHEEL } from '../../src/lib/gears.ts';
 const dv = (...b: number[]) => new DataView(Uint8Array.from(b).buffer);
 const line = (n: number, g: (i: number) => number) => { let e = 100; return Array.from({ length: n }, (_, i) => { if (i) e += 111.195 * g(i) / 100; return [47 + i * .001, 8, e] as [number, number, number]; }); };
 
@@ -220,8 +220,10 @@ test('Befehle für den Kanal von Wahoo', () => {
   assert.deepEqual(wahooGrade(0), [0x46, 0, 0x80]); assert.deepEqual(wahooCalm, [0x47, 0, 0x80]); assert.deepEqual(wahooSim(84), [0x43, 0xd0, 0x20, 40, 0, 0xfe, 1]);
   for (const g of [-6, -.5, 3.4, 12, 20]) { const [, lo, hi] = wahooGrade(g); assert.ok(Math.abs(((lo | hi << 8) / 32768 - 1) * 100 - g) < .01, String(g)); }
 });
-test('Virtuelle Gänge: gleicher Gang ändert nichts, schwerer Gang braucht mehr Kraft', () => {
-  for (const g of [-5, 0, 6, 15]) assert.ok(Math.abs(gearGrade(g, 12, 2.4, 8, 84) - g) < 1e-9);
+test('Virtuelle Gänge: gleicher Gang ändert im Stand nichts, schwerer Gang braucht mehr Kraft', () => {
+  for (const g of [-5, 0, 6, 15]) assert.ok(Math.abs(gearGrade(g, 12, 2.4, 0, 84) - g) < 1e-9);
+  // In Fahrt nimmt der gleiche Gang dem Trainer die Luft ab, die er zu viel rechnet (0,51 statt 0,192)
+  assert.ok(Math.abs(Math.sin(Math.atan(gearGrade(0, 12, 2.4, 8, 84) / 100)) + (TRAINER_AIR - .192) * 64 / (84 * 9.81)) < 1e-9);
   const all = RATIOS.map((_, i) => gearGrade(5, i + 1, 2.4, 6, 84)); assert.ok(all.every((x, i) => !i || x > all[i - 1]), all.join());
   assert.ok(gearGrade(10, 1, 2.4, 3, 84) < 4); // leichtester Gang am steilen Berg
   assert.ok(Math.abs(gearGrade(0, 1, 2.4, 0, 84)) < .5);
@@ -230,7 +232,7 @@ test('Virtuelle Gänge: Leistung am Trainer passt zum Tempo auf der Karte', () =
   // Mit 80 Umdrehungen im Gang fährt das virtuelle Rad v. Dafür nötige Watt müssen auf der Karte wieder v ergeben, egal welcher Gang echt eingelegt ist
   for (const [grade, gear] of [[0, 14], [4, 9], [10, 3], [-2, 18]]) for (const own of [1.9, 2.4, 3.1]) {
     const v = 80 / 60 * WHEEL * RATIOS[gear - 1], roll = 80 / 60 * WHEEL * own, m = 84, th = Math.atan(gearGrade(grade, gear, own, roll, m) / 100);
-    const w = (m * 9.81 * (Math.sin(th) + .004) + .192 * roll * roll) * roll; let x = v; for (let i = 0; i < 900; i++) x = rideStep(x, w / .976, grade, m, 1);
+    const w = (m * 9.81 * (Math.sin(th) + .004) + TRAINER_AIR * roll * roll) * roll; let x = v; for (let i = 0; i < 900; i++) x = rideStep(x, w / .976, grade, m, 1);
     assert.ok(Math.abs(x - v) < .03 * v, `${grade} % Gang ${gear} echt ${own}: ${x} statt ${v}`);
   }
 });

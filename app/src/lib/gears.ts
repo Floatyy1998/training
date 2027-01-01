@@ -8,15 +8,18 @@ export const WHEEL = 2.1;
 /** Echte Übersetzung am Rad, solange noch nichts gemessen ist */
 export const OWN = 2.4;
 const G = 9.81, CRR = .004, AIR = .5 * 1.2 * .32;
+/** Luftwiderstand, mit dem der Trainer selbst rechnet (kg/m). So sagt es ihm die App: wahooSim und cmdGrade in ftms.ts */
+export const TRAINER_AIR = .51;
 
 /**
  * Steigung in %, die der Trainer nachbilden muss.
  * Im virtuellen Gang wäre das Rad um r schneller, die Kraft am echten Hinterrad ist deshalb r-mal so groß.
- * Rollwiderstand und Luft rechnet der Trainer für sein eigenes Tempo schon selbst dazu.
+ * Rollwiderstand und Luft rechnet der Trainer für sein eigenes Tempo schon selbst dazu, die Luft aber mit seinem Wert (TRAINER_AIR),
+ * nicht mit dem des Rads auf der Karte. Beides wird hier ausgeglichen, sonst bremst er um so mehr zu stark, je schneller man tritt.
  */
 export function gearGrade(grade: number, gear: number, own: number, speed: number, mass: number) {
   const r = RATIOS[gear - 1] / own, sin = Math.sin(Math.atan(grade / 100));
-  const s = r * (sin + CRR) - CRR + AIR * speed * speed * (r ** 3 - 1) / (mass * G);
+  const s = r * (sin + CRR) - CRR + (AIR * r ** 3 - TRAINER_AIR) * speed * speed / (mass * G);
   return Math.tan(Math.asin(Math.max(-.7, Math.min(.7, s)))) * 100;
 }
 
