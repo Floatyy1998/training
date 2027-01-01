@@ -46,7 +46,7 @@ export function liesTier(s: unknown): Begleittier | null {
 export const tierOk = (s: unknown): s is string => liesTier(s) !== null;
 /** Welches Modell und welche Farbe geladen wird */
 export function modell(t: Begleittier): { art: string; variante?: string } { if (t.art !== 'hund') return { art: t.art, variante: t.variante || undefined }; const [r, f] = t.variante.split('-'); return { art: 'hund_' + r, variante: f ?? RASSEN.find(x => x.id === r)?.farben[0].id }; }
-/** Bild des echten Modells für die Auswahl, erzeugt von scripts/tier-bilder.mjs */
+/** Bild des echten Modells für die Auswahl, erzeugt von scripts/welt/tier-bilder.mjs */
 export const tierbild = (t: Pick<Begleittier, 'art' | 'variante'>): string => { const m = modell({ ...t, band: '', name: '' }); return `models/tiere/bild/${m.art}${m.variante ? '-' + m.variante : ''}.webp`; };
 
 // ---------- Welches Tier kommt mit? ----------

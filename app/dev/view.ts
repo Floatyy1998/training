@@ -1,9 +1,9 @@
 // Werkstatt: zeigt Bauwerke mit denselben Materialien, demselben Himmel und Licht wie die 3D-Welt. Nur zum Entwickeln, gehört nicht zur fertigen Seite
 // Aufruf: /dev/?m=<Datei in dev ohne .ts>&n=<Name der Szene>&a=<Blickrichtung in Grad>&e=<Höhenwinkel>&d=<Abstand in m>&h=<Blickhöhe in m>&g=<Boden: paved, grass, sand, none>&p=1 (Mensch als Maßstab)
 import { BackSide, BoxGeometry, BufferAttribute, BufferGeometry, DirectionalLight, FogExp2, HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial, NeutralToneMapping, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, type Material } from 'three';
-import { look } from '../src/lib/worldlook';
-import { partMaterials } from '../src/lib/worldmats';
-import { kit, type Flat, type Kit } from '../src/lib/worldmesh';
+import { look } from '../src/welt/worldlook';
+import { partMaterials } from '../src/welt/worldmats';
+import { kit, type Flat, type Kit } from '../src/welt/worldmesh';
 
 type Made = void | { /** Halbe Größe in Metern, für den Abstand der Kamera */ r?: number; /** Höhe, auf die die Kamera schaut */ h?: number };
 const mods = import.meta.glob<{ scenes: Record<string, (k: Kit) => Made> }>('./*.ts'), q = new URLSearchParams(location.search), num = (k: string, d: number) => q.has(k) ? Number(q.get(k)) : d, info = document.getElementById('info')!;

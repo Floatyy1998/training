@@ -3,7 +3,7 @@
 // Wasserfeld: in der Maske der Kachel blau unter 128, samt den acht Feldern ringsum (die Maske ist rund ein Feld, 1 bis 1,9 m, breiter gemalt als das Ufer der Karte: So zählt Wasser ab etwa dem Ufer der Karte, der Deckstein der Kaimauer gerade nicht mehr).
 // Je Schicht: Boden (nicht ausgeschnitten), Uferstreifen und Böschungen (saum), Pflasterflächen (wegnetz), Straßen samt Strecke (net.sheets; Brücken zählen hier mit).
 //   node scripts/wasserfrei.ts [venedig:300,venedig:1500] [Stufe]     Grenze: Boden, Uferstreifen und Pflaster zusammen höchstens 1 % (was vom Rand der Maske übrig bleibt). Straßen werden nur genannt.
-import { kachel } from './welt-kachel.ts';
+import { kachel } from './welt/welt-kachel.ts';
 type M = { pos: Float32Array; idx: ArrayLike<number> };
 const orte = (process.argv[2] ?? 'venedig:300,venedig:1500').split(',').map(q => q.split(':')), st = +(process.argv[3] ?? 3); let schlecht = 0;
 for (const [id, at] of orte) { const k = await kachel(id, +at, st as 3), P = k.path, D = k.done as any, f = k.frame as any, h = D?.hole, N = 2 ** 14; if (!D || !h?.data) { console.log(`ok     ${id} ${at} m: kein Wasser in der Kachel`); continue; }

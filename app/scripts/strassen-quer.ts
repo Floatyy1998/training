@@ -6,7 +6,7 @@
 // stummel:  Straßenstücke, die im Freien mit harter Kante anfangen oder aufhören, ohne Haus, anderen Weg oder Tunnel. Wert: Abstand zur Strecke in m
 // Bricht mit Fehler ab, wenn es nichts zu prüfen gab oder etwas gefunden wurde
 import { readFileSync } from 'node:fs'; import { availableParallelism } from 'node:os'; import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { MATS, roads, type Sheet, type Way } from '../src/lib/worldroads.ts'; import { hang, hangHoehe } from '../src/lib/worldhang.ts'; import { site } from './strassen-daten.ts'; import type { Tier } from '../src/lib/worldtier.ts';
+import { MATS, roads, type Sheet, type Way } from '../src/welt/worldroads.ts'; import { hang, hangHoehe } from '../src/welt/worldhang.ts'; import { site } from './strassen-daten.ts'; import type { Tier } from '../src/welt/worldtier.ts';
 type Strecke = { id: string; name: string; len: number; sport: string; bei?: number[] }; type Fund = { at: number; wert: number };
 const ARTEN = ['schief', 'kehren', 'durch', 'fugen', 'stummel'] as const; type Art = typeof ARTEN[number]; const EINHEIT: Record<Art, string> = { schief: '%', kehren: '%', durch: 'cm', fugen: 'Grad', stummel: 'm daneben' };
 export type Ergebnis = { id: string; punkte: number; fein: number; reihen: number; enden: number; groesste: number; fehler: string[] } & Record<Art, Fund[]>;

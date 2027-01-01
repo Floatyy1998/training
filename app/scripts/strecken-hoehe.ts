@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { bodenVon } from './strassen-daten.ts';
 import { decode, type Track } from '../src/lib/geo.ts';
-import { folgeBoden, frameOf, pathOf, type Path } from '../src/lib/worldgeo.ts';
+import { folgeBoden, frameOf, pathOf, type Path } from '../src/welt/worldgeo.ts';
 const arg = (n: string) => { const i = process.argv.indexOf('--' + n); return i < 0 ? '' : process.argv[i + 1]; }, ab = +(arg('ab') || 4), nur = (arg('nur') || arg('profil')).split(',').filter(Boolean);
 const routes: { id: string; name: string; sport: string; len: number; pts: string }[] = JSON.parse(readFileSync(new URL('../src/lib/classics.json', import.meta.url), 'utf8')).filter((r: { id: string }) => !nur.length || nur.includes(r.id));
 /** Tiefpass über etwa 300 m, zweimal gemittelt */

@@ -1,0 +1,22 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { packe, packeAlles } from '../../src/welt/bc7.ts';
+const W4 = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
+/** Liest einen Block (Modus 6) zurück, streng nach der Beschreibung des Formats */
+function lies(b: Uint8Array, k = 0) { let v = 0n; for (let i = 15; i >= 0; i--) v = v << 8n | BigInt(b[k + i]); const n = (z: number) => { const r = Number(v & (1n << BigInt(z)) - 1n); v >>= BigInt(z); return r; };
+  assert.equal(n(7), 64, 'Modus 6'); const e = Array.from({ length: 8 }, () => n(7)), p = [n(1), n(1)], E = e.map((x, i) => x * 2 + p[i % 2]), o: number[] = []; for (let i = 0; i < 16; i++) { const t = W4[n(i ? 4 : 3)]; for (let q = 0; q < 4; q++) o.push(E[q * 2] * (64 - t) + E[q * 2 + 1] * t + 32 >> 6); } return o; }
+const block = (f: (i: number) => number[]) => Uint8Array.from({ length: 64 }, (_, i) => f(i >> 2)[i & 3]);
+const fehler = (a: ArrayLike<number>, b: ArrayLike<number>) => { let m = 0; for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - b[i])); return m; };
+
+test('BC7: einfarbige Blöcke stimmen auf eine Stufe genau', () => { for (const c of [[0, 0, 0, 255], [255, 255, 255, 255], [200, 17, 90, 255], [128, 128, 255, 255], [10, 20, 30, 0], [90, 91, 92, 131]]) { const px = block(() => c); assert.ok(fehler(lies(packe(px, 4, 4)), px) <= 1, String(c)); } });
+test('BC7: Verläufe in jeder Richtung bleiben nah am Bild', () => { const px = [block(i => [i * 8 + 40, 200 - i * 6, 90, 255]), block(i => [255 - i * 17, i * 17, 0, 255]), block(i => [60, 80, 100, i * 17]), block(i => [i < 8 ? 20 : 220, i < 8 ? 40 : 210, i < 8 ? 60 : 200, 255])]; for (const q of px) assert.ok(fehler(lies(packe(q, 4, 4)), q) <= 6); });
+test('BC7: volle Deckkraft bleibt voll', () => { const px = Uint8Array.from({ length: 64 * 64 * 4 }, (_, i) => i % 4 === 3 ? 255 : (i * 7919) % 256), g = packe(px, 64, 64); for (let k = 0; k < g.length; k += 16) assert.ok(lies(g, k).every((v, i) => i % 4 !== 3 || v === 255)); });
+test('BC7: alle Verkleinerungen bis 1 × 1 mit richtiger Größe', () => { const s = packeAlles(new Uint8Array(64 * 16 * 4).fill(120), 64, 16, true); assert.deepEqual(s.map(q => [q.width, q.height, q.data.length]), [[64, 16, 1024], [32, 8, 256], [16, 4, 64], [8, 2, 32], [4, 1, 16], [2, 1, 16], [1, 1, 16]]); });
+test('BC7: Kanten, die keine Zweierpotenz sind: jede Verkleinerung hat ganze Blöcke, der Rand bleibt richtig', () => { const px = new Uint8Array(24 * 20 * 4); for (let i = 0; i < px.length; i += 4) px.set((i / 4) % 24 < 12 ? [200, 20, 20, 255] : [20, 20, 200, 255], i); const s = packeAlles(px, 24, 20, false);
+  assert.deepEqual(s.map(q => [q.width, q.height, q.data.length]), [[24, 20, 480], [12, 10, 144], [6, 5, 64], [3, 2, 16], [1, 1, 16]]); /* 12 × 10: links rot, rechts blau, auch in der angefangenen Zeile */
+  for (let by = 0; by < 3; by++) { assert.ok(fehler(lies(s[1].data, by * 48).slice(0, 4), [200, 20, 20, 255]) <= 1); assert.ok(fehler(lies(s[1].data, by * 48 + 32).slice(0, 4), [20, 20, 200, 255]) <= 1); } });
+test('Ohne Packen wird ein leeres Bild zu einem gewöhnlichen', async () => { const { Bildlader, gleich } = await import('../../src/welt/bildlader.ts'), { Texture } = await import('three'); const t = new Bildlader().leer(), k = t.clone(), q = new Texture({ width: 8, height: 8 } as never);
+  gleich(t, q); gleich(k, t); for (const x of [t, k]) { assert.ok(!(x as unknown as { isCompressedTexture: boolean }).isCompressedTexture, 'gilt noch als gepackt'); assert.equal((x.image as { width: number }).width, 8); assert.ok(x.version > 0); } });
+test('Eilig geladene Bilder bleiben ungepackt, Kopien und Freigegebenes werden richtig vorgemerkt', async () => { const { Packbild } = await import('../../src/welt/bildlader.ts'), { Texture, RGBA_BPTC_Format, RGBAFormat } = await import('three');
+  const t = new Packbild(), r = { url: 'x.webp', farbe: true, um: true, flach: false }; t.offenes(new Texture({ width: 8, height: 8 } as never)); t.spaeter(r); const k = t.clone(); assert.equal(k.source, t.source); assert.equal(k.format, RGBAFormat); assert.equal(k.flipY, true);
+  const s = packeAlles(new Uint8Array(256).fill(200), 8, 8, true); for (const x of [t, k]) x.fuelle(s, r); for (const x of [t, k]) { assert.ok(x.isCompressedTexture); assert.equal(x.format, RGBA_BPTC_Format); assert.equal(x.flipY, false); assert.equal(x.generateMipmaps, false); assert.equal((x.image as { width: number }).width, 8); }
+  t.dispose(); assert.ok(t.weg); assert.ok(!k.weg); });

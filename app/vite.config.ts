@@ -4,14 +4,14 @@ import { dirname, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
-import { fassung as weltFassung, welt } from './scripts/welt-dateien.mjs';
+import { fassung as weltFassung, welt } from './scripts/welt/welt-dateien.mjs';
 
-/** Packt die Modelle im fertigen Bau zusammen (Bausätze werden viermal kleiner). Der Webserver packt nur Text von selbst. Die Seite packt sie wieder aus: src/lib/entpacken.ts */
+/** Packt die Modelle im fertigen Bau zusammen (Bausätze werden viermal kleiner). Der Webserver packt nur Text von selbst. Die Seite packt sie wieder aus: src/welt/entpacken.ts */
 const modellePacken = (): Plugin => { let ziel = ''; return { name: 'modelle-packen', apply: 'build', configResolved: c => { ziel = resolve(c.root, c.build.outDir, 'models'); }, closeBundle: () => {
   if (existsSync(ziel)) for (const f of readdirSync(ziel, { recursive: true, encoding: 'utf8' })) { if (!/\.(glb|bin)$/.test(f)) continue; const p = resolve(ziel, f), roh = readFileSync(p); if (roh[0] === 0x1f && roh[1] === 0x8b) continue; const klein = gzipSync(roh, { level: 9 }); if (klein.length < roh.length * .95) writeFileSync(p, klein); } } }; };
 
-/** Modelle und Bilder der 3D-Welt bekommen Adressen mit Prüfsumme (src/lib/adresse.ts): /fest/models/bau/alpen_c.1a2b3c4d.webp darf der Browser für immer behalten, siehe firebase.json.
- * Im Bauordner sind das zweite Namen derselben Dateien (harte Verknüpfung), scripts/bilder-klein.mjs verkleinert also beide zugleich. FASSUNG hochzählen, wenn sich das Packen oder Verkleinern ändert */
+/** Modelle und Bilder der 3D-Welt bekommen Adressen mit Prüfsumme (src/welt/adresse.ts): /fest/models/bau/alpen_c.1a2b3c4d.webp darf der Browser für immer behalten, siehe firebase.json.
+ * Im Bauordner sind das zweite Namen derselben Dateien (harte Verknüpfung), scripts/bau/bilder-klein.mjs verkleinert also beide zugleich. FASSUNG hochzählen, wenn sich das Packen oder Verkleinern ändert */
 const FASSUNG = '1', festeAdressen = (fern: boolean): Plugin => { let quelle = '', ziel = '', bau = false; const summen = new Map<string, string>(); return { name: 'feste-adressen',
   configResolved: c => { quelle = c.publicDir; ziel = resolve(c.root, c.build.outDir); bau = c.command === 'build'; },
   transform(_, id) { if (!bau || fern /* eigener Server: die Fassung steckt schon im Ordnernamen */ || !/[\\/]festliste\.ts$/.test(id)) return; const zeilen: string[] = [];
@@ -20,7 +20,7 @@ const FASSUNG = '1', festeAdressen = (fern: boolean): Plugin => { let quelle = '
   closeBundle: { order: 'post', sequential: true, handler() { if (!bau) return; for (const [rel, s] of summen) { const von = resolve(ziel, rel), nach = resolve(ziel, 'fest', rel.replace(/(\.\w+)$/, `.${s}$1`)); if (!existsSync(von) || existsSync(nach)) continue; mkdirSync(dirname(nach), { recursive: true }); linkSync(von, nach); } } },
   configurePreviewServer: s => { s.middlewares.use((q, r, weiter) => { if (/^\/(fest|assets)\//.test(q.url ?? '')) { const w = r.writeHead.bind(r) as (...a: unknown[]) => typeof r; r.writeHead = ((code: number, ...rest: unknown[]) => { const h = rest.pop(); return w(code, ...rest, code < 300 ? { ...h as object, 'Cache-Control': 'public, max-age=31536000, immutable' } : h); }) as typeof r.writeHead; } weiter(); }); } }; };
 
-/** Liegen Modelle und Bilder auf einem eigenen Server (VITE_WELT_BASIS, siehe src/lib/weltquelle.ts), bekommt die App hier die Fassung, und scripts/welt-paket.mjs legt nach dem Bau genau diesen Ordner an */
+/** Liegen Modelle und Bilder auf einem eigenen Server (VITE_WELT_BASIS, siehe src/welt/weltquelle.ts), bekommt die App hier die Fassung, und scripts/bau/welt-paket.mjs legt nach dem Bau genau diesen Ordner an */
 /** Ohne Angabe nimmt ein Bau die Dateien der Live-Seite (welt-live.json): Ein frischer Git-Stand hat die 3D-Dateien nicht, die App bliebe sonst ohne Welt. WELT_LOKAL=1 baut wie früher mit den Dateien aus public/.
  * Nach jedem neuen Paket auf dem Server die Fassung in welt-live.json nachtragen */
 const weltFern = (mode: string, bau: boolean): { fern: boolean; plugin: Plugin | false } => {

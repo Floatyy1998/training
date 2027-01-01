@@ -11,7 +11,7 @@
 #   lateinamerika_boca      La Boca in Buenos Aires: Häuser aus bunt gestrichenem Wellblech
 #   lateinamerika_mexiko    mexikanische Altstadt: Flachdach hinter heller Brüstung, Rahmen aus Werkstein (cantera), gerade Eisengitter und Balkone
 #   lateinamerika_brasil    brasilianische Altstadt (Salvador, Santa Teresa, Paraty): Segmentbögen in breiten weißen Rahmen, weiße Eckpfeiler, Pastellfarben
-# Welche Spielart wo: lateinamerika ist die Vorgabe der Region, die übrigen Regeln (Gebiete und Höhen) stehen in src/lib/worldkitwahl.ts.
+# Welche Spielart wo: lateinamerika ist die Vorgabe der Region, die übrigen Regeln (Gebiete und Höhen) stehen in src/welt/worldkitwahl.ts.
 # Aufruf: blender -b --factory-startup -P lateinamerika.py -- <Texturensammlung> <Ausgabeordner> [Vorschaubild.png]
 # RAMPE_TEIL=neu|alt|mx: nur einen der drei Backläufe. RAMPE_PROBE=1: nur die rohen Teile rendern (ohne Backen), RAMPE_NUR=name,name: nur diese Teile.
 # RAMPE_CPU=1: auf dem Prozessor backen (schneller, wenn die Grafikkarte von vielen Läufen zugleich belegt ist)

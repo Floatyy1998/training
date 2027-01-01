@@ -158,7 +158,7 @@ def _strip_erde(g, cd, B, T, H):
 
 X.BAU.update(balkon=balkon, gefaess=gefaess, hauspflanze=hauspflanze)
 
-# ---------------------------------------------------------------- Maße und Farben. Namen wie HAUSPFLANZEN in src/lib/hauspflanzen.ts
+# ---------------------------------------------------------------- Maße und Farben. Namen wie HAUSPFLANZEN in src/welt/hauspflanzen.ts
 _k = dict(nurast=1, grob=1, ppm=800)
 _ger = dict(_k, bau='balkon', B=.27, H=.31, blatt='pelargonie', bl=.062, nb=64, col=(.13, .23, .05), bluete='dolde', unten=.52, nd=5, br=.036)
 _pet = dict(_k, bau='balkon', B=.24, H=.22, blatt='oval', bl=.042, nb=130, col=(.13, .24, .05), bluete='trichter', unten=.16, nd=17, br=.03)

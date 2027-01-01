@@ -2,9 +2,9 @@
 // Aufruf: /dev/begleiter.html?tier=hund.labrador-gelb &sport=run|bike &v=<m/s> &weg=gerade|kurve|hang|ab|gasse &t=<Sekunden Vorlauf> &pause=<danach so lange stehen> &paar=1 (zweite Person mit Hund daneben)
 //   &cam=hinten|seite|vorn|schraeg|hand|tier|oben &weit=<m> &hoch=<m> &stufe=0..3 &band=<Farbe> &wiese=1 &spiel=1 (Kamera wie in der Welt: 48 Grad, schaut 20 m voraus) &hebe=.13 (Bild wie dort nach oben geschoben) &info=1. Viele Bilder: window.__zeig(...)
 import { Vector3 } from 'three';
-import { begleiter, belegt, wegAuf, type Begleiter, type Lage } from '../src/lib/begleiter';
-import { figure } from '../src/lib/avatar';
-import type { Tier as Stufe } from '../src/lib/worldtier';
+import { begleiter, belegt, wegAuf, type Begleiter, type Lage } from '../src/welt/tiere/begleiter';
+import { figure } from '../src/welt/avatar';
+import type { Tier as Stufe } from '../src/welt/worldtier';
 import { seite, warte, type Ort } from './tierstudio';
 
 const LANG = 900, SCHRITT = .5;

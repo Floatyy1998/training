@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && node scripts/lizenztexte.mjs && vite build && node scripts/bilder-klein.mjs dist && node scripts/welt-paket.mjs",
+    "build": "tsc --noEmit && node scripts/bau/lizenztexte.mjs && vite build && node scripts/bau/bilder-klein.mjs dist && node scripts/bau/welt-paket.mjs",
     "preview": "vite preview",
-    "test": "node --test tests/*.test.ts",
+    "test": "node --test tests/*.test.ts tests/welt/*.test.ts",
     "deploy": "npm run build && firebase deploy"
   },
   "dependencies": {

@@ -2,7 +2,7 @@
 #   blender -b --factory-startup --threads 3 -P scripts/blender/klein.py -- [atlas] [teile]
 # Schreibt public/models/klein: klein.json, klein.bin (Formen in drei Stufen) und klein_c/n(_k).webp (ein Atlas mit 24 Stoffen für alle Teile und alle Gegenden).
 # Die Formen sind keine festen Netze: Jede Ecke ist eine Summe aus halber Länge X, halber Tiefe Y, Wandhöhe H, Dachanstieg YS (= Y mal Neigung S) und festen Metern.
-# So passt src/lib/worldklein.ts jedes Teil auf seinen Umriss, ohne dass Türen, Pfosten oder Bänke gezerrt werden. Schatten in den Ecken (AO) rechnet dieses Skript je Ecke.
+# So passt src/welt/worldklein.ts jedes Teil auf seinen Umriss, ohne dass Türen, Pfosten oder Bänke gezerrt werden. Schatten in den Ecken (AO) rechnet dieses Skript je Ecke.
 # Fotos: gemeinsame Kacheln der App, alle CC0 (Quellen in public/models/klein/quellen.txt)
 import bpy, sys, os, json, math, random
 import numpy as np

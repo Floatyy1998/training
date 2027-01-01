@@ -1,5 +1,5 @@
 # Die einzelnen Straßenmöbel, siehe moebel.py. Jede Funktion bekommt fein (nahe Fassung oder einfache für weit weg) und gibt ein Stueck zurück.
-# Ursprung: Mitte der Standfläche. Vorn (zur Straße) ist -y. Maße müssen zu MASS in src/lib/strassenmoebel.ts passen.
+# Ursprung: Mitte der Standfläche. Vorn (zur Straße) ist -y. Maße müssen zu MASS in src/welt/strassenmoebel.ts passen.
 from moebel_lib import *
 
 def laterne_alt(fein):

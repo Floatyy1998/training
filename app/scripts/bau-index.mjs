@@ -1,7 +1,7 @@
 // Verzeichnis der Fassaden-Bausätze: node scripts/bau-index.mjs. Nach jedem neuen Bausatz einmal laufen lassen, dann kennt ihn die Welt.
-// Steht für die Gegend noch keine Regel in src/lib/worldkitwahl.ts, dort eine Zeile ergänzen
+// Steht für die Gegend noch keine Regel in src/welt/worldkitwahl.ts, dort eine Zeile ergänzen
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { stoffVon } from '../src/lib/worldangaben.ts';
+import { stoffVon } from '../src/welt/worldangaben.ts';
 const D = new URL('../public/models/bau/', import.meta.url), hat = f => !!f && existsSync(new URL(f, D)), kb = l => Math.round([...new Set(l)].filter(hat).reduce((s, f) => s + statSync(new URL(f, D)).size, 0) / 1024);
 const kits = {}, fehlt = [];
 for (const f of readdirSync(D).filter(f => f.endsWith('.json') && f !== 'index.json' && !f.startsWith('probe')).sort()) {

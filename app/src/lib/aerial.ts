@@ -1,8 +1,8 @@
 // Scharfe Luftbilder für die 3D-Welt: welche offenen Dienste es wo gibt, in welcher Reihenfolge sie versucht werden
 // und wie daraus scharfe Bodenstücke entlang der Strecke werden. Braucht kein DOM und läuft so auch im Worker.
-// Geprüft am 27.12.2026 mit echten Kachel-Anfragen (Status, CORS, Bildinhalt, Zeit), Prüfskript: scripts/luftbild-check.mjs
+// Geprüft am 27.12.2026 mit echten Kachel-Anfragen (Status, CORS, Bildinhalt, Zeit), Prüfskript: scripts/checks/luftbild-check.mjs
 import { inside, REGIONS, wms, type Box, type Region } from './imagery.ts';
-import type { Tier } from './worldtier.ts';
+import type { Tier } from '../welt/worldtier.ts';
 
 /** Ein Dienst. res: Meter je Bildpunkt am Boden, slow: rechnet jedes Bild frisch, doubt: Nutzung nicht sicher erlaubt, bleibt deshalb aus */
 export type Source = Region & { land: string; res: number; lic: string; link: string; slow?: boolean; doubt?: string };

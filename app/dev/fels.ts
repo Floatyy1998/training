@@ -4,10 +4,10 @@
 import '../src/styles.css';
 import { createElement as h } from 'react';
 import { createRoot } from 'react-dom/client';
-import World from '../src/components/World';
+import World from '../src/components/welt/World';
 import classics from '../src/lib/classics.json';
 import { decode, haversine, type Track } from '../src/lib/geo';
-import { ENGEN, felsArt } from '../src/lib/worldfels';
+import { ENGEN, felsArt } from '../src/welt/worldfels';
 
 type Ort = { name: string; strecke?: string; /** Breite, Länge */ weg?: [number, number][] };
 const ORTE: Record<string, Ort> = {

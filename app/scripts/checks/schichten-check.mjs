@@ -1,0 +1,19 @@
+// Steht im fertigen Bau jede Schicht der Welt, die beim Entwickeln steht? Der Bau packt .glb und .bin mit gzip, der Entwicklungsserver nicht: Ein Lader, der nicht entpackt, fällt nur im Bau auf.
+// Zählen:      node scripts/checks/schichten-check.mjs <strecke:stufe:meter,…> <Adresse> [Bilderordner]      (höchstens 3 Stellen je Lauf, läuft durch die Bilderschlange) > lauf.log
+// Vergleichen: node scripts/checks/schichten-check.mjs vergleich <bau.log> <werkstatt.log>                   FALSCH, wenn eine Schicht im Bau 0 ist und in der Werkstatt nicht
+import { readFileSync } from 'node:fs';
+const [liste, url, ordner] = process.argv.slice(2);
+if (liste === 'vergleich') { const lies = f => new Map(readFileSync(f, 'utf8').split(/\r?\n/).filter(z => z.startsWith('SCHICHT ')).map(z => { const [, ort, rest] = /^SCHICHT (\S+) (.*)$/.exec(z); return [ort, JSON.parse(rest)]; })), bau = lies(url), werk = lies(ordner); let falsch = 0;
+  for (const [ort, b] of bau) { const w = werk.get(ort); if (!w) { console.log('ohne Gegenstück', ort); continue; } for (const k of Object.keys(w)) { const leer = !b[k] && w[k] > 0; if (leer) falsch++; console.log(leer ? 'FALSCH' : 'ok    ', ort.padEnd(22), k.padEnd(12), 'Bau', String(b[k] ?? '-').padStart(6), ' Werkstatt', String(w[k]).padStart(6)); } }
+  console.log(falsch ? `${falsch} Schichten fehlen im Bau` : 'Keine Schicht fehlt im Bau'); process.exit(falsch ? 1 : 0); }
+const { chromium } = await import('playwright-core'), { bildplatz } = await import('../schlange.mjs'), { mock } = await import('../mock.mjs');
+if (liste.split(',').length > 3) { console.log('Höchstens 3 Stellen je Lauf'); process.exit(2); }
+await bildplatz(3000000); console.log('Platz', new Date().toLocaleTimeString());
+const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+try { for (const fall of liste.split(',')) { const [route, stufe, at] = fall.split(':'), c = await b.newContext({ viewport: { width: 1600, height: 900 } }); try { await c.addInitScript(mock, 'bike'); await c.addInitScript(v => { localStorage.setItem('welt.grafik', v); /* Prüfung der gepackten Bilder auch im fertigen Bau */ localStorage.setItem('welt.pruefe', '1'); }, stufe); const p = await c.newPage(), warn = []; p.on('console', m => { const t = m.text(); if (/Packbild|Bodenbild|Straßenmöbel/.test(t) ? warn.length < 60 : (m.type() === 'warning' || m.type() === 'error') && warn.length < 14) warn.push(m.type() + ': ' + t.slice(0, 260)); }); await p.routeWebSocket(/:41\d\d/, () => { }); p.setDefaultTimeout(60000);
+    await p.goto(`${url}/fahren?strecke=c.${route}`); await p.getByRole('button', { name: 'Vorführung starten' }).click(); await p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Welt' }).click(); await p.locator('.world[data-ready]').waitFor({ timeout: 90000 }); const m = p.locator('.world .mapbox'); await m.evaluate((e, at) => { e.dataset.at = at; }, at);
+    await p.waitForTimeout(2000); for (let i = 0; i < 80 && !(await m.evaluate(e => +e.dataset.tiles > 0 && !e.dataset.offen)); i++) await p.waitForTimeout(500); await p.waitForTimeout(7000);
+    console.log(`SCHICHT ${route}:${stufe}:${at} ${await m.evaluate(e => e.dataset.schichten ?? '{}')}`); console.log(`  offen: "${await m.evaluate(e => e.dataset.offen ?? '')}", Dreiecke ${await m.evaluate(e => e.dataset.tris)}, leben ${String(await m.evaluate(e => e.dataset.leben)).slice(0, 400)}`); for (const w of warn) console.log('  Konsole', w);
+    if (ordner) { await p.screenshot({ path: `${ordner}/${route}-${at}-t${stufe}.jpg`, type: 'jpeg', quality: 90 }); console.log('  Bild', `${ordner}/${route}-${at}-t${stufe}.jpg`); } }
+  catch (e) { console.log('FALSCH', fall, String(e.message).slice(0, 300)); } finally { await c.close().catch(() => { }); } } } finally { await b.close(); }
+process.exit(0);

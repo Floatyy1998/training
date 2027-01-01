@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { bodenVon } from './strassen-daten.ts';
 import { ascent, decode, interp, length, type Track } from '../src/lib/geo.ts';
-import { folgeBoden, frameOf, pathOf } from '../src/lib/worldgeo.ts';
+import { folgeBoden, frameOf, pathOf } from '../src/welt/worldgeo.ts';
 const [, , aus, nur] = process.argv, alle = JSON.parse(readFileSync(new URL('../src/lib/classics.json', import.meta.url), 'utf8')).filter((r: { id: string }) => !nur || nur.split(',').includes(r.id));
 const out: Record<string, number[]> = {}, zeile: string[] = [];
 for (const r of alle) {

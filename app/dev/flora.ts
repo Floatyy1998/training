@@ -4,14 +4,14 @@
 //   &haus=<Art,Art,…> (Pflanzen an Häusern vor einer Wand; Kasten mit Länge: kasten_rot:1.2) &hlod=1 (nur das grobe Netz) mit gap, dist, blick, h
 //   &sky=<klar|gold|bedeckt|hoch>&saz=<Sonnenrichtung in Grad>&ort=<stadt: Bäume wie an Straßen>&x,z,h,a,e,f (Kamera von Hand: Ort, Augenhöhe, Blickrichtung, Neigung, Bildwinkel)
 import { BufferAttribute, Color, DirectionalLight, FogExp2, HemisphereLight, Mesh, MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, SRGBColorSpace, TextureLoader, Vector3, WebGLRenderer, WebGLRenderTarget } from 'three';
-import { CLOCK } from '../src/lib/worldlook';
-import { photoTone } from '../src/lib/worldpost';
-import { sky as loadSky, type SkyKind } from '../src/lib/worldsky';
-import { ART, ARTEN, FLORA_TIERS, SPOT, floraMix, forest, type Share } from '../src/lib/flora';
-import { hauspflanzen, HAUSPFLANZEN_STUFEN } from '../src/lib/hauspflanzenbild';
-import { HAUSPFLANZEN } from '../src/lib/hauspflanzen';
-import type { Tier } from '../src/lib/worldtier';
-import { packenAn } from '../src/lib/bildlader';
+import { CLOCK } from '../src/welt/worldlook';
+import { photoTone } from '../src/welt/worldpost';
+import { sky as loadSky, type SkyKind } from '../src/welt/worldsky';
+import { ART, ARTEN, FLORA_TIERS, SPOT, floraMix, forest, type Share } from '../src/welt/flora';
+import { hauspflanzen, HAUSPFLANZEN_STUFEN } from '../src/welt/hauspflanzenbild';
+import { HAUSPFLANZEN } from '../src/welt/hauspflanzen';
+import type { Tier } from '../src/welt/worldtier';
+import { packenAn } from '../src/welt/bildlader';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => q.has(k) ? Number(q.get(k)) : d, info = document.getElementById('info')!;
 const W = window as unknown as { __ready?: boolean; __error?: string; __stats?: unknown };

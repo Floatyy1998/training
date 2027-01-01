@@ -6,7 +6,7 @@ import { useStore } from '../lib/store';
 import { Avatar, Note, Seg } from '../components/ui';
 import { Num } from '../components/Num';
 // Die Figur braucht die 3D-Bibliothek, also erst laden, wenn die Seite offen ist
-const LookPicker = lazy(() => import('../components/LookPicker'));
+const LookPicker = lazy(() => import('../components/welt/LookPicker'));
 export function SettingsPage() {
   const a = useStore(account), s = useStore(session).settings, [err, setErr] = useState(''), [name, setName] = useState(a.profile?.name ?? ''), [bio, setBio] = useState(a.profile?.bio ?? ''), [ok, setOk] = useState(false), [pw, setPw] = useState(''), [kill, setKill] = useState(false), [busy, setBusy] = useState(false);
   const set = (p: Partial<Settings>) => { setErr(''); account.saveSettings(p).catch(e => setErr(failText(e))); };

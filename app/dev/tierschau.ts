@@ -2,8 +2,8 @@
 // Aufruf: /dev/tierschau.html?ids=hund_labrador,lama:weiss &z=Stehen|Sitzen|Liegen|Schnuppern &v=<m/s> &t=<Sekunden> &stufe=0..3 &a=<Grad um das Tier> &hoch=<Grad> &breit=<m Bildausschnitt> &auf=kopf|ganz &sil=1 (schwarzer Umriss)
 //   &film=<Bilder>: mehrere Augenblicke eines Schritts nebeneinander (nur eine Art) &band=<Farbe ohne #> &nackt=1 ohne Zubehör &info=1 Zahlen im Bild. Viele Bilder nacheinander: window.__zeig('<Abfrage>'), siehe tierstudio.ts
 import { Mesh, MeshBasicMaterial, Vector3, type Object3D } from 'three';
-import { ladeTier, type Tier, type Zustand } from '../src/lib/tiere';
-import type { Tier as Stufe } from '../src/lib/worldtier';
+import { ladeTier, type Tier, type Zustand } from '../src/welt/tiere/tiere';
+import type { Tier as Stufe } from '../src/welt/worldtier';
 import { seite, warte } from './tierstudio';
 
 seite(s => async q => {

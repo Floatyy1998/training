@@ -33,7 +33,7 @@ def stoffe(M):
 FUSS = 2.5  # Kachelbreite des Schuttfußes; davon hängt sein durchsichtiger Rand ab
 
 
-# ---------- Quaderwerk: dieselbe Rechnung wie markH/markB in src/lib/worldmark.ts, nur gemeinsam ändern ----------
+# ---------- Quaderwerk: dieselbe Rechnung wie markH/markB in src/welt/worldmark.ts, nur gemeinsam ändern ----------
 def wurf(a, b):
     h = (a * 374761393 + b * 668265263) & 0xffffffff
     h = ((h ^ (h >> 13)) * 1274126177) & 0xffffffff

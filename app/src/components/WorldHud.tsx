@@ -4,8 +4,8 @@ import type { Track } from '../lib/geo';
 import { gradeColor, hrZones, zoneAt, zoneColor } from '../lib/metrics';
 import { session } from '../lib/session';
 import { useStore } from '../lib/store';
-import { aheadOf, frameOf, pathOf } from '../lib/worldgeo';
-import type { Rider } from './World';
+import { aheadOf, frameOf, pathOf } from '../welt/worldgeo';
+import type { Rider } from './welt/World';
 
 /** Was in der 3D-Welt direkt im Bild steht. v in m/s */
 export type Hud = { sport: 'bike' | 'run'; w: number | null; target: number | null; v: number; cad?: number | null; hr: number | null; grade: number; gear: number | null; steps?: number; kcal?: number; /** kurzer Zusatz unter der großen Zahl, beim Zuschauen etwa Pause */ note?: string; plan?: { name: string; rest: number; left: number; note: string } | null };

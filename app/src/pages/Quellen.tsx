@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { credited, SOURCES } from '../lib/aerial';
-import { weltdatei } from '../lib/weltquelle';
+import { weltdatei } from '../welt/weltquelle';
 import data from '../lib/quellen.json';
 
 const A = ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>;

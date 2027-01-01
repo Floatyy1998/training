@@ -118,7 +118,7 @@ def licht(places, reiser, H, extra=(), dicht=1.):
     for c, a, u, t in zip(places, ao, au, np.sort(tr, 1)): c['ao'] = float(a); c['aus'] = Vector(u.tolist()); c['offen'] = float(t[-3])  # offen: so frei liegt die drittbeste Blickrichtung
     return (frei(X) * _W).sum(1) / _W.sum() if len(X) else []
 
-# ---------------------------------------------------------------- Entfalten (dieselbe Rechnung macht src/lib/flora.ts im Browser)
+# ---------------------------------------------------------------- Entfalten (dieselbe Rechnung macht src/welt/flora.ts im Browser)
 def entfalten(places, reiser, karten, lod, mix=.8):
     """Netz der Blätter. lod 0: Zweigkarten, 1: je Reis eine Karte. karten: Name → Karte im passenden Bild"""
     g = G.Geo()

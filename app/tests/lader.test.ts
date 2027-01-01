@@ -1,5 +1,5 @@
 // Der fertige Bau packt jede .glb und .bin unter models/ mit gzip (vite.config.ts, "modelle-packen"), der Entwicklungsserver nicht. Ein Lader, der nicht entpackt, fällt deshalb nur im Bau auf:
-// Dort fehlten einmal alle Straßenmöbel. Diese Prüfung liest den Quelltext und findet jeden Lader, der den gemeinsamen Weg (src/lib/entpacken.ts) auslässt
+// Dort fehlten einmal alle Straßenmöbel. Diese Prüfung liest den Quelltext und findet jeden Lader, der den gemeinsamen Weg (src/welt/entpacken.ts) auslässt
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs'; import { dirname, join, resolve } from 'node:path';
 
@@ -11,7 +11,7 @@ const bindetEin = (f: string) => [...text.get(f)!.matchAll(/(?:from|import\()\s*
 
 test('Wer eine .bin oder .glb von Hand holt, entpackt sie', () => {
   const ohne = alle.filter(f => { const s = text.get(f)!; return /\.(bin|glb)['"`]/.test(s) && /\.arrayBuffer\(\)/.test(s) && !/\bentpacke\b/.test(s); }).map(kurz);
-  assert.deepEqual(ohne, [], 'holt Modelldateien als Bytes, ohne entpacke() aus src/lib/entpacken.ts zu rufen');
+  assert.deepEqual(ohne, [], 'holt Modelldateien als Bytes, ohne entpacke() aus src/welt/entpacken.ts zu rufen');
 });
 
 test('Jede Oberfläche, die Modelle über GLTFLoader lädt, schaltet vorher das Entpacken ein', () => {

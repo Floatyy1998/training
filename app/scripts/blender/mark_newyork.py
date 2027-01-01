@@ -1,6 +1,6 @@
 # New York: High Line (Stahlviadukt mit Beeten, Gleisen und Bänken, die Strecke läuft oben), Vessel, Türme der Hudson Yards, Empire State Building, rote Stufen und One Times Square.
 # Alle Modelle genordet: x Ost, y Nord, z oben, Meter. Umrisse und Höhen aus der Karte (OpenStreetMap, ODbL) in mark_newyork.json, erzeugt von S/nyrio/daten.mts.
-# Kacheln ny_* aus S/nyrio/kacheln.mjs (eigene Zeichnung, CC0). Tafeln und Pflanzen setzt src/lib/worldnewyork.ts dazu. Keine echten Firmenzeichen.
+# Kacheln ny_* aus S/nyrio/kacheln.mjs (eigene Zeichnung, CC0). Tafeln und Pflanzen setzt src/welt/worldnewyork.ts dazu. Keine echten Firmenzeichen.
 # Aufruf: blender -b --factory-startup -P mark_newyork.py -- <Texturensammlung> <Ausgabeordner> <funktion,…>
 import json, math, os, sys
 

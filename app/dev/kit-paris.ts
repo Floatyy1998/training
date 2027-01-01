@@ -2,9 +2,9 @@
 // Aufruf: /dev/kit-paris.html?s=<Blick: nah (4 m), zehn (10 m), hoch, breit, boulevard, ecke, platz, gasse, alt, brique, dach, oben>&t=<Grafikstufe 0 bis 3>&sch=0 (ohne Schatten)&p=1 (Figur als Maßstab)&pfad=<anderer Ordner der Bausatzdateien>
 // Eigener Blick: &x=&y=&z= (Auge) und &tx=&ty=&tz= (Ziel), &f= (Bildwinkel). Regeln nur für dieses Bild: &r={"dach":{"neigung":20}} (gilt für alle drei Spielarten), &alle=<Bausatz> stellt alle Blöcke mit einer Spielart auf
 import { BackSide, BoxGeometry, DirectionalLight, FogExp2, HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial, NeutralToneMapping, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer } from 'three';
-import { look } from '../src/lib/worldlook';
-import { baueAlle, ladeKit, plan, stufeFuer, type Haus, type Kit } from '../src/lib/worldkit';
-import type { Tier } from '../src/lib/worldtier';
+import { look } from '../src/welt/worldlook';
+import { baueAlle, ladeKit, plan, stufeFuer, type Haus, type Kit } from '../src/welt/worldkit';
+import type { Tier } from '../src/welt/worldtier';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => q.has(k) ? Number(q.get(k)) : d, info = document.getElementById('info')!;
 const W = window as unknown as { __ready?: boolean; __error?: string; __zahlen?: unknown };

@@ -1,5 +1,5 @@
 // Weg und Baugrund der Wahrzeichen: Höhen vorher, jetzt, Höhe des Grunds und steile Stellen. node scripts/strecken-grund.ts <strecke> …
-import { readFileSync } from 'node:fs'; import { decode } from '../src/lib/geo.ts'; import { folgeBoden, frameOf, pathOf } from '../src/lib/worldgeo.ts'; import { grundHoehen, gruendeAn, wegEbnen, ebnen } from '../src/lib/worldgrund.ts'; import { bodenVon } from './strassen-daten.ts';
+import { readFileSync } from 'node:fs'; import { decode } from '../src/lib/geo.ts'; import { folgeBoden, frameOf, pathOf } from '../src/welt/worldgeo.ts'; import { grundHoehen, gruendeAn, wegEbnen, ebnen } from '../src/welt/worldgrund.ts'; import { bodenVon } from './strassen-daten.ts';
 const alle = JSON.parse(readFileSync('src/lib/classics.json', 'utf8')), reg = JSON.parse(readFileSync('public/models/mark/index.json', 'utf8'));
 for (const id of process.argv.slice(2)) { const r = alle.find((q: any) => q.id === id), t = decode(r.pts), f = frameOf(t), mk = () => pathOf(t, f), alt = mk(), neu = mk(), roh = await bodenVon(alt, f), l = await gruendeAn(neu, f, async () => reg); if (!roh) { console.log(id, 'keine Höhen'); continue; }
   folgeBoden(alt, roh, r.sport === 'bike'); const h = grundHoehen(l, neu, Float64Array.from(roh)); folgeBoden(neu, h, r.sport === 'bike'); wegEbnen(l, neu, h);

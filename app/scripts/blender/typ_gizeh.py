@@ -1,4 +1,4 @@
-# Bautypen für das Plateau von Gizeh: was heute zwischen den Pyramiden steht. Stellplätze: src/lib/worldgizeh.ts
+# Bautypen für das Plateau von Gizeh: was heute zwischen den Pyramiden steht. Stellplätze: src/welt/worldgizeh.ts
 #   gizeh_bus (Reisebus), gizeh_kasse (Eingangs- und Kassenbau), gizeh_wache (Posten der Touristenpolizei), gizeh_stand (Andenkenstand), gizeh_mauer (niedrige Bruchsteinmauer, 4 m),
 #   gizeh_lampe (Mast mit zwei Strahlern der Licht-und-Ton-Schau), gizeh_fels (anstehender Kalkfels in flachen Bänken), gizeh_schutt (Bruchsteine), gizeh_rand (Steine am Wegrand, 6 m)
 # Aufruf: blender -b --factory-startup -P typ_gizeh.py -- <Texturensammlung> <Ausgabeordner> [bus,kasse,...]

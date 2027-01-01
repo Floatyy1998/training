@@ -2,11 +2,11 @@
 //   node --single-threaded-gc scripts/strassen-tempo.ts [--nur id,id] [--stufen 3,2,1,0] [--mit <Pfad einer anderen Fassung>] [--aus tabelle.txt]
 // Zeit ist Rechenzeit des Fadens, nicht Uhrzeit: so zählt nicht mit, wenn der PC gerade anderes tut. Jede schlimmste Kachel läuft fünfmal, es gilt der schnellste Lauf
 // Bricht mit Fehler ab, wenn es nichts zu messen gab oder eine Grenze gerissen wurde
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'; import { site } from './strassen-daten.ts'; import type { Tier } from '../src/lib/worldtier.ts';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'; import { site } from './strassen-daten.ts'; import type { Tier } from '../src/welt/worldtier.ts';
 import { pathToFileURL } from 'node:url';
 /** Grenzen je Stufe: Millisekunden auf einem freien Kern, Dreiecke */ export const GRENZE: Record<Tier, [ms: number, dreiecke: number]> = { 0: [150, 20000], 1: [230, 45000], 2: [320, 80000], 3: [400, 150000] };
 const arg = (n: string, d: string) => { const i = process.argv.indexOf('--' + n); return i < 0 ? d : process.argv[i + 1]; };
-if (process.argv[1]?.endsWith('strassen-tempo.ts')) { const { roads } = await import(arg('mit', '') ? pathToFileURL(arg('mit', '')).href : '../src/lib/worldroads.ts'), nur = arg('nur', '').split(',').filter(Boolean), stufen = arg('stufen', '3,2,1,0').split(',').map(Number) as Tier[], aus = arg('aus', ''), sag = (t: string) => { console.log(t); if (aus) appendFileSync(aus, t + '\n'); }; if (aus) writeFileSync(aus, '');
+if (process.argv[1]?.endsWith('strassen-tempo.ts')) { const { roads } = await import(arg('mit', '') ? pathToFileURL(arg('mit', '')).href : '../src/welt/worldroads.ts'), nur = arg('nur', '').split(',').filter(Boolean), stufen = arg('stufen', '3,2,1,0').split(',').map(Number) as Tier[], aus = arg('aus', ''), sag = (t: string) => { console.log(t); if (aus) appendFileSync(aus, t + '\n'); }; if (aus) writeFileSync(aus, '');
   const uhr = () => { const u = (process as unknown as { threadCpuUsage(): { user: number; system: number } }).threadCpuUsage(); return (u.user + u.system) / 1000; }, lauf = (I: unknown) => { const t = uhr(), o = roads(I); return [uhr() - t, o.tris] as [number, number]; };
   const all = (JSON.parse(readFileSync(new URL('../src/lib/classics.json', import.meta.url), 'utf8')) as { id: string; len: number }[]).map(r => ({ id: r.id.replace('c.', ''), len: r.len })).filter(r => !nur.length || nur.includes(r.id)); let zahl = 0, kacheln = 0, fehler = 0; const ueber: string[] = [], best = new Map<Tier, [ms: number, wer: string, tri: number, wer: string]>();
   sag('Strecke | Kacheln | ' + stufen.map(t => `Stufe ${t}: ms, Dreiecke (bei m)`).join(' | '));

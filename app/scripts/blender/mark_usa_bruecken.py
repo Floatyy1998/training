@@ -1,5 +1,5 @@
 # USA: Golden Gate Bridge (San Francisco) und Brooklyn Bridge (New York): Türme, Seile, Hänger, Fachwerk, Geländer, Laternen, Vorlandbrücken.
-# Die Fahrbahn selbst baut das Brückensystem (src/lib/worldfestbruecke.ts). Beide lesen Lage, Kanten und Höhen aus src/lib/festbruecken.json, darum passt es überall zusammen.
+# Die Fahrbahn selbst baut das Brückensystem (src/welt/worldfestbruecke.ts). Beide lesen Lage, Kanten und Höhen aus src/welt/festbruecken.json, darum passt es überall zusammen.
 # Achsen der ganzen Brücke: +y auf der Achse nach Norden (Brooklyn: nach Manhattan), +x nach rechts, z = Höhe über dem Meer, y 0 in der Mitte zwischen den Türmen. Jedes Teil liegt um seine eigene Stelle y0 der Achse;
 # die Brücke ist um die Mitte gleich, darum steht dasselbe Teil um 180 Grad gedreht noch einmal auf der anderen Seite (auch=).
 # Maße Golden Gate: Weite 1280 m, Seitenfelder 343 m, Türme 227 m über dem Wasser, Seile 0,92 m dick, Hänger alle 15,24 m, Träger 7,62 m hoch. Brooklyn: 486 m, 284 m, 84,3 m, vier Seile zu 0,4 m.

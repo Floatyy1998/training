@@ -6,12 +6,12 @@ import { BackSide, BufferAttribute, BufferGeometry, CanvasTexture, DefaultLoadin
 import { VectorTile } from '@mapbox/vector-tile';
 import earcut from 'earcut';
 import { PbfReader } from 'pbf';
-import { look, tarmac } from '../src/lib/worldlook';
-import { conform, finder, roadOf, type Path } from '../src/lib/worldgeo';
-import { styleOf } from '../src/lib/worldstyle';
-import { BILD, MATS, paintOf, REACH, roads, rulesOf, specOf, waysOf, type Way } from '../src/lib/worldroads';
-import { roadLook } from '../src/lib/worldroadlook';
-import type { Tier } from '../src/lib/worldtier';
+import { look, tarmac } from '../src/welt/worldlook';
+import { conform, finder, roadOf, type Path } from '../src/welt/worldgeo';
+import { styleOf } from '../src/welt/worldstyle';
+import { BILD, MATS, paintOf, REACH, roads, rulesOf, specOf, waysOf, type Way } from '../src/welt/worldroads';
+import { roadLook } from '../src/welt/worldroadlook';
+import type { Tier } from '../src/welt/worldtier';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => q.has(k) ? Number(q.get(k)) : d, info = document.getElementById('info')!;
 const W = window as unknown as { __ready?: boolean; __error?: string; __tris?: number; __stats?: unknown };

@@ -7,12 +7,12 @@
 // &probe=1: Modelle aus models/mark/probe/ statt aus dem echten Ordner (Rohfassungen, die die Welt noch nicht zeigen soll)
 // Oben links und in window.__zahlen: Dreiecke und Zeichenaufrufe des Bildes, Ladezeit bis alles steht, geladene Bytes aus models/
 import { CanvasTexture, Color, DirectionalLight, FogExp2, HemisphereLight, Mesh, MeshStandardMaterial, MirroredRepeatWrapping, NeutralToneMapping, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from 'three';
-import { groundLook, grounded } from '../src/lib/worldground';
-import { marks, types, type Place } from '../src/lib/worldmark';
-import { figure } from '../src/lib/avatar';
-import { fogDensity, photoTone } from '../src/lib/worldpost';
-import { sky as loadSky, type SkyKind } from '../src/lib/worldsky';
-import type { Tier } from '../src/lib/worldtier';
+import { groundLook, grounded } from '../src/welt/worldground';
+import { marks, types, type Place } from '../src/welt/worldmark';
+import { figure } from '../src/welt/avatar';
+import { fogDensity, photoTone } from '../src/welt/worldpost';
+import { sky as loadSky, type SkyKind } from '../src/welt/worldsky';
+import type { Tier } from '../src/welt/worldtier';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => q.has(k) ? Number(q.get(k)) : d, info = document.getElementById('info')!;
 const W = window as unknown as { __ready?: boolean; __error?: string; __zahlen?: unknown };

@@ -29,7 +29,7 @@ def perp(d, ref=UP):
 
 WURZEL = lambda z: .3 * math.exp(-max(0., z) / .34)
 def tube(g, pts, rad, sides, tile, wfun, v0=0., star=0., keep=1, wurzel=False):
-    """Rohr entlang pts. wfun(k) gibt die vier Windwerte des Rings k. star > 0 macht Rippen (Kaktus). keep = jeder wievielte Ring. wurzel: am Boden wölben sich fünf Wurzelanläufe vor. Dieselbe Rechnung macht timber() in src/lib/flora.ts"""
+    """Rohr entlang pts. wfun(k) gibt die vier Windwerte des Rings k. star > 0 macht Rippen (Kaktus). keep = jeder wievielte Ring. wurzel: am Boden wölben sich fünf Wurzelanläufe vor. Dieselbe Rechnung macht timber() in src/welt/flora.ts"""
     idx = list(range(0, len(pts), keep));
     if idx[-1] != len(pts) - 1: idx.append(len(pts) - 1)
     if len(idx) < 2: return

@@ -2,13 +2,13 @@
 // Aufruf: /dev/post.html?sky=klar|gold|bedeckt|hoch|alt (alt = Licht wie bisher) &tier=0..3 (Stufe aus worldtier.ts) &post=0 (direkt zeichnen) &tone=0 (alte Tonkurve) &toe=0..1 &ao=0..1 &bloom=0..2 &haze=<Sichtweite km> &fxaa=0|1 &grade=0 &cmp=.5 (links ohne, rechts mit)
 //   &v=strasse|ecke|weit|metall|wasser|gegen  oder &px,py,pz,tx,ty,tz  &saz=<Sonnenrichtung in Grad>  &csm=1 (gestaffelte Schatten, &splits=32-130-600 &csmsize=2048)  &tris=<so viele Dreiecke zusätzlich>  &bench=1 (Zeiten messen)
 import { BufferAttribute, Color, DirectionalLight, FogExp2, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, NeutralToneMapping, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, Quaternion, RepeatWrapping, Scene, SphereGeometry, SRGBColorSpace, TorusKnotGeometry, Vector2, Vector3, BackSide, BufferGeometry, WebGLRenderer, type Material } from 'three';
-import { flora } from '../src/lib/flora';
-import { look } from '../src/lib/worldlook';
-import { partMaterials } from '../src/lib/worldmats';
-import { box, cyl, hip, kit, lathe, place, rgb, tone, type Flat, type Kit, type Place } from '../src/lib/worldmesh';
-import { fogDensity, photoTone, post, type PostOpts } from '../src/lib/worldpost';
-import type { Tier } from '../src/lib/worldtier';
-import { sky as loadSky, sunShadows, type Shadows, type SkyKind } from '../src/lib/worldsky';
+import { flora } from '../src/welt/flora';
+import { look } from '../src/welt/worldlook';
+import { partMaterials } from '../src/welt/worldmats';
+import { box, cyl, hip, kit, lathe, place, rgb, tone, type Flat, type Kit, type Place } from '../src/welt/worldmesh';
+import { fogDensity, photoTone, post, type PostOpts } from '../src/welt/worldpost';
+import type { Tier } from '../src/welt/worldtier';
+import { sky as loadSky, sunShadows, type Shadows, type SkyKind } from '../src/welt/worldsky';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => q.has(k) ? Number(q.get(k)) : d, info = document.getElementById('info')!;
 const W = window as unknown as { __ready?: boolean; __error?: string; __bench?: Record<string, unknown>; __stats?: Record<string, unknown> };

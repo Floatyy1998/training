@@ -2,16 +2,16 @@
 // Aufruf: /dev/leben.html?v=nah|platz|weit|kanal|gasse|strasse|film|boot  oder &px,py,pz,tx,ty,tz  &tier=0..3  &style=<Nummer aus worldstyle.ts>  &hour=<Uhrzeit>  &t=<Sekunden Vorlauf, danach steht das Bild>  &run=1 (läuft weiter)
 //   &rider=1 (ein Fahrer fährt die Straße entlang, Menschen warten am Rand)  &sky=klar|gold|bedeckt  &bench=1 (Kosten messen)  &f=<Brennweite als Bildwinkel>
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, DirectionalLight, FogExp2, Mesh, MeshStandardMaterial, NeutralToneMapping, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, SRGBColorSpace, Vector3, WebGLRenderer, type Material } from 'three';
-import { life, LIFE, type Fahrer } from '../src/lib/worldlife';
-import { lebensnetz, type Linie } from '../src/lib/worldleben';
-import { moebelbild } from '../src/lib/strassenmoebelbild';
-import { MASS, MOEBEL, type Moebel } from '../src/lib/strassenmoebel';
-import { look } from '../src/lib/worldlook';
-import { partMaterials } from '../src/lib/worldmats';
-import { box, hip, kit, place, rgb, tone, type Flat, type Kit, type Place } from '../src/lib/worldmesh';
-import { fogDensity, photoTone } from '../src/lib/worldpost';
-import { sky as loadSky, type SkyKind } from '../src/lib/worldsky';
-import type { Tier } from '../src/lib/worldtier';
+import { life, LIFE, type Fahrer } from '../src/welt/worldlife';
+import { lebensnetz, type Linie } from '../src/welt/worldleben';
+import { moebelbild } from '../src/welt/strassenmoebelbild';
+import { MASS, MOEBEL, type Moebel } from '../src/welt/strassenmoebel';
+import { look } from '../src/welt/worldlook';
+import { partMaterials } from '../src/welt/worldmats';
+import { box, hip, kit, place, rgb, tone, type Flat, type Kit, type Place } from '../src/welt/worldmesh';
+import { fogDensity, photoTone } from '../src/welt/worldpost';
+import { sky as loadSky, type SkyKind } from '../src/welt/worldsky';
+import type { Tier } from '../src/welt/worldtier';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => q.has(k) ? Number(q.get(k)) : d, info = document.getElementById('info')!;
 const W = window as unknown as { __ready?: boolean; __error?: string; __stats?: Record<string, unknown>; __step?: (dt: number, n: number) => void };

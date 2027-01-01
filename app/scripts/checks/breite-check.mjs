@@ -1,0 +1,32 @@
+// Nutzt jede Seite die Breite des Bildschirms? Misst die Ränder und macht Bilder. Ohne Konto, alle Verbindungen zu Firebase sind gesperrt
+// node scripts/checks/breite-check.mjs <Bilderordner> <Adresse> [Seiten] [Breiten]. Die Seiten mit Anmeldung gehen nur am Entwicklungsserver (npx vite)
+import { chromium } from 'playwright-core';
+const [out, url, only, sizes] = process.argv.slice(2); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok    ' : 'FALSCH', n, x); if (!v) bad++; };
+const open = { start: '/', strecken: '/strecken', strecke: '/strecken/c.stelvio', trainings: '/trainings', kategorie: '/trainings/sweetspot', einheit: null, zonen: '/trainings/zonen', eigenes: '/trainings/eigenes', losfahren: '/fahren', plan: '/plan?beispiel', planneu: '/plan/neu', ueberblick: 'Überblick', leistung: 'Leistung', ausdauer: 'Ausdauer', umfang: 'Umfang', vergleich: 'Vergleich', einstellungen: '/einstellungen' };
+const inside = { meinstart: '/', profil: '/sportler/ich', training: '/sportler/ich/a1', halle: '/sportler/ich/a2', freunde: '/freunde', konto: '/einstellungen' };
+const H = { 390: 844, 1280: 800, 1440: 900, 1920: 1080, 2560: 1440, 3440: 1440 }, list = (sizes ?? '1920,2560').split(',').map(Number), want = only?.split(',');
+const b = await chromium.launch({ channel: 'chrome' });
+/** Angemeldet mit erfundenen Daten: Zustand direkt im Speicher der App, keine Datenbank */
+const fake = async () => {
+  const { account: a, classics } = await import('/src/lib/data.ts'), { session } = await import('/src/lib/session.ts'), { decode } = await import('/src/lib/geo.ts'), now = Date.now(), who = [['ich', 'Anna Beispiel', '#8fb3e0'], ['f1', 'Ben Beispiel', '#e0b38f'], ['f2', 'Carla Beispiel', '#a9e08f'], ['f3', 'David Beispiel', '#e08fb3']].map(([uid, name, color]) => ({ uid, name, color, handle: uid, bio: uid === 'ich' ? 'Fährt am liebsten bergauf' : '' }));
+  const acts = Array.from({ length: 24 }, (_, i) => { const r = classics[(i * 7) % 60], bike = r.sport === 'bike', dur = 2400 + i % 5 * 900, uid = who[i % 4].uid; return { id: 'a' + (i + 1), uid: i < 2 ? 'ich' : uid, sport: r.sport, name: r.name, start: now - i * 20 * 36e5, dur, dist: bike ? dur * 7 : dur * 2.8, up: r.up, kcal: 600, avgW: bike ? 185 : 0, np: 196, maxW: 640, avgCad: 86, avgV: bike ? 7 : 2.8, tss: 62, best: bike ? { 5: 640, 60: 340, 300: 260, 1200: 215 } : {}, steps: bike ? 0 : 7000, vis: 'friends', hrShared: true, kudos: ['f1'], done: true, doneKey: r.key, route: i === 1 ? null : { key: r.key, name: r.name, poly: r.poly }, workoutName: null }; });
+  Object.assign(acts[0], { sport: 'bike', avgW: 185, avgV: 7, dist: 16800, dur: 2400, steps: 0 }); Object.assign(acts[1], { sport: 'bike', name: 'Zwei Mal 20 Minuten', avgW: 201, avgV: 7, dist: 21000, dur: 3000, steps: 0 });
+  const n = 300, series = x => { const f = g => Array.from({ length: n }, (_, i) => g(i / n)); return { t: f(k => k * x.dur), d: f(k => k * x.dist), w: f(k => 185 + 40 * Math.sin(k * 40)), v: f(k => 7 + Math.sin(k * 25)), c: f(k => 86 + 5 * Math.sin(k * 60)), g: f(k => 4 + 3 * Math.sin(k * 15)) }; };
+  a.person = async id => who.find(w => w.uid === id) ?? null; a.activities = async id => acts.filter(x => x.uid === id); a.feed = async () => acts.slice(0, 12); a.myRoutes = async () => []; a.friendRoutes = async () => []; a.publicRoutes = async () => []; a.times = async () => []; a.history = async () => []; a.efforts = async () => ({}); a.commentCount = async () => 0; a.comments = (_, fn) => { fn([{ id: 'c1', uid: 'f1', text: 'Stark gefahren!', at: now - 36e5 }]); return () => {}; };
+  a.activity = async (_, id) => { const x = acts.find(q => q.id === id); return x && { a: x, series: series(x), hr: { avg: 146, max: 171, hr: Array.from({ length: n }, (_, i) => 130 + 30 * i / n) }, track: x.route ? decode(x.route.poly) : null }; };
+  session.setSettings({ ...session.settings, hrMax: 188, ftp: 215 }); a.stops?.forEach(f => f()); a.user = { uid: 'ich', email: 'anna@example.com' }; a.profile = who[0]; who.forEach(w => a.people.set(w.uid, w)); a.friendships = who.slice(1).map(w => ({ id: w.uid, other: w.uid, incoming: false, ok: true })); a.plan = null; a.ready = true; a.emit();
+};
+const go = async ([name, to], w, login) => {
+  const c = await b.newContext({ viewport: { width: w, height: H[w] ?? 1080 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' }), p = await c.newPage(); p.setDefaultTimeout(20000);
+  try {
+    await c.route(/firestore\.googleapis|identitytoolkit|securetoken|firebaseio/, r => r.abort()); const tab = to && !to.startsWith('/') ? to : null, goto = login ? '/datenschutz' : tab ? '/plan/auswertung?beispiel' : to ?? '/trainings/schwelle'; await p.goto(url + '/', { waitUntil: 'load' });
+    if (goto !== '/') await p.evaluate(t => { history.pushState(null, '', t); dispatchEvent(new PopStateEvent('popstate')); }, goto);
+    if (login) { await p.waitForTimeout(500); await p.evaluate(fake); await p.evaluate(t => { history.pushState(null, '', t); dispatchEvent(new PopStateEvent('popstate')); }, to); }
+    if (tab) await p.getByRole('button', { name: tab, exact: true }).click(); if (to === null) await p.locator('.units a').nth(4).click(); await p.locator('main h1').first().waitFor({ state: 'attached' }); await p.waitForTimeout(1500);
+    const m = await p.evaluate(() => { const r = [...document.querySelectorAll('main *')].filter(e => !e.closest('.sr,svg,canvas')).map(e => e.getBoundingClientRect()).filter(r => r.width > 20 && r.height > 5); return { l: Math.round(Math.min(...r.map(x => x.left))), r: Math.round(innerWidth - Math.max(...r.map(x => x.right))), over: document.documentElement.scrollWidth - innerWidth, h: document.documentElement.scrollHeight }; });
+    const edge = Math.max(Math.min(w * .03, 72), w / 2 - 1300, 16) + 12; ok(`${w} ${name}`, m.over <= 0 && (w < 1500 || m.l <= edge && m.r <= edge), `Rand ${m.l}/${m.r}, Höhe ${m.h}${m.over > 0 ? `, ${m.over} zu breit` : ''}`);
+    await p.screenshot({ path: `${out}/${name}-${w}.png`, fullPage: name !== 'strecken' });
+  } catch (e) { ok(`${w} ${name}`, false, e.message.slice(0, 160)); } await c.close();
+};
+const jobs = list.flatMap(w => [...Object.entries(open).map(x => [x, w, false]), ...Object.entries(inside).map(x => [x, w, true])]).filter(([[n], , login]) => want ? want.includes(n) : !login);
+await Promise.all([0, 1, 2, 3].map(async () => { for (let j; j = jobs.shift();) await go(...j); })); await Promise.race([b.close(), new Promise(r => setTimeout(r, 3000))]); process.exit(bad ? 1 : 0);

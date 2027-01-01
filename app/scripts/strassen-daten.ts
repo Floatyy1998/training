@@ -6,15 +6,15 @@ import { inflateSync } from 'node:zlib';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { decode } from '../src/lib/geo.ts';
-import { finder, folgeBoden, frameOf, pathOf, roadOf, type Frame, type Path } from '../src/lib/worldgeo.ts';
-import { bodenAn } from '../src/lib/worldboden.ts'; import { lastAn } from '../src/lib/worldvolumen.ts';
-import { anStrecke, festAn, gelaende, strassenHoehen, umkreis } from '../src/lib/worldhoehe.ts';
-import { styleOf } from '../src/lib/worldstyle.ts';
-import { engAbstand, engen, ENGNAME, feiner, hangweg, hangzug, randGerade, wegboden, type Wegboden } from '../src/lib/worldfels.ts'; import { hang, hangHoehe } from '../src/lib/worldhang.ts';
-import { alsWege, amHaus, inselFeld, inseln, ortAn, rulesOf, waysOf, type RoadsIn, randAn, trockenBis, type RoadsOut, type Way } from '../src/lib/worldroads.ts';
-import { ALLEEN } from '../src/lib/alleen.ts';
-import { altstadt, ergaenze, gebaeudeKachel, hausluecken, type Umriss } from '../src/lib/worldhaeuser.ts';
-import type { Tier } from '../src/lib/worldtier.ts';
+import { finder, folgeBoden, frameOf, pathOf, roadOf, type Frame, type Path } from '../src/welt/worldgeo.ts';
+import { bodenAn } from '../src/welt/worldboden.ts'; import { lastAn } from '../src/welt/worldvolumen.ts';
+import { anStrecke, festAn, gelaende, strassenHoehen, umkreis } from '../src/welt/worldhoehe.ts';
+import { styleOf } from '../src/welt/worldstyle.ts';
+import { engAbstand, engen, ENGNAME, feiner, hangweg, hangzug, randGerade, wegboden, type Wegboden } from '../src/welt/worldfels.ts'; import { hang, hangHoehe } from '../src/welt/worldhang.ts';
+import { alsWege, amHaus, inselFeld, inseln, ortAn, rulesOf, waysOf, type RoadsIn, randAn, trockenBis, type RoadsOut, type Way } from '../src/welt/worldroads.ts';
+import { ALLEEN } from '../src/welt/alleen.ts';
+import { altstadt, ergaenze, gebaeudeKachel, hausluecken, type Umriss } from '../src/welt/worldhaeuser.ts';
+import type { Tier } from '../src/welt/worldtier.ts';
 
 /** Ort: mitgelieferte Strecke und Meter darauf, oder Koordinaten, dann folgt die Strecke von dort einer Straße der Karte */
 export type Place = { name: string; route?: string; at?: number; lat?: number; lon?: number; sport?: 'bike' | 'run'; cls?: RegExp };

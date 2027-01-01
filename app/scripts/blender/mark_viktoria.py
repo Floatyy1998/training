@@ -1,5 +1,5 @@
 # Victoriafälle: die erste Schlucht, in vier Stücken von Westen nach Osten. Das Höhenmodell kennt sie nicht (dort liegt eine Ebene auf 885 m), darum wird das Gelände
-# ausgeschnitten (loch) und die Felswände kommen von hier. Das Wasser selbst (Vorhang, Gischt, Becken) zeichnet src/lib/worldfall.ts.
+# ausgeschnitten (loch) und die Felswände kommen von hier. Das Wasser selbst (Vorhang, Gischt, Becken) zeichnet src/welt/worldfall.ts.
 # Achsen: x Ost, y Nord, z = 0 auf 885 m über dem Meer (Fluss oberhalb der Kante). Linien: OpenStreetMap, mark_viktoria_daten.json.
 # Aufruf: blender -b --factory-startup -P mark_viktoria.py -- <Texturensammlung> <Ausgabeordner> [viktoria_1,…]
 import json, math, os, sys

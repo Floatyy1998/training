@@ -1,0 +1,22 @@
+// Berühmte Brücken als Modell (worldbridge.ts, Deck.profil): Die Strecke läuft auf den Stufen des Modells, auch wenn sie steil sind, und bleibt daneben am Ufer unten
+import assert from 'node:assert/strict'; import { test } from 'node:test';
+import { BANK, banksOf, DECKS, deckProfil, relift, spansOf, take, type Deck } from '../../src/welt/worldbridge.ts'; import { STYLES } from '../../src/welt/worldstyle.ts';
+
+const RIALTO: Deck = { lat: 45.4380514, lon: 12.3359315, r: 32, deck: 8.1, profil: [[-23.4, 1], [-1.6, 8.1], [1.6, 8.1], [23.4, 1]], nord: 129.9 }, W = RIALTO.nord! * Math.PI / 180;
+/** Ort s Meter auf der Achse, q Meter rechts daneben */
+const ort = (s: number, q = 0): [number, number] => { const e = s * Math.sin(W) + q * Math.cos(W), n = s * Math.cos(W) - q * Math.sin(W); return [RIALTO.lat + n / 110540, RIALTO.lon + e / (111320 * Math.cos(RIALTO.lat * Math.PI / 180))]; };
+/** Weg über die Brücke, Wasser von -14 bis 14 m auf 0,1 m, Ufer auf 1,0 m */
+const lauf = (versatz: number, quer = 0) => { const n = 61, step = 3, base = new Float32Array(n).fill(1), P = { step, n, total: (n - 1) * step, x: new Float32Array(n), y: base.slice(), z: new Float32Array(n) }, s = (i: number) => (i - 30) * step + versatz, B = banksOf(n), rows: number[] = []; for (let i = 0; i < n; i++) { const nass = Math.abs(s(i)) < 14, r = [i, nass ? 9 | (Math.abs(s(i - 1)) < 14 ? 0 : 16) | (Math.abs(s(i + 1)) < 14 ? 0 : 32) : 0, nass ? .1 : 0, 1, 99, 99, 2, .5, 0, 0, 0, 0, 0, 0]; assert.equal(r.length, BANK); rows.push(...r); } take(B, Float32Array.from(rows));
+  const sp = spansOf(P as never, base, B, false, () => STYLES[2], i => ort(s(i), quer)); relift(P as never, base, sp, B.known); return { P, sp, s, n }; };
+
+test('Das Profil gilt auf der Achse, die Kanten oben sind gerundet, daneben gilt es nicht', () => {
+  assert.ok(Math.abs(deckProfil(RIALTO, ...ort(0))! - 8.1) < .01); assert.ok(Math.abs(deckProfil(RIALTO, ...ort(-12.5))! - 4.55) < .02); assert.ok(Math.abs(deckProfil(RIALTO, ...ort(-23.4 + .01))! - 1) < .02);
+  const kante = deckProfil(RIALTO, ...ort(1.6))!; assert.ok(kante < 8.1 && kante > 7.95, 'Kante ' + kante); assert.equal(deckProfil(RIALTO, ...ort(24)), null); assert.equal(deckProfil(RIALTO, ...ort(-18, 14)), null, 'am Ufer daneben'); assert.equal(deckProfil({ ...RIALTO, profil: undefined }, ...ort(0)), null); });
+test('Die Strecke folgt den Treppen des Modells ohne Grenze für die Steigung', () => { DECKS.push(RIALTO); try { let geprueft = 0; for (const v of [0, .7, 1.5, 2.3]) { const { P, sp, s, n } = lauf(v); assert.equal(sp.length, 1); assert.ok(sp[0].hoch); let steil = 0;
+  for (let i = 0; i < n; i++) { const h = deckProfil(RIALTO, ...ort(s(i))); if (h === null) { assert.equal(P.y[i], 1); continue; } assert.ok(Math.abs(P.y[i] - Math.max(1, .1 + h)) < .01); geprueft++; if (i) steil = Math.max(steil, Math.abs(P.y[i] - P.y[i - 1]) / P.step); } assert.ok(steil > .3, 'Treppe zu flach: ' + steil);
+  /* Zwischen zwei Punkten läuft die Figur gerade: Wie weit liegt sie neben der Treppe? */ for (let u = -22; u <= 22; u += .25) { const f = (u - s(0)) / 3, i = Math.floor(f), y = P.y[i] + (P.y[i + 1] - P.y[i]) * (f - i), k = Math.abs(u) < 1.6 ? 8.1 : 1 + (23.4 - Math.abs(u)) / 21.8 * 7.1; assert.ok(Math.abs(y - .1 - k) < .5, `bei ${u} m ${(y - .1 - k).toFixed(2)} m daneben`); } } assert.ok(geprueft > 40); } finally { DECKS.length = 0; } });
+test('Ohne Profil bleibt es bei der weichen Rampe', () => { DECKS.push({ ...RIALTO, profil: undefined }); try { const { sp } = lauf(0); assert.equal(sp.length, 1); assert.equal(sp[0].hoch, undefined); assert.ok(sp[0].lift > 0); } finally { DECKS.length = 0; } });
+/* Kern L */ test('Beginnt die Strecke über dem Wasser, bleibt die Fahrbahn dort oben, statt am ersten Punkt ins Wasser zu laufen (Alster 0 m)', () => {
+  const n = 80, step = 3, base = new Float32Array(n).fill(1.2), P = { step, n, total: (n - 1) * step, x: new Float32Array(n), y: base.slice(), z: new Float32Array(n) }, B = banksOf(n), rows: number[] = []; for (let i = 0; i < n; i++) rows.push(i, i < 30 ? 9 | (i === 29 ? 32 : 0) : 0, i < 30 ? .8 : 0, 1, 99, 99, 2, .5, 0, 0, 0, 0, 0, 0); take(B, Float32Array.from(rows));
+  const sp = spansOf(P as never, base, B, false, () => STYLES[2], () => [53.56, 10]); assert.equal(sp.length, 1); assert.deepEqual(sp[0].probe, []); relift(P as never, base, sp, B.known); for (let i = 0; i < 29; i++) assert.ok(P.y[i] > .8 + 1.5, `${i}: ${P.y[i]}`); assert.ok(Math.abs(P.y[79] - 1.2) < .01);
+});

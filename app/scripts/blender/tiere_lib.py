@@ -1,5 +1,5 @@
 # Werkzeug für Tiermodelle: Ein Körper wird aus weich verschmolzenen Rohren und Eiern als Abstandsfeld beschrieben, wie Ton, den man anträgt.
-# Daraus entstehen feines Netz, Stufen (nah, mittel, fern), Knochengewichte, UV, Farb-, Normal- und ORM-Bilder, Haarkarten und das GLB im Format von src/lib/tiere.ts.
+# Daraus entstehen feines Netz, Stufen (nah, mittel, fern), Knochengewichte, UV, Farb-, Normal- und ORM-Bilder, Haarkarten und das GLB im Format von src/welt/tiere/tiere.ts.
 # Nur in Blender 4.5 benutzen (numpy und openvdb sind dabei). Achsen: +x links, +y oben, +z vorn, Meter. Beispiel: tiere_lama.py
 import bpy, json, math, os, struct, sys, time
 import numpy as np

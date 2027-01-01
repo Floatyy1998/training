@@ -2,9 +2,9 @@
 // Aufruf: /dev/tiere.html?art=lama&farbe=weiss&gang=Schritt&v=1.25&stufe=3&a=90&e=8&d=4&h=.9&t=2 (Sekunden vorweg)&hang=.2&senken=1&zub=halfter,quasten&seed=3
 //   streifen=6x3&dt=.1 (Bilderfolge in einem Bild)  schwarz=1 (Silhouette)  mass=1 (Mensch-Latte 1,8 m)  herde=12  boden=gras|sand|weg  auge=x,y,z (Kamera frei) ziel=x,y,z  ui=0
 import { AmbientLight, BackSide, BoxGeometry, Color, DirectionalLight, FogExp2, HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial, NeutralToneMapping, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer } from 'three';
-import { look } from '../src/lib/worldlook';
-import { ladeTier, type Herde, type Tier, type Zustand } from '../src/lib/tiere';
-import type { Tier as Stufe } from '../src/lib/worldtier';
+import { look } from '../src/welt/worldlook';
+import { ladeTier, type Herde, type Tier, type Zustand } from '../src/welt/tiere/tiere';
+import type { Tier as Stufe } from '../src/welt/worldtier';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => q.has(k) ? Number(q.get(k)) : d, info = document.getElementById('info')!, W = window as unknown as { __ready?: boolean; __error?: string; __tier?: unknown };
 const ARTEN = ['lama', 'alpaka', 'giraffe', 'elefant', 'hund_golden', 'kuh', 'schaf', 'ziege', 'dromedar', 'yak', 'pferd', 'esel'], ZUST = ['', 'Stehen', 'Grasen', 'Umsehen', 'Liegen', 'Schnuppern', 'Sitzen', 'Schritt', 'Trab', 'Galopp'];

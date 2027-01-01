@@ -25,7 +25,7 @@ import { Confirm, Fig, Finish, Icon, Note, Seg, useLoad } from '../components/ui
 import type { Pin } from '../components/MapView';
 import Scene from '../components/Scene';
 import { Werte, type Hud } from '../components/WorldHud';
-import type { Rider } from '../components/World'; import { gastLook, lookVon } from '../lib/look';
+import type { Rider } from '../components/welt/World'; import { gastLook, lookVon } from '../lib/look';
 import { Where } from '../components/Where';
 import { PetPick } from '../components/PetPick';
 import { PulseFigs, ZoneNow } from '../components/HrZones';

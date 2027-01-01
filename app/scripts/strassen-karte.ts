@@ -3,10 +3,10 @@ import { deflateSync } from 'node:zlib';
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { PLACES, site } from './strassen-daten.ts';
-import type * as Roads from '../src/lib/worldroads.ts';
-import type { Tier } from '../src/lib/worldtier.ts';
+import type * as Roads from '../src/welt/worldroads.ts';
+import type { Tier } from '../src/welt/worldtier.ts';
 const opt = (n: string) => { const i = process.argv.indexOf('--' + n); return i < 0 ? null : process.argv.splice(i, 2)[1]; }, tier = Number(opt('stufe') ?? 3) as Tier, alt = opt('mit'), [, , file, ...views] = process.argv;
-const R: typeof Roads = await import(alt ? pathToFileURL(alt).href : '../src/lib/worldroads.ts'), N = views.length > 1 ? 640 : 1100, cols = Math.min(3, views.length), rows = Math.ceil(views.length / cols), W = N * cols, H = N * rows, img = new Uint8Array(W * H * 3).fill(70), AA = 2;
+const R: typeof Roads = await import(alt ? pathToFileURL(alt).href : '../src/welt/worldroads.ts'), N = views.length > 1 ? 640 : 1100, cols = Math.min(3, views.length), rows = Math.ceil(views.length / cols), W = N * cols, H = N * rows, img = new Uint8Array(W * H * 3).fill(70), AA = 2;
 const COL: number[][] = [[92, 92, 98], [150, 130, 110], [178, 176, 170], [200, 180, 140], [176, 96, 74], [140, 110, 80], [120, 118, 112], [222, 224, 230], [110, 100, 92], [60, 60, 70], [120, 145, 90]];
 for (const [q, v] of views.entries()) {
   const [name, sx, sz, sw] = v.split(':'), place = /@/.test(name) ? { name, route: name.split("@")[0], at: Number(name.split("@")[1]) } : PLACES.find(p => p.name.toLowerCase().includes(name.toLowerCase()))!, S = await site(place, tier), out = R.roads(S.in), size = Number(sw ?? 30), cx = sx ? Number(sx) : S.focus[0], cz = sz ? Number(sz) : S.focus[1], M = N * AA, buf = new Float32Array(M * M * 3), zb = new Float32Array(M * M).fill(-1e9), k = M / size, X = (x: number) => (x - cx) * k + M / 2, Z = (z: number) => (z - cz) * k + M / 2; for (let i = 0; i < M * M; i++) { buf[i * 3] = 88; buf[i * 3 + 1] = 120; buf[i * 3 + 2] = 70; }

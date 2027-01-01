@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { load, save } from '../lib/store';
-import { weltstandVon } from '../lib/weltfreigabe';
+import { weltstandVon } from '../welt/weltfreigabe';
 import { useZu } from './Weltmenue';
 /** Kleine Marke an Strecken: Hier gibt es die 3D-Welt, fertig oder als Vorschau */
 export function Weltmarke({ k }: { k: string }) { const s = weltstandVon(k); return s === 'aus' ? null : <span className={'wmarke' + (s === 'gut' ? ' gut' : '')}>{s === 'gut' ? '3D-Welt' : '3D-Welt Vorschau'}</span>; }

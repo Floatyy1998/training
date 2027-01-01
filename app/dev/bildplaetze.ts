@@ -2,18 +2,18 @@
 // Übersetzt je Grafikstufe Boden, Rand, Ferne, Fels, scharfe Luftbilder, Fahrbahn, Straßennetz, Bauteile, Bausätze und Wasser unter denselben Bedingungen wie World.tsx (Schatten, Rundumlicht, Dunst)
 // und zählt die benutzten Sampler mit gl.getActiveUniform. Ergebnis in window.__plaetze. Aufruf über scripts/bildplaetze.mjs
 import { BufferAttribute, BufferGeometry, DataTexture, DirectionalLight, FogExp2, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, MeshStandardMaterial, PCFShadowMap, PCFSoftShadowMap, PerspectiveCamera, RedFormat, Scene, Texture, Vector3, WebGLRenderer, type Material, type MeshLambertMaterialParameters, type MeshStandardMaterialParameters, type Object3D } from 'three';
-import { MIRROR } from '../src/lib/mirror';
-import { felsArt } from '../src/lib/worldfels';
-import { felsLook } from '../src/lib/worldfels3';
-import { groundLook } from '../src/lib/worldground';
-import { baueAlle } from '../src/lib/worldkitbau';
-import { ladeKit } from '../src/lib/worldkit3';
-import { earthy, look, tarmac } from '../src/lib/worldlook';
-import { partMaterials } from '../src/lib/worldmats';
-import { roadLook } from '../src/lib/worldroadlook';
-import { BILD } from '../src/lib/worldroads';
-import { water, waterMaps } from '../src/lib/worldwater';
-import type { Tier } from '../src/lib/worldtier';
+import { MIRROR } from '../src/welt/mirror';
+import { felsArt } from '../src/welt/worldfels';
+import { felsLook } from '../src/welt/worldfels3';
+import { groundLook } from '../src/welt/worldground';
+import { baueAlle } from '../src/welt/worldkitbau';
+import { ladeKit } from '../src/welt/worldkit3';
+import { earthy, look, tarmac } from '../src/welt/worldlook';
+import { partMaterials } from '../src/welt/worldmats';
+import { roadLook } from '../src/welt/worldroadlook';
+import { BILD } from '../src/welt/worldroads';
+import { water, waterMaps } from '../src/welt/worldwater';
+import type { Tier } from '../src/welt/worldtier';
 
 export type Zeile = { stufe: number; art: string; name: string; plaetze: number; liste: string; fehler: string };
 const info = document.getElementById('info')!, W = window as unknown as { __ready?: boolean; __error?: string; __plaetze?: Zeile[] }, zeilen: Zeile[] = [], KITS = (new URLSearchParams(location.search).get('k') ?? 'mitteleuropa,hochhaus,amsterdam,japan').split(',').filter(Boolean);

@@ -2,7 +2,7 @@
 // node scripts/lizenzen.mjs <Ausgabeordner>   schreibt roh.json, liste.md und fehlt-in-app.md
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { welt } from './welt-dateien.mjs';
+import { welt } from './welt/welt-dateien.mjs';
 import { SATELLITE } from '../src/lib/imagery.ts';
 import { SOURCES, UNSURE } from '../src/lib/aerial.ts';
 
@@ -58,15 +58,15 @@ nimm({ pfad: 'models/hain/zaun_*, blueten_*', was: 'Zaun, Blüten', quelle: 'eig
 
 // 4. Figuren, Pflanzenmodell, Schriften
 for (const pfad of ['models/people/*', 'models/leben/<Passanten>']) nimm({ pfad, was: 'Figuren und Bewegungen', quelle: 'Microsoft Rocketbox', url: 'https://github.com/microsoft/Microsoft-Rocketbox', lizenz: 'MIT', autor: 'Copyright (c) 2020 Microsoft', gefunden: 'models/people/people.json, models/leben/leute.json, models/rocketbox-LICENSE.txt' });
-nimm({ pfad: 'models/natur.glb (wird nicht mehr geladen)', was: 'Pflanzenmodelle', quelle: 'Quaternius', url: 'https://quaternius.com', lizenz: 'CC0 1.0', autor: 'Quaternius', gefunden: 'src/lib/flora.ts (Kopfkommentar), World.tsx' });
+nimm({ pfad: 'models/natur.glb (wird nicht mehr geladen)', was: 'Pflanzenmodelle', quelle: 'Quaternius', url: 'https://quaternius.com', lizenz: 'CC0 1.0', autor: 'Quaternius', gefunden: 'src/welt/flora.ts (Kopfkommentar), World.tsx' });
 
 // 5. Nachgetragen: Angaben, die nur im Code oder im Arbeitsordner stehen
 const strasse = { asphalt: 'clean_asphalt', asphalt_alt: 'Asphalt021', betonfeld: 'Concrete034, Concrete036', bogen: 'PavingStones048', bord: 'Granite002B', gehplatten: 'PavingStones029', granitbahn: 'Granite002B, Concrete036, Rock043L', kachel: 'Concrete036', kies: 'rocky_trail', kies_fein: 'Gravel037', klinker: 'PavingStones114', mosaik: 'PavingStones046', pflaster: 'cobblestone_floor_08', platten: 'PavingStones112', schotter: 'Gravel022', steinplatten: 'large_grey_tiles', verbund: 'PavingStones114', zickzack: 'PavingStones071' };
 for (const [n, v] of Object.entries(strasse)) nimm({ pfad: `world/strasse/${n}*`, was: v, quelle: /^[a-z]/.test(v) ? 'Poly Haven' : 'ambientCG', lizenz: 'CC0 1.0', gefunden: 'Arbeitsordner: strassen/werk/belag.mjs, strassen/tex.mjs, kernf/kies.cjs (nicht im Projekt!)' });
 for (const v of ['Rock050', 'Rock029']) { nimm({ pfad: 'models/tiere/pirca*', was: v, quelle: 'ambientCG', url: 'https://ambientcg.com/a/' + v, lizenz: 'CC0 1.0', gefunden: 'scripts/blender/hirtenmauer.py' }); }
 nimm({ pfad: 'models/mark/kachel/asien_bayon* (wird nicht geladen)', was: 'asien_bayon', quelle: 'eigenes Werk', lizenz: 'eigenes Werk', gefunden: 'Arbeitsordner: mark/asien/tex_bayon.mjs' });
-nimm({ pfad: 'world/wasser/*', was: 'Wellen, Grund, Schaum', quelle: 'selbst erzeugt, Grund von Poly Haven', lizenz: 'CC0 1.0', gefunden: 'src/lib/worldwater.ts (Kopfkommentar)' });
-nimm({ pfad: 'world/*.webp (asphalt, brick, concrete, forest, grass, paved, plaster, rock, roof, sand, snow, stone, wall, sky-*)', was: 'Grundfotos, altes Himmelsbild', quelle: 'Poly Haven oder ambientCG (nur Sammelangabe, Vorlage je Bild nicht notiert)', lizenz: 'CC0 1.0', gefunden: 'src/lib/worldlook.ts (Kopfkommentar)' });
+nimm({ pfad: 'world/wasser/*', was: 'Wellen, Grund, Schaum', quelle: 'selbst erzeugt, Grund von Poly Haven', lizenz: 'CC0 1.0', gefunden: 'src/welt/worldwater.ts (Kopfkommentar)' });
+nimm({ pfad: 'world/*.webp (asphalt, brick, concrete, forest, grass, paved, plaster, rock, roof, sand, snow, stone, wall, sky-*)', was: 'Grundfotos, altes Himmelsbild', quelle: 'Poly Haven oder ambientCG (nur Sammelangabe, Vorlage je Bild nicht notiert)', lizenz: 'CC0 1.0', gefunden: 'src/welt/worldlook.ts (Kopfkommentar)' });
 for (const n of ['reklame', 'reklame_west']) nimm({ pfad: `models/moebel/${n}*.webp`, was: 'Leuchtreklamen, selbst gezeichnet', quelle: 'eigenes Werk', lizenz: 'eigenes Werk', gefunden: n === 'reklame' ? 'Arbeitsordner: nacht3/reklame.mjs' : 'Arbeitsordner: nyrio/reklame_west.mjs' });
 for (const [was, lizenz] of [['Noto Sans JP/SC/KR, Potta One, Yuji Syuku (Leuchtreklamen, nur als Bild)', 'SIL OFL 1.1'], ['Kosugi Maru (Leuchtreklamen, nur als Bild)', 'Apache License 2.0']]) nimm({ pfad: 'models/moebel/reklame*.webp', was, quelle: 'Schriftprojekt', lizenz, gefunden: 'Arbeitsordner: nacht3/reklame.mjs' });
 for (const f of ['Sofia Sans', 'Sofia Sans Condensed']) nimm({ pfad: 'Schrift der App (wird mit ausgeliefert)', was: f, quelle: '@fontsource-variable', lizenz: 'SIL OFL 1.1', autor: 'The Sofia Sans Project Authors', gefunden: 'package.json, node_modules/@fontsource-variable' });
@@ -76,7 +76,7 @@ for (const p of Object.keys(json('package.json').dependencies).filter(p => !p.st
 const dienst = (was, quelle, url, lizenz, autor, gefunden) => nimm({ pfad: 'Dienst (zur Laufzeit)', was, quelle, url, lizenz, autor, gefunden });
 dienst('Kartendaten, Strecken, Fundstellen (classics.json, bergstrassen.json, festbruecken.json, worldhain.json, typ/orte, typ/stellen)', 'OpenStreetMap', 'https://www.openstreetmap.org/copyright', 'ODbL 1.0', '© OpenStreetMap-Mitwirkende', 'src/lib, World.tsx, App.tsx');
 dienst('Kartenkacheln und Kartenstile', 'OpenFreeMap / OpenMapTiles', 'https://openfreemap.org', 'ODbL 1.0 (Daten), Namensnennung OpenMapTiles', 'OpenFreeMap © OpenMapTiles', 'World.tsx, MapView.tsx');
-dienst('Fehlende Häuser', 'Overture Maps Foundation', 'https://overturemaps.org', 'ODbL 1.0', 'Overture Maps Foundation, OSM, Microsoft, Google Open Buildings, Esri', 'src/lib/worldhaeuser.ts');
+dienst('Fehlende Häuser', 'Overture Maps Foundation', 'https://overturemaps.org', 'ODbL 1.0', 'Overture Maps Foundation, OSM, Microsoft, Google Open Buildings, Esri', 'src/welt/worldhaeuser.ts');
 dienst('Höhenkacheln (Terrarium)', 'Mapzen Terrain Tiles auf AWS', 'https://github.com/tilezen/joerd/blob/master/docs/attribution.md', 'gemischt, Namensnennung Pflicht', 'siehe fehlt-in-app.md', 'src/components/MapView.tsx');
 dienst('Satellitenbild 2016/2017', 'EOxCloudless', 'https://cloudless.eox.at', 'CC BY 4.0', 'EOX IT Services GmbH', 'src/lib/imagery.ts; Lizenz laut WMTSCapabilities.xml (die Lizenzseite nennt CC BY-NC-SA für nicht gewerblich)');
 dienst('Straßenfotos', 'Mapillary', 'https://www.mapillary.com', 'CC BY-SA 4.0', 'je Foto', 'src/components/StreetView.tsx');

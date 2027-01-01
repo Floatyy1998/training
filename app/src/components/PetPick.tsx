@@ -1,4 +1,4 @@
-import { weltdatei } from '../lib/weltquelle';
+import { weltdatei } from '../welt/weltquelle';
 import { useEffect, useRef, useState } from 'react';
 import { account, failText, petHint } from '../lib/data';
 import { session } from '../lib/session';

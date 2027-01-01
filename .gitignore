@@ -16,4 +16,5 @@ app/public/lizenzen.txt
 # Arbeitsbilder und Wegwerf-Skripte
 app/bilder/
 app/scripts/_*
+app/scripts/*/_*
 .claude/worktrees/

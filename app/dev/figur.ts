@@ -3,11 +3,11 @@
 //   &dreh=<Grad, jede Figur um die Hochachse> &zoom=ganz|halb|gesicht|haende|fuesse &n=<welche Figur für die Nahaufnahme> &um=<Grad, Kamera um das Ziel> &hoch=<m> &fern=1 (Kamera 75 m weg: vereinfachtes Netz) &geist=1
 //   Aussehen: &look=<Text aus dem Profil> oder einzeln &muster=0..3 &ton=0..4|reihe &lang=1 &brille=0 &traeger=1 &hose=1 (lange Laufhose) &kappe=1 &farben=trikot,hose,schuhe,kopf,absetz (ohne #) &looks=<Text,Text,...> (eine Figur je Text) &reihen=<so viele nebeneinander, die übrigen dahinter> &tiefe=<Abstand der Reihen in m> &grenze=<m: ab hier das vereinfachte Netz, statt des Werts der Stufe>  &px,py,pz,tx,ty,tz &f=<Brennweite in Grad>
 import { BackSide, DirectionalLight, FogExp2, HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial, NeutralToneMapping, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer } from 'three';
-import { figure, type Figure } from '../src/lib/avatar';
-import { FAR } from '../src/lib/human';
+import { figure, type Figure } from '../src/welt/avatar';
+import { FAR } from '../src/welt/human';
 import { decode, defaultLook, PEOPLE, type Look } from '../src/lib/look';
-import { look as worldLook } from '../src/lib/worldlook';
-import type { Tier } from '../src/lib/worldtier';
+import { look as worldLook } from '../src/welt/worldlook';
+import type { Tier } from '../src/welt/worldtier';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => q.has(k) ? Number(q.get(k)) : d, info = document.getElementById('info')!;
 const W = window as unknown as { __ready?: boolean; __error?: string; __stats?: Record<string, unknown>; __figs?: Figure[] };
@@ -62,7 +62,7 @@ async function main() {
 }
 /** &wahl=1 zeigt statt der Reihe die Auswahl „Deine Figur" aus den Einstellungen, ohne Anmeldung (Speichern geht hier also nicht) */
 async function picker() {
-  const [{ createElement }, { createRoot }, P] = await Promise.all([import('react'), import('react-dom/client'), import('../src/components/LookPicker'), import('../src/styles.css')]);
+  const [{ createElement }, { createRoot }, P] = await Promise.all([import('react'), import('react-dom/client'), import('../src/components/welt/LookPicker'), import('../src/styles.css')]);
   document.documentElement.style.cssText = 'height:auto;overflow:auto'; document.body.style.cssText = 'height:auto;overflow:auto'; info.style.display = 'none';
   const el = document.createElement('main'); el.className = 'page mid'; document.body.append(el); createRoot(el).render(createElement('section', null, createElement('h2', null, 'Deine Figur'), createElement(P.default)));
   setTimeout(() => { if (q.has('klick')) (document.querySelectorAll('.lookpick button')[num('klick', 0)] as HTMLElement | undefined)?.click(); setTimeout(() => { W.__ready = true; }, 2600); }, 2600);

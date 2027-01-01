@@ -2,10 +2,10 @@
 // Nur zum Entwickeln. Aufruf: /dev/boden.html?s=<wiese|alpen|savanne|ufer>&v=<Ansicht>&t=<Grafikstufe 0 bis 3>&time=<Sekunden, hält den Wind an>&grass=0&det=0&season=<0..1>&bench=1&switch=<Stufe, auf die im Betrieb gewechselt wird>
 // Kamera von Hand: x, z (Ort), a (Blickrichtung in Grad, 0 = Norden), e (Neigung in Grad), h (Augenhöhe), f (Bildwinkel)
 import { BackSide, BufferAttribute, BufferGeometry, CanvasTexture, CylinderGeometry, DirectionalLight, FogExp2, HemisphereLight, IcosahedronGeometry, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial, NeutralToneMapping, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, Scene, SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer } from 'three';
-import { CLOCK, look } from '../src/lib/worldlook';
-import { groundLook, grounded, snowAt, snowCover, snowLine, soilGrass } from '../src/lib/worldground';
-import { flowerDrift, GRASS, grassField, type GrassKind } from '../src/lib/worldgrass';
-import { gpuName, type Tier } from '../src/lib/worldtier';
+import { CLOCK, look } from '../src/welt/worldlook';
+import { groundLook, grounded, snowAt, snowCover, snowLine, soilGrass } from '../src/welt/worldground';
+import { flowerDrift, GRASS, grassField, type GrassKind } from '../src/welt/worldgrass';
+import { gpuName, type Tier } from '../src/welt/worldtier';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => q.has(k) ? Number(q.get(k)) : d, info = document.getElementById('info')!;
 const W = window as unknown as { __ready?: boolean; __error?: string; __bench?: unknown };

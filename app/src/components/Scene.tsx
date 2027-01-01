@@ -4,15 +4,15 @@ import { google } from '../lib/google';
 import { load, save, useStore } from '../lib/store';
 import { hasStreet, shotsFor } from '../lib/street';
 import { shotAt, type Shot } from '../lib/streetpick';
-import { weltstandVon } from '../lib/weltfreigabe';
+import { weltstandVon } from '../welt/weltfreigabe';
 import type { GoogleState } from './GoogleView';
 import type { Follow, Pin } from './MapView';
-import type { Rider } from './World';
+import type { Rider } from './welt/World';
 import { WorldHud, type Hud } from './WorldHud';
 import { Seg } from './ui';
 import { Welthinweis } from './Weltmarke';
 import { Where } from './Where';
-const MapView = lazy(() => import('./MapView')), World = lazy(() => import('./World')), StreetView = lazy(() => import('./StreetView')), GoogleView = lazy(() => import('./GoogleView'));
+const MapView = lazy(() => import('./MapView')), World = lazy(() => import('./welt/World')), StreetView = lazy(() => import('./StreetView')), GoogleView = lazy(() => import('./GoogleView'));
 type Mode = 'karte' | 'welt' | 'strasse';
 /** Nur in der Werkstatt: Prüfskripte öffnen die 3D-Welt auch auf gesperrten Strecken, sonst ließe sich dort nichts nachmessen */ const PRUEFT = import.meta.env.DEV && navigator.webdriver;
 

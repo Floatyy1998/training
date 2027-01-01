@@ -5,12 +5,12 @@
 // Andere Kulisse: &ort=dorf (freistehende Häuser an einer Straße), zeile (zwei Häuserzeilen), ecke (Kreuzung mit vier Eckhäusern), stadt (Innenstadt: acht Türme von 60 bis 220 m zwischen niedrigeren Häusern); Blicke dazu: s=dorf, dorf2, dorfnah, dorfoben (Dächer), zeile, stadt, stadt2, stadtfern, stadtoben
 // Regeln nur für dieses Bild überschreiben: &r={"dach":{"form":"sattel"},"krone":1} (wird in die Regeln des Bausatzes gemischt, die Dateien bleiben unberührt)
 import { BoxGeometry, CylinderGeometry, DirectionalLight, ExtrudeGeometry, FogExp2, HemisphereLight, Mesh, MeshStandardMaterial, NeutralToneMapping, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, Shape, SRGBColorSpace, Vector3, WebGLRenderer, type InstancedMesh, type Object3D } from 'three';
-import { look } from '../src/lib/worldlook';
-import { sky as himmel, type SkyKind } from '../src/lib/worldsky';
-import { photoTone } from '../src/lib/worldpost';
-import { baueAlle, bodenRund, ladeKit, rauschen, STUFEN, stufeFuer, type Haus } from '../src/lib/worldkit';
-import { schauseiten } from '../src/lib/worldkitbau';
-import type { Tier } from '../src/lib/worldtier';
+import { look } from '../src/welt/worldlook';
+import { sky as himmel, type SkyKind } from '../src/welt/worldsky';
+import { photoTone } from '../src/welt/worldpost';
+import { baueAlle, bodenRund, ladeKit, rauschen, STUFEN, stufeFuer, type Haus } from '../src/welt/worldkit';
+import { schauseiten } from '../src/welt/worldkitbau';
+import type { Tier } from '../src/welt/worldtier';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => q.has(k) ? Number(q.get(k)) : d, info = document.getElementById('info')!;
 const W = window as unknown as { __ready?: boolean; __error?: string; __zahlen?: unknown };

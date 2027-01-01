@@ -3,7 +3,7 @@ Zwei Schritte der Bibliothek drücken an einem Bein von 4 cm Dicke den ganzen Qu
 kanten() dreht Kanten nur nach dem Winkel und legt sie dabei quer durchs Bein. Hier wird nur gedreht, wenn die neue Kante näher an der Haut liegt.
 falten() zieht Ecken auf die Mitte ihrer Nachbarn, die am Bein fast auf der Achse liegt. Hier wandern die Ecken nur entlang der Haut.
 Dazu bleibt die Haut überall geschlossen: Werden die groben Stufen in Teilen vereinfacht (Schwanz, Beine), behalten alle Teile an der Schnittkante dieselben Ecken, Ecken am selben Ort
-bewegen sich gleich, und einzelne fehlende Dreiecke werden gefüllt. Prüfen mit scripts/tier-haut.ts"""
+bewegen sich gleich, und einzelne fehlende Dreiecke werden gefüllt. Prüfen mit scripts/welt/tier-haut.ts"""
 import bpy, numpy as np, tiere_lib as B
 from tiere_lib import F32, feld_xyz, setz_xyz, norm, sag
 def rand(o):

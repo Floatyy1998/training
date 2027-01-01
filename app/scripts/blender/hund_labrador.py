@@ -1,4 +1,4 @@
-# Labrador für die 3D-Welt: Modell in vier Netzen, Farben (hellgelb, schokobraun, schwarz), Fellrichtung, Halsband und Bewegungsplan im gemeinsamen Tierformat (src/lib/tiere.ts).
+# Labrador für die 3D-Welt: Modell in vier Netzen, Farben (hellgelb, schokobraun, schwarz), Fellrichtung, Halsband und Bewegungsplan im gemeinsamen Tierformat (src/welt/tiere/tiere.ts).
 # Ausgangsnetz des Körpers: "Dog" von Yury Misiyuk, CC BY 4.0, https://sketchfab.com/3d-models/dog-a89b49b3d9c647a8805d8d5287f47f48. Verändert: erwachsene Maße, eigener Kopf mit Ohren, Texturorte, Krallen, Farben, Fell, Skelett. Alle Bilder sind selbst gemalt.
 # Aufruf: blender -b --factory-startup -P hund_labrador.py -- <Quelle.glb> <Zielordner>. Danach hund_pack.mjs für die WebP-Bilder
 import os, sys, json, math, time, struct, zlib
@@ -14,7 +14,7 @@ GR = 1024; HAUT, NASE, AUGE, MUND, ZUNGE, ZAHN, KRALLE, HAARE = range(8); hexf =
 # Plätze in der Textur für die kleinen Teile (x, y, Breite, Höhe in Bildpunkten), rechts neben Kopf und Ohren
 PLATZ = {NASE: (792, 728, 130, 112), AUGE: (934, 728, 82, 82), MUND: (792, 852, 96, 160), ZUNGE: (900, 852, 72, 160), ZAHN: (984, 822, 16, 16), KRALLE: (984, 850, 16, 16), HAARE: (984, 878, 16, 16)}
 SCHALENHELL = dict(gelb=.10, schoko=.18, schwarz=.18)  # Die Fellschalen dunkeln zur Wurzel ab. So viel heller ist dort die Farbe, damit Kopf und Körper gleich wirken
-SCHALEN = [4, 8]  # Zahl der Fellschalen bei Stufe 2 und 3. Grenze für ein Begleittier: 40.000 gezeichnete Dreiecke, siehe scripts/tier-last.ts
+SCHALEN = [4, 8]  # Zahl der Fellschalen bei Stufe 2 und 3. Grenze für ein Begleittier: 40.000 gezeichnete Dreiecke, siehe scripts/welt/tier-last.ts
 FARBEN = [('gelb', 'Hellgelb'), ('schoko', 'Schokobraun'), ('schwarz', 'Schwarz')]
 # Fell: dunkel, mittel, hell. Dazu Leder (Nase, Lider, Lippen), Iris, Krallen
 TON = dict(gelb=('#cd9a70', '#e6c1a1', '#f2dccb', '#2c2524', '#3b2216', '#4a403c'), schoko=('#3a261d', '#624438', '#8f6a55', '#4a342c', '#583317', '#4a362c'), schwarz=('#161517', '#252427', '#48464c', '#19181b', '#2f1b10', '#262428'))

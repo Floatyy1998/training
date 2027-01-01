@@ -2,7 +2,7 @@
 //   node scripts/altstadt.ts [strecke:meter,…] [--stufe 3] [--zeige]
 // Geprüft wird überall, wo die Fronten links und rechts der Strecke zusammen höchstens 14 m auseinander stehen, alle 2 m längs und 30 cm quer:
 // hoch: Boden mehr als 15 cm über der Gasse. grün: kein Pflaster bis zur Wand. steil: mehr als 3 % Gefälle quer. haus: Hausfuß mehr als 15 cm über dem Boden davor
-import { kachel, schritte } from './welt-kachel.ts'; import { hang, hangHoehe } from '../src/lib/worldhang.ts';
+import { kachel, schritte } from './welt/welt-kachel.ts'; import { hang, hangHoehe } from '../src/welt/worldhang.ts';
 const ORTE = 'cusco:960,cusco:200,gion:2600,venedig:700,florenz:2500,rom:2000,lissabon:1200,prag:1200,barcelona:2000,kairo:1500,marrakesch:1500,sansibar:1800,sidibousaid:1500,jiufen:2000,cartagena:2000,istanbul:2500,salzburg:2500,luzern:2100,kathmandu:1500,edinburgh:1500';
 const a = process.argv.slice(2), wert = (n: string, d: string) => { const i = a.indexOf('--' + n); return i < 0 ? d : a[i + 1]; }, stufe = +wert('stufe', '3') as 3, zeige = a.includes('--zeige'), orte = (a[0] && !a[0].startsWith('--') ? a[0] : ORTE).split(',').map(q => q.split(':')); let schlecht = 0; const summe = { zellen: 0, hoch: 0, gruen: 0, haus: 0, haeuser: 0 };
 const flach = (l: { pos: Float32Array; idx: Uint32Array | Uint16Array }[]) => { const p: number[] = [], x: number[] = []; for (const q of l) { const o = p.length / 3; for (const v of q.pos) p.push(v); for (const i of q.idx) x.push(i + o); } return hang(p, x); };

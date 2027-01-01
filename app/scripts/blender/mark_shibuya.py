@@ -1,6 +1,6 @@
 # Kreuzung von Shibuya (Tokio): Platz mit den Zebrastreifen, Glasecke mit dem gewölbten Bildschirm, Rundturm, Hochhaus am Bahnhof, Bahnhof mit der grünen Bahnbrücke.
 # Eigene Achsen: Ursprung C = Mitte der Kreuzung, Ost nach +x, Nord nach +y, z oben, Meter. Umrisse aus der Karte (OpenStreetMap, ODbL). Alle Namen und Schriften sind erfunden, keine Firmenzeichen.
-# Kacheln shib_* aus S/shibuya/kacheln.mjs (eigene Zeichnung, CC0). Tafeln und Bildschirme hängt src/lib/worldshibuya.ts dazu
+# Kacheln shib_* aus S/shibuya/kacheln.mjs (eigene Zeichnung, CC0). Tafeln und Bildschirme hängt src/welt/worldshibuya.ts dazu
 import math, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

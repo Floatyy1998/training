@@ -1,4 +1,4 @@
-# Hunde der 3D-Welt: baut je Rasse Modell (GLB in drei Stufen, Locken, Halsband), Farben, Fellrichtung und Bewegungsplan im gemeinsamen Tierformat (src/lib/tiere.ts).
+# Hunde der 3D-Welt: baut je Rasse Modell (GLB in drei Stufen, Locken, Halsband), Farben, Fellrichtung und Bewegungsplan im gemeinsamen Tierformat (src/welt/tiere/tiere.ts).
 # Form: hund_form.py, Netz: hund_netz.py, Fell: hund_fell.py. Bilder kommen als PNG heraus, hund_pack.mjs macht WebP daraus.
 # Aufruf: blender -b --factory-startup -P hund.py -- <Zielordner> <Rasse,...> [Bildgröße]
 import os, sys, json, math, time, struct, zlib

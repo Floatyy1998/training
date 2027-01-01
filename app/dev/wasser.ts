@@ -2,12 +2,12 @@
 // Aufruf: /dev/wasser.html?n=kanal|see|meer|fluss&v=auge|bruecke|oben|sonne&t=<Stufe 0..3>&zeit=<Sekunden>&live=1&spiegel=1&tiefe=1&ringe=1&ohne=1 (ohne Wasser)&bench=1&art=<Gewässerart>
 // Eigene Kamera: &cam=x,y,z,zielx,ziely,zielz   Sonne: &sa=<Richtung in Grad, 0 = Norden>&se=<Höhe in Grad>
 import { BackSide, BufferAttribute, BufferGeometry, Color, DataTexture, DepthTexture, DirectionalLight, FogExp2, Group, HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial, NeutralToneMapping, PCFSoftShadowMap, PerspectiveCamera, RGBAFormat, RepeatWrapping, Scene, SphereGeometry, SRGBColorSpace, Texture, UnsignedByteType, UnsignedIntType, Vector3, WebGLRenderTarget, WebGLRenderer, type Material } from 'three';
-import { look, type Look } from '../src/lib/worldlook';
-import { partMaterials } from '../src/lib/worldmats';
-import { MIRROR, mirror } from '../src/lib/mirror';
-import { beam, box, hip, kit, place, rgb, tone, type Flat, type Kit } from '../src/lib/worldmesh';
-import { floaters, water, waterMaps, type Water, type WaterKind } from '../src/lib/worldwater';
-import type { Tier } from '../src/lib/worldtier';
+import { look, type Look } from '../src/welt/worldlook';
+import { partMaterials } from '../src/welt/worldmats';
+import { MIRROR, mirror } from '../src/welt/mirror';
+import { beam, box, hip, kit, place, rgb, tone, type Flat, type Kit } from '../src/welt/worldmesh';
+import { floaters, water, waterMaps, type Water, type WaterKind } from '../src/welt/worldwater';
+import type { Tier } from '../src/welt/worldtier';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => q.has(k) ? Number(q.get(k)) : d, info = document.getElementById('info')!;
 const W = window as unknown as { __ready?: boolean; __error?: string; __bench?: unknown; __tier?: (n: number) => Promise<number> };

@@ -1,10 +1,10 @@
 // Sind die Straßen überall glaubhaft steil? Alle Strecken, Wege bis 150 m neben der Strecke: node scripts/strassen-hoehe.ts [--alt] [--nur id,id] [--orte 6] [--stufe 3] [--zeige 20]
 import { readFileSync } from 'node:fs';
 import { site } from './strassen-daten.ts';
-import { grenzen } from '../src/lib/worldhoehe.ts';
+import { grenzen } from '../src/welt/worldhoehe.ts';
 import { decode } from '../src/lib/geo.ts';
-import { finder, frameOf, pathOf } from '../src/lib/worldgeo.ts';
-import type { Tier } from '../src/lib/worldtier.ts';
+import { finder, frameOf, pathOf } from '../src/welt/worldgeo.ts';
+import type { Tier } from '../src/welt/worldtier.ts';
 const arg = (n: string, s = '') => { const i = process.argv.indexOf('--' + n); return i < 0 ? s : process.argv[i + 1]; }, alt = process.argv.includes('--alt'), nur = arg('nur').split(',').filter(Boolean), je = +arg('orte', '6'), stufe = +arg('stufe', '3') as Tier, zeige = +arg('zeige', '20');
 const routes: { id: string; pts: string }[] = JSON.parse(readFileSync(new URL('../src/lib/classics.json', import.meta.url), 'utf8')).filter((r: { id: string }) => !nur.length || nur.includes(r.id));
 type Fall = { id: string; m: number; wert: number; art: string; text: string }; const gruende = new Map<string, number>(), arten = new Map<string, [km: number, steil: number, doppelt: number]>(), steil: Fall[] = [], knicke: Fall[] = [], naht: Fall[] = [], klemmt: Fall[] = []; let fest = 0; let laenge = 0, zuSteil = 0, zuKnick = 0, kacheln = 0, bewegt = 0, ms = 0;

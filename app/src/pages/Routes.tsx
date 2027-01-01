@@ -6,7 +6,7 @@ import { km, num } from '../lib/format';
 import { session, type Sport } from '../lib/session';
 import { useStore } from '../lib/store';
 import { goodStreet } from '../lib/street';
-import { hatGute, weltstandVon } from '../lib/weltfreigabe';
+import { hatGute, weltstandVon } from '../welt/weltfreigabe';
 import { Profile } from '../components/Profile';
 import { RouteCard } from '../components/RouteCard';
 import { Icon, Note, Seg, useLoad } from '../components/ui';
