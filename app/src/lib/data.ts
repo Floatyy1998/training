@@ -66,7 +66,7 @@ const localPlan = () => { const p = load<unknown>('trainingsplan', null); return
 class Account extends Store {
   /** undefined: wird noch geladen */ plan: TrainPlan | null | undefined = undefined; planError = ''; private past: { uid: string; at: number; list: Promise<Ride[]> } | null = null;
   ready = false; user: User | null = null; profile: Profile | null = null; friendships: Friendship[] = []; people = new Map<string, Profile>(); live = new Map<string, Live>(); /** Früher gespeicherte Watt-Pläne. Neue kommen gerade nicht dazu */ workouts: Saved[] = local();
-  private stops: (() => void)[] = []; private liveStops = new Map<string, () => void>(); private lastLive = 0; private liveOn = false; creating = false;
+  private stops: (() => void)[] = []; private liveStops = new Map<string, () => void>(); private lastLive = 0; private liveOn = false; /** Wer mir zuschaut: Konto und wann die letzte Meldung ankam */ private eyeGot = new Map<string, number>(); private eyeStop?: () => void; creating = false;
   constructor() {
     super();
     onAuthStateChanged(auth, u => { if (!this.creating) this.enter(u); });
@@ -276,6 +276,11 @@ class Account extends Store {
     }, () => { this.liveStops.delete(id); this.live.delete(id); setTimeout(() => { if (this.user) this.watchLive(); }, 5000); })); // abgelehnte Abfrage später neu versuchen
   }
   get liveNow() { return [...this.live.values()].filter(l => Date.now() - l.got < 45000); }
+  /** Freunde, die meinem Training gerade zuschauen. Wer sich 50 s nicht meldet, zählt nicht mehr */
+  get eyes() { const t = Date.now(); return [...this.eyeGot].filter(([, g]) => t - g < 50000).map(([id]) => this.who(id)); }
+  private watchEyes() { this.eyeStop?.(); let first = true; this.eyeStop = onSnapshot(collection(db, 'live', this.uid!, 'eyes'), s => { for (const c of s.docChanges()) { if (c.type === 'removed') this.eyeGot.delete(c.doc.id); else { const at = (c.doc.data({ serverTimestamps: 'estimate' }).at as Timestamp | undefined)?.toMillis() ?? 0; /* Nur die erste Meldung kann alt sein */ this.eyeGot.set(c.doc.id, first ? Math.min(Date.now(), at) : Date.now()); } } first = false; this.emit(); }, () => {}); }
+  /** Zuschauen melden, solange die Seite offen und sichtbar ist. Liefert das Aufräumen */
+  watch(uid: string) { const me = this.uid; if (!me || uid === me) return () => {}; const d = doc(db, 'live', uid, 'eyes', me), put = () => { if (document.visibilityState === 'visible') setDoc(d, { at: serverTimestamp() }).catch(() => {}); }, weg = () => { deleteDoc(d).catch(() => {}); }, i = window.setInterval(put, 20000); put(); document.addEventListener('visibilitychange', put); addEventListener('pagehide', weg); return () => { clearInterval(i); document.removeEventListener('visibilitychange', put); removeEventListener('pagehide', weg); weg(); }; }
   private glides = new Map<string, Glide & { key: string }>();
   /** Wo ist jemand jetzt? Zwischen zwei Meldungen läuft die Position mit dem letzten Tempo weiter */
   where(l: Live, total = Infinity): Glide {
@@ -295,12 +300,12 @@ class Account extends Store {
     const due = !this.liveOn || (!move !== this.sent.still ? gap >= 1000 : !move ? gap >= 28000 : gap >= 3000 && (off > (run ? 2 : 6) || Math.abs(v - this.sent.v) > .5 || gap >= (run ? 10000 : 5000)));
     // Pause und Weiter gleich nachreichen, wenn es gerade zu früh ist
     if (!due || this.liveBusy) { if (this.liveOn && !move !== this.sent.still) this.soon ??= window.setTimeout(() => { this.soon = undefined; this.pushLive(); }, 500); return; }
-    this.lastLive = now; this.liveOn = true; this.liveBusy = true; this.sent = { d: s.dist, v, still: !move };
+    if (!this.liveOn) this.watchEyes(); this.lastLive = now; this.liveOn = true; this.liveBusy = true; this.sent = { d: s.dist, v, still: !move };
     // Private Strecken verraten nie ihren Ort
     const pet = petNow(), open = s.route && s.route.vis !== 'private' ? s.route : null, p = open ? { lat: at5(open.track, s.pos, 'lat'), lon: at5(open.track, s.pos, 'lon') } : { lat: null, lon: null };
     setDoc(doc(db, 'live', this.uid!), { sport: s.sport, at: serverTimestamp(), start: s.start, dist: Math.round(s.dist * 10) / 10, ...(s.laps ? { lap: s.laps } : {}), elapsed: Math.round(s.elapsed), v: Math.round(v * 100) / 100, still: !move, steps: run ? s.stepCount : 0, up: Math.round(s.up), left: s.route?.vis !== 'private' ? s.left : null, w: move ? Math.round(s.shownPower ?? 0) : 0, grade: Math.round(s.grade * 10) / 10, routeKey: open?.key ?? null, routeName: open?.name ?? null, ...(pet ? { pet } : {}), ...(lookOk(this.profile?.look) ? { look: this.profile!.look } : {}), ...p }).catch(() => {}).finally(() => { this.liveBusy = false; });
   }
-  private async stopLive() { if (!this.liveOn || !this.uid) return; this.liveOn = false; this.lastLive = 0; this.liveBusy = false; await deleteDoc(doc(db, 'live', this.uid)).catch(() => {}); }
+  private async stopLive() { if (!this.liveOn || !this.uid) return; this.liveOn = false; this.lastLive = 0; this.liveBusy = false; this.eyeStop?.(); this.eyeStop = undefined; this.eyeGot.clear(); await deleteDoc(doc(db, 'live', this.uid)).catch(() => {}); }
 
   // Zweiter Bildschirm: Das Gerät mit Bluetooth schickt nur, solange anderswo jemand mit demselben Konto zuschaut
   private viewers: (() => void) | null = null; private wanted = 0; private mirrored = 0; private sending = false; private sentGear: number | null = null;

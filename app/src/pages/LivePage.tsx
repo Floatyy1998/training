@@ -23,13 +23,14 @@ export function LivePage() {
   return <main className="livepage">{l && track ? <Watch l={l} name={got!.name} track={track} /> : <MapView pins={pins} />}
     <aside><h1>Livekarte</h1><LiveList full watch={l && track ? l.uid : null} onWatch={uid => setQ({ wer: uid }, { replace: true })} />
       {l && live.length > 1 && <button className="btn small" onClick={() => setQ({ wer: 'alle' }, { replace: true })}>Alle auf einer Karte</button>}
-      <p className="dim">Du siehst Freunde, die gerade trainieren. Wer eine private Strecke fährt, erscheint nur in der Liste. Ob du selbst live sichtbar bist, stellst du in den Einstellungen ein.</p></aside></main>;
+      <p className="dim">Du siehst Freunde, die gerade trainieren. Wer eine private Strecke fährt, erscheint nur in der Liste. Wem du zuschaust, der sieht beim Training deinen Namen. Ob du selbst live sichtbar bist, stellst du in den Einstellungen ein.</p></aside></main>;
 }
 
 /** Zuschauen: dieselbe Ansicht wie beim eigenen Training */
 function Watch({ l, name, track }: { l: Live; name: string; track: Track }) {
   const a = useStore(account), [, tick] = useState(0), who = a.who(l.uid), bike = l.sport === 'bike', total = length(track);
   useEffect(() => { const i = setInterval(() => tick(x => x + 1), 250); return () => clearInterval(i); }, []);
+  /* Wer zuschaut, wird dem anderen angezeigt */ useEffect(() => a.watch(l.uid), [l.uid]);
   const [wide, setWide] = useState(() => innerWidth > 900); useEffect(() => { const f = () => setWide(innerWidth > 900); addEventListener('resize', f); return () => removeEventListener('resize', f); }, []);
   const g = a.where(l, total), d = g.d, p = at(track, d), age = (Date.now() - l.got) / 1000;
   // Andere auf derselben Strecke fahren im Bild mit

@@ -446,7 +446,7 @@ export class Treadmill extends Device {
     this.goal = Math.round(goal * 100) / 100;
     if (Math.abs(this.goal - cur) < .05) { this.quick = false; return; }
     // Kleine Wellen im Gelände nicht mitmachen, aber genau zum eingestellten Tempo zurückkehren
-    if (!this.quick && Math.abs(this.goal - cur) < .19 && this.goal !== this.base) return;
+    if (!this.quick && Math.abs(this.goal - cur) < .19 && this.goal !== this.base) { /* Die Anzeige nennt das Tempo, das wirklich eingestellt ist, nicht das knapp daneben gerechnete */ this.goal = Math.round(cur * 100) / 100; return; }
     const up = this.goal > cur; if (up && !near) return;
     if (now - this.sentAt < (this.quick ? up ? 2000 : 800 : 4000)) return;
     const next = paceStep(cur, this.goal, this.quick);

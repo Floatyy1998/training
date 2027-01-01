@@ -194,7 +194,8 @@ function Cockpit() {
       {!bike && <div className="manual"><button className="btn small" onClick={() => setMsg(s.measureStride())}>{s.strideFrom === null ? 'Schrittlänge mit 100 Schritten messen' : '100 Schritte geschafft'}</button><span className="dim" role="status">{msg || `Schrittlänge ${s.settings.stride} cm`}</span></div>}
   </>;
   const hud: Hud = { sport: s.sport, w, target, v: s.v, cad: c, hr: s.hr, grade: s.grade, gear: s.shifted, steps: s.stepCount, kcal: s.kcal, plan: s.planNow };
-  return <main className={'cockpit' + (t ? '' : ' nomap')}>
+  const eyes = a.eyes;
+return <main className={'cockpit' + (t ? '' : ' nomap')}>{eyes.length > 0 && <p className="eyes" role="status"><i aria-hidden="true" />{eyes.length === 1 ? `${eyes[0].name} schaut zu` : eyes.length === 2 ? `${eyes[0].name} und ${eyes[1].name} schauen zu` : `${eyes.length} schauen zu`}</p>}
     {s.count > 0 && <div className="count" role="alert"><p>Das Laufband startet gleich</p><strong key={s.count}>{s.count}</strong>{belt.canSpeed && <p>Es geht langsam auf {num(belt.base ?? s.settings.pace, 1)} km/h.</p>}<button className="btn big" autoFocus onClick={() => s.pause()}>Abbrechen</button></div>}
     <section className="field-main" style={{ '--c': color } as CSSProperties}>
       <div className="wedge" style={{ height: Math.min(60, Math.max(0, s.grade) * 4) + '%' }} aria-hidden="true" />

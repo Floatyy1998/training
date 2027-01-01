@@ -141,6 +141,12 @@ service cloud.firestore {
         && (!('look' in request.resource.data) || request.resource.data.look == null || lookOk(request.resource.data.look))
         && (!('pet' in request.resource.data) || request.resource.data.pet == null || petOk(request.resource.data.pet));
       allow delete: if own(uid);
+      // Wer zuschaut, meldet sich hier. Nur der Trainierende liest es
+      match /eyes/{viewer} {
+        allow read: if own(uid);
+        allow create, update: if own(viewer) && viewer != uid && friend(uid) && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
+        allow delete: if own(viewer) || own(uid);
+      }
     }
   }
 }
