@@ -8,8 +8,8 @@ try {
   const p = await c.newPage(); p.setDefaultTimeout(60000);
   for (const ort of orte.split(',')) { const [strecke, pct] = ort.split(':'), r = alle.find(q => q.id === strecke || q.id === 'c.' + strecke), m = Math.round(r.len * pct / 100); try {
     await p.goto(`${url}/fahren?strecke=c.${strecke}`, { waitUntil: 'load' }); await p.getByRole('button', { name: 'Vorführung starten' }).click(); await p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Welt' }).click(); await p.locator('.world[data-ready]').waitFor({ timeout: 150000 }); const box = p.locator('.world .mapbox');
-    await box.evaluate((e, m) => { e.dataset.at = String(m); e.dataset.kammess = '1'; }, m); await p.waitForTimeout(4000); await p.waitForFunction(() => { const e = document.querySelector('.world .mapbox'); return e && !e.dataset.wartet && !e.dataset.einfach; }, null, { timeout: 90000 }).catch(() => {}); await p.waitForTimeout(3000);
-    const d = await box.evaluate(e => ({ k: e.dataset.kamlage, n: e.dataset.neigung, v: e.dataset.view })); await p.screenshot({ path: `${out}/${strecke}-${pct}.jpg`, type: 'jpeg', quality: 70 });
-    console.log(`${strecke}-${pct} (m ${m}): Enge/Abstand/KamHoch/BodenKam/BodenFigur/HausF/HausK/Steig/ZielHoch/Ansicht = ${d.k} | Neigung ${d.n}`);
+    await box.evaluate((e, m) => { e.dataset.at = String(m); e.dataset.kammess = '1'; e.dataset.zaehle = '1'; }, m); await p.waitForTimeout(4000); await p.waitForFunction(() => { const e = document.querySelector('.world .mapbox'); return e && !e.dataset.wartet && !e.dataset.einfach; }, null, { timeout: 90000 }).catch(() => {}); await p.waitForTimeout(3000);
+    const d = await box.evaluate(e => ({ k: e.dataset.kamlage, h: e.dataset.kamhaus, z: e.dataset.schichtzahl, t: e.dataset.tris ?? e.dataset.dreiecke, n: e.dataset.neigung, v: e.dataset.view })); await p.screenshot({ path: `${out}/${strecke}-${pct}.jpg`, type: 'jpeg', quality: 70 });
+    console.log(`${strecke}-${pct} (m ${m}): Enge/Abstand/KamHoch/BodenKam/BodenFigur/HausF/HausK/Steig/ZielHoch/Ansicht = ${d.k} | Neigung ${d.n} | Haus frei/Höhen: ${d.h}${process.env.SCHICHT ? " | Dreiecke " + d.t + " | Schichten: " + d.z : ""}`);
   } catch (e) { console.log('FALSCH', ort, String(e).slice(0, 200)); } }
 } finally { await Promise.race([b.close(), new Promise(r => setTimeout(r, 8000))]); }
