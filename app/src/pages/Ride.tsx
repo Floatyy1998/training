@@ -91,11 +91,11 @@ function Setup() {
   const own = useLoad(async () => a.uid ? [...await account.myRoutes(), ...await account.friendRoutes()] : [], [a.uid, a.friends.length]);
   useEffect(() => {
     if (!wanted) return; let on = true;
-    account.route(wanted).then(r => { if (!on) return; if (r) { if (r.sport !== session.sport) session.setSport(r.sport); session.setRoute(toInfo(r)); } else setErr(a.uid ? 'Diese Strecke gibt es nicht mehr.' : 'Melde dich an, um diese Strecke zu öffnen.'); setParams({}, { replace: true }); }, e => on && setErr(failText(e)));
+    account.route(wanted).then(r => { if (!on) return; if (r) { /* Ohne Wunsch gilt die Sportart, für die die Strecke gedacht ist. Die Streckenseite gibt den Wunsch mit (&sport=run), dann geht auch ein Pass zu Fuß */ const w = params.get('sport'), sp: Sport = w === 'bike' || w === 'run' ? w : r.sport; if (sp !== session.sport) session.setSport(sp); session.setRoute(toInfo(r)); } else setErr(a.uid ? 'Diese Strecke gibt es nicht mehr.' : 'Melde dich an, um diese Strecke zu öffnen.'); setParams({}, { replace: true }); }, e => on && setErr(failText(e)));
     return () => { on = false; };
   }, [wanted]);
   useEffect(() => { if (!plan) return; const w = a.workouts.find(x => x.id === plan); if (w) { session.choose(w, 'bike'); setParams({}, { replace: true }); } }, [plan, a.workouts]);
-  const all: RouteDoc[] = [...(own.v ?? []), ...classics.filter(c => c.sport === s.sport)], key = s.route?.key;
+  const all: RouteDoc[] = [...(own.v ?? []), ...classics], key = s.route?.key, gedacht = all.find(r => r.key === key)?.sport, andere: Sport = s.sport === 'bike' ? 'run' : 'bike';
   const pick = (k: string) => { const r = all.find(x => x.key === k); s.setRoute(r ? toInfo(r) : null); };
   const times = useLoad(() => a.uid && key ? account.times(key, s.sport) : Promise.resolve([]), [a.uid, key, s.sport, a.friends.length]);
   const [ghostId, setGhostId] = useState(''); useEffect(() => setGhostId(''), [key, s.sport]);
@@ -105,7 +105,7 @@ function Setup() {
     if (d?.series) s.setGhost({ name: t.uid === a.uid ? 'Deine Bestzeit' : p.name, color: p.color, t: d.series.t, d: d.series.d, dur: t.dur });
   };
   return <main className="page setup"><h1>Losfahren</h1>
-    <Seg<Sport> label="Sportart" value={s.sport} set={v => { s.setSport(v); s.setRoute(null); }} items={[['bike', <><Icon n="bike" />Rad</>], ['run', <><Icon n="run" />Laufen</>]]} />
+    <Seg<Sport> label="Sportart" value={s.sport} set={v => s.setSport(v)} items={[['bike', <><Icon n="bike" />Rad</>], ['run', <><Icon n="run" />Laufen</>]]} />
     <div className="setupgrid">
       <section><h2>Geräte</h2>
         {!hasBluetooth() && <Note>Dieser Browser kann kein Bluetooth. Öffne die Seite am Computer oder auf Android in Chrome oder Edge, am iPhone in der App Bluefy. Die Vorführung funktioniert überall.</Note>}
@@ -121,7 +121,9 @@ function Setup() {
         <label className="field">Strecke wählen<select value={key ?? ''} onChange={e => pick(e.target.value)}><option value="">Ohne Strecke</option>
           {key && !all.some(r => r.key === key) && <option value={key}>{s.route!.name}</option>}
           {!!own.v?.length && <optgroup label="Von dir und deinen Freunden">{own.v.map(r => <option key={r.key} value={r.key}>{r.name}, {km(r.len)} km</option>)}</optgroup>}
-          {GROUPS.map(g => ({ g, l: classics.filter(c => c.sport === s.sport && c.group === g) })).filter(x => x.l.length).map(x => <optgroup key={x.g} label={x.g}>{x.l.map(r => <option key={r.key} value={r.key}>{r.name}, {km(r.len)} km</option>)}</optgroup>)}</select></label>
+          {GROUPS.map(g => ({ g, l: classics.filter(c => c.sport === s.sport && c.group === g) })).filter(x => x.l.length).map(x => <optgroup key={x.g} label={x.g}>{x.l.map(r => <option key={r.key} value={r.key}>{r.name}, {km(r.len)} km</option>)}</optgroup>)}
+          {GROUPS.map(g => ({ g, l: classics.filter(c => c.sport === andere && c.group === g) })).filter(x => x.l.length).map(x => <optgroup key={'a' + x.g} label={(andere === 'bike' ? 'Radstrecken: ' : 'Laufstrecken: ') + x.g}>{x.l.map(r => <option key={r.key} value={r.key}>{r.name}, {km(r.len)} km</option>)}</optgroup>)}</select></label>
+        {gedacht && gedacht !== s.sport && <p className="dim fremdsport">{gedacht === 'bike' ? 'Diese Strecke ist fürs Rad gedacht. Zu Fuß bist du oft auf der Fahrbahn unterwegs.' : 'Diese Strecke ist fürs Laufen gedacht. Mit dem Rad geht es auch über Fußwege und Treppen.'}</p>}
         <Note bad>{err}</Note>
         {s.route && <Profile track={s.route.track} className="mid" />}
         <Link to="/strecken">GPX hochladen oder Strecken ansehen</Link>

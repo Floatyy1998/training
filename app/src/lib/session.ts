@@ -76,7 +76,7 @@ class Session extends Store {
   setRoute(r: RouteInfo | null) { if (this.status !== 'idle') return; this.route = r; this.ghost = null; this.emit(); }
   setWorkout(w: Workout | null) { if (this.status !== 'idle') return; this.workout = w; this.emit(); }
   /** Training aussuchen und die Sportart dazu. Eine Strecke der anderen Sportart passt dann nicht mehr */
-  choose(w: Workout, sport: Sport) { if (this.status !== 'idle') return; if (this.sport !== sport) { this.setSport(sport); this.setRoute(null); } this.setWorkout(w); }
+  choose(w: Workout, sport: Sport) { if (this.status !== 'idle') return; if (this.sport !== sport) this.setSport(sport); this.setWorkout(w); }
   /** Abschnitte des gewählten Trainings mit den aktuellen Einstellungen */
   get plan() { return this.workout ? stepsOf(this.workout, this.sport, this.settings.ftp) : []; }
   setGhost(g: Ghost | null) { if (this.status !== 'idle') return; this.ghost = g; this.emit(); }

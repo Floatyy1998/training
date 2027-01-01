@@ -13,7 +13,7 @@ import { at, decode, length } from '../src/lib/geo.ts';
 import { befund } from './welt-rundgang-befund.mjs';
 
 const args = process.argv.slice(2), wert = (n, d) => { const i = args.indexOf('--' + n); return i < 0 ? d : args[i + 1]; };
-const AUS = wert('aus', (process.env.RAMPE_ARBEIT ?? 'rundgang')), STUFE = +wert('stufe', '1'), URL_ = wert('url', 'http://localhost:4190'), kind = wert('kind', ''), stellen = [15, 50, 85];
+const AUS = wert('aus', (process.env.RAMPE_ARBEIT ?? 'rundgang')), STUFE = +wert('stufe', '1'), URL_ = wert('url', 'http://localhost:4190'), kind = wert('kind', ''), stellen = wert('stellen', '15,50,85').split(',').map(Number); // --stellen 5,30,70,95 prüft andere Stellen
 const DATEI = AUS + '/ergebnis.json', lies = () => existsSync(DATEI) ? JSON.parse(readFileSync(DATEI, 'utf8')) : {}, name = (r, p) => `${r}-${p}${STUFE === 1 ? '' : '-t' + STUFE}`;
 const merke = (k, v) => { const e = lies(); e[k] = v; writeFileSync(DATEI + '.neu', JSON.stringify(e, null, 1)); renameSync(DATEI + '.neu', DATEI); };
 const zeit = () => new Date().toLocaleString('sv-SE'), frei = () => +(freemem() / 2 ** 30).toFixed(1), log = t => { const z = `${zeit()} ${t}`; console.log(z); appendFileSync(AUS + '/lauf.log', z + '\n'); }, ruhe = ms => new Promise(r => setTimeout(r, ms));
