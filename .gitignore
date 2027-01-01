@@ -6,3 +6,14 @@ dist/
 *.log
 .claude/settings.local.json
 __pycache__/
+
+# 3D-Welt: Modelle und Bilder liegen auf dem Dateiserver (app/welt-live.json), nicht in Git
+app/public/models/
+app/public/world/
+app/welt-paket/
+# beim Bauen erzeugt
+app/public/lizenzen.txt
+# Arbeitsbilder und Wegwerf-Skripte
+app/bilder/
+app/scripts/_*
+.claude/worktrees/
