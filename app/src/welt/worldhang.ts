@@ -15,6 +15,15 @@ export function hang(pos: ArrayLike<number>, idx: ArrayLike<number>): Hang | nul
   return { box: Float64Array.of(x0, z0, w, h), at, list, tri };
 }
 
+/** Höchste Fläche an dieser Stelle zwischen zwei Höhen, NaN wo keine liegt: der Belag unter den Füßen, nicht die Brücke darüber */
+export function hangNahe(H: Hang, x: number, z: number, y0: number, y1: number): number {
+  const [x0, z0, w, h] = H.box, a = Math.floor((x - x0) / ZELLE), b = Math.floor((z - z0) / ZELLE); if (!(a >= 0 && b >= 0 && a < w && b < h)) return NaN; let best = NaN; const g = H.tri;
+  for (let q = H.at[b * w + a], e = H.at[b * w + a + 1]; q < e; q++) { const o = H.list[q] * 9, ux = g[o + 3] - g[o], uz = g[o + 5] - g[o + 2], vx = g[o + 6] - g[o], vz = g[o + 8] - g[o + 2], d = ux * vz - vx * uz; if (Math.abs(d) < 1e-6) continue;
+    const px = x - g[o], pz = z - g[o + 2], s = (px * vz - vx * pz) / d, t = (ux * pz - px * uz) / d; if (s < -.001 || t < -.001 || s + t > 1.001) continue;
+    const y = g[o + 1] + s * (g[o + 4] - g[o + 1]) + t * (g[o + 7] - g[o + 1]); if (y >= y0 && y <= y1 && !(y <= best)) best = y; }
+  return best;
+}
+
 /** Höhe der obersten Böschung an dieser Stelle, NaN wo keine liegt. aus bekommt die Neigung (x, y, z der Senkrechten) und an vierter Stelle 1, wo sie das Gelände ersetzt */
 export function hangHoehe(H: Hang, x: number, z: number, aus?: number[]): number {
   if (aus) aus[3] = 0;
