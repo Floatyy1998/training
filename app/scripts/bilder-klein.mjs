@@ -4,6 +4,7 @@
 // 2. Prüft, dass jedes Bild da ist, das die Verzeichnisse der Modelle nennen, und zu jedem Wahrzeichen und Bautyp die halbe Größe für schwache Geräte (_k). Fehlt eins, bricht der Build ab.
 import { createHash } from 'node:crypto'; import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'; import { join } from 'node:path';
 const wo = process.argv[2] ?? 'dist', ende = text => { console.error('bilder-klein: ' + text); process.exit(1); }, lager = new URL('../node_modules/.cache/bilder-klein/', import.meta.url); mkdirSync(lager, { recursive: true });
+/* Bau für die 3D-Dateien auf dem Server (welt-live.json): Hier gibt es nichts zu verkleinern, scripts/welt-paket.mjs räumt danach auf */ { const z = join(wo, 'welt-fassung.json'); if (existsSync(z) && JSON.parse(readFileSync(z, 'utf8')).fest) { console.log('bilder-klein: App für die 3D-Dateien auf dem Server gebaut, nichts zu verkleinern.'); process.exit(0); } }
 if (!existsSync(join(wo, 'models/bau'))) ende(`In ${wo} liegen keine Modelle. Erst vite build laufen lassen.`);
 const sharp = await import('sharp').then(m => m.default, () => ende('Das Paket sharp fehlt. Einmal npm install laufen lassen.'));
 const ordner = ['bau', 'mark', 'typ', 'tiere', 'flora'].map(d => ({ d, voll: join(wo, 'models', d) })).filter(o => existsSync(o.voll)).map(o => ({ ...o, namen: readdirSync(o.voll) }));
