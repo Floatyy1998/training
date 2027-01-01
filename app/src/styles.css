@@ -491,3 +491,15 @@ table{border-collapse:collapse;width:100%} th{font-weight:500;color:var(--dunst)
  .wfest.eng .wv b i{width:6px;height:6px}
  .cockpit:not(.nomap):has(.wfest) .map{height:max(42vh,260px)}
 }
+/* Handy quer: die Tafel steht links neben dem Bild. Dieselben Werte, oben die Leistung, darunter zwei Spalten */
+@media (min-width:600px) and (max-width:900px) and (max-height:480px){
+ .cockpit:not(.nomap)>.field-main:has(.wfest)>.lead,.cockpit:not(.nomap)>.field-main:has(.wfest)>.trio,.cockpit:not(.nomap)>.field-main:has(.wfest)>.wedge{display:none}
+ .cockpit:not(.nomap)>.field-main:has(.wfest){padding:6px 10px 4px;gap:0;container-type:normal;align-content:start}
+ .wfest{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start}
+ .wfest .wmain{grid-column:1/-1;padding:0 2px 6px}
+ .wfest .wmain strong{font-size:40px}
+ .wfest .wmain span{font-size:13px}
+ .wfest .wv{min-width:0;padding:4px 4px 5px;border-left:0;border-top:1px solid #ffffff17}
+ .wfest .wv b{font-size:20px}
+ .wfest .wv span{font-size:11.5px}
+}

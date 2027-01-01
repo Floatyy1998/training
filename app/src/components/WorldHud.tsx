@@ -8,23 +8,23 @@ import { aheadOf, frameOf, pathOf } from '../lib/worldgeo';
 import type { Rider } from './World';
 
 /** Was in der 3D-Welt direkt im Bild steht. v in m/s */
-export type Hud = { sport: 'bike' | 'run'; w: number | null; target: number | null; v: number; cad: number | null; hr: number | null; grade: number; gear: number | null; steps: number; kcal: number; plan?: { name: string; rest: number; left: number; note: string } | null };
+export type Hud = { sport: 'bike' | 'run'; w: number | null; target: number | null; v: number; cad?: number | null; hr: number | null; grade: number; gear: number | null; steps?: number; kcal?: number; /** kurzer Zusatz unter der großen Zahl, beim Zuschauen etwa Pause */ note?: string; plan?: { name: string; rest: number; left: number; note: string } | null };
 const far = (m: number) => m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${num(m / 1000, 1)} km`;
 
 /** Die Werte selbst: vorn groß Leistung oder Tempo mit Farbstreifen, dahinter die übrigen. Im Bild als Leiste (WorldHud), am Handy fest über dem Bild (fest) in zwei Reihen */
 export function Werte({ hud, fest, ref }: { hud: Hud; fest?: boolean; ref?: Ref<HTMLDivElement> }) {
   const set = useStore(session).settings, bike = hud.sport === 'bike', kmh = hud.v * 3.6, top = set.ftp * 1.5, part = Math.max(0, Math.min(1, bike ? (hud.w ?? 0) / top : kmh / 16)), color = bike ? zoneColor(hud.target ?? hud.w ?? 0, set.ftp) : gradeColor(hud.grade);
   const zone = hud.hr !== null && set.hrMax ? zoneAt(hud.hr, set.hrMax) : 0, zcol = zone > 0 ? hrZones(set.hrMax!).find(z => z.n === zone)?.color : undefined;
-  const dot = (col?: string) => col ? <i style={{ background: col }} aria-hidden="true" /> : null, n = 3 + (hud.hr !== null ? 1 : 0) + (bike ? 1 : 0) + (bike && hud.gear !== null ? 1 : 0);
+  const dot = (col?: string) => col ? <i style={{ background: col }} aria-hidden="true" /> : null, n = 2 + ((bike ? hud.cad : hud.steps) !== undefined ? 1 : 0) + (hud.hr !== null ? 1 : 0) + (bike && hud.gear !== null ? 1 : 0) + (hud.kcal !== undefined ? 1 : 0);
   return <div className={fest ? 'wfest' + (n > 4 ? ' eng' : '') : 'whud'} ref={ref} style={{ '--c': color, '--sp': Math.ceil(n / 2) } as CSSProperties}>
-      <div className="wmain"><strong>{bike ? hud.w ?? '–' : num(kmh, 1)}</strong><span>{bike ? 'Watt' : 'km/h'}</span>{bike && hud.target !== null && <em>Ziel {hud.target}</em>}
+      <div className="wmain"><strong>{bike ? hud.w ?? '–' : num(kmh, 1)}</strong><span>{bike ? 'Watt' : 'km/h'}</span>{bike && hud.target !== null && <em>Ziel {hud.target}</em>}{hud.note && <em>{hud.note}</em>}
         <i className="wpow" aria-hidden="true"><u style={{ width: part * 100 + '%' }} />{bike && hud.target !== null && <s style={{ left: Math.min(1, hud.target / top) * 100 + '%' }} />}</i></div>
       {bike ? <div className="wv"><b>{num(kmh, 1)}</b><span>km/h</span></div> : <div className="wv"><b>{pace(hud.v)}</b><span>pro km</span></div>}
-      {bike ? <div className="wv"><b>{hud.cad === null ? '–' : Math.round(hud.cad)}</b><span>Trittfrequenz</span></div> : <div className="wv"><b>{num(hud.steps)}</b><span>Schritte ca.</span></div>}
+      {bike ? hud.cad !== undefined && <div className="wv"><b>{hud.cad === null ? '–' : Math.round(hud.cad)}</b><span>Trittfrequenz</span></div> : hud.steps !== undefined && <div className="wv"><b>{num(hud.steps)}</b><span>Schritte ca.</span></div>}
       {hud.hr !== null && <div className="wv"><b>{dot(zcol)}{hud.hr}</b><span>{zone > 0 ? `Puls, Zone ${zone}` : 'Puls'}</span></div>}
       <div className="wv"><b>{dot(gradeColor(hud.grade))}{num(hud.grade, 1)} %</b><span>Steigung</span></div>
       {bike && hud.gear !== null && <div className="wv"><b>{hud.gear}</b><span>Gang</span></div>}
-      <div className="wv"><b>{num(hud.kcal)}</b><span>kcal</span></div>
+      {hud.kcal !== undefined && <div className="wv"><b>{num(hud.kcal)}</b><span>kcal</span></div>}
     </div>;
 }
 
