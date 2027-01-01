@@ -156,7 +156,7 @@ function Resume() {
   const pace = m.base ?? s.settings.pace;
   return <main className="page mid setup resume"><h1>{fresh ? go + '?' : 'Unterbrochenes Training'}</h1>
     <p>{m.route ? <>Dein Training auf <b>{m.route.name}</b> wurde unterbrochen.</> : 'Dein Training wurde unterbrochen.'} {fresh ? 'Mach an derselben Stelle weiter, es bleibt ein einziges Training.' : 'Es ist zu lange her, um weiterzumachen. Speichern kannst du es noch.'}</p>
-    {h.track && <Profile track={h.track} pos={m.dist} className="mid" />}
+    {h.track && <Profile track={h.track} pos={m.dist - (m.laps ?? 0) * length(h.track)} className="mid" />}
     <dl className="figs wide"><Fig k="Zeit" v={time(m.elapsed)} /><Fig k="Strecke" v={km(m.dist, 2)} u={h.track ? `von ${km(length(h.track))} km` : 'km'} /><Fig k="Bergauf" v={num(m.up)} u="m" /><Fig k="Energie" v={num(m.kcal)} u="kcal" /></dl>
     <Note bad>{err}</Note>
     {fresh && <><ul className="devices">{bike ? <DeviceRow key="t" d={trainer} name="Radtrainer" hint="Nach dem Neuladen neu verbinden" other /> : <DeviceRow key="b" d={belt} name="Laufband" hint="Nach dem Neuladen neu verbinden" other />}<DeviceRow key="h" d={strap} name="Pulsgurt" hint="Nur wenn du einen trägst" other /></ul>
@@ -171,13 +171,13 @@ function useWide(from = 901) { const q = `(min-width: ${from}px)`, [on, set] = u
 function Cockpit() {
   const s = useStore(session), a = useStore(account), nav = useNavigate(); useStore(trainer); useStore(belt); useStore(clicker);
   const [msg, setMsg] = useState('');
-  const bike = s.sport === 'bike', dev = bike ? trainer : belt, w = s.power, c = s.cadence, target = s.target, t = s.route?.track;
+  const bike = s.sport === 'bike', dev = bike ? trainer : belt, w = s.shownPower, c = s.cadence, target = s.target, t = s.route?.track;
   const color = target !== null ? zoneColor(target, s.settings.ftp) : gradeColor(s.grade), gap = s.ghostGap, climb = t ? s.climb : null;
   const mates = a.liveNow.filter(l => s.route && l.routeKey === s.route.key && l.sport === s.sport).map(l => { const g = a.where(l, s.total); return { d: g.d, v: l.still ? 0 : g.v, p: a.who(l.uid), pet: l.pet, look: l.look }; });
   const runners: Runner[] = [...(s.ghost ? [{ d: s.ghostDist, color: s.ghost.color, name: s.ghost.name }] : []), ...mates.map(m => ({ d: m.d, color: m.p.color, name: m.p.name }))];
-  const pins: Pin[] = t ? [...(s.ghost ? [{ id: 'ghost', ...at(t, s.ghostDist), color: s.ghost.color, name: s.ghost.name, ghost: true }] : []), ...mates.map(m => ({ id: m.p.uid, ...at(t, m.d), color: m.p.color, name: m.p.name })), { id: 'me', ...at(t, s.dist), color: '#d5dce8', name: 'Du', me: true, icon: s.sport }] : [];
+  const pins: Pin[] = t ? [...(s.ghost ? [{ id: 'ghost', ...at(t, s.ghostDist), color: s.ghost.color, name: s.ghost.name, ghost: true }] : []), ...mates.map(m => ({ id: m.p.uid, ...at(t, m.d), color: m.p.color, name: m.p.name })), { id: 'me', ...at(t, s.pos), color: '#d5dce8', name: 'Du', me: true, icon: s.sport }] : [];
   const moving = s.status === 'running' && !(s.demo && Date.now() < s.wartetBis) && !s.autoPaused && dev.state === 'on' ? s.v * (s.demo ? DEMO_SPEED : 1) : 0;
-  const riders: Rider[] = [...(s.ghost ? [{ id: 'ghost', d: s.ghostDist, color: s.ghost.color, name: s.ghost.name, sport: s.sport, ghost: true, look: s.ghost.name === 'Deine Bestzeit' ? a.profile?.look : a.friends.find(f => f.name === s.ghost!.name && f.color === s.ghost!.color)?.look }] : []), ...mates.map(m => ({ id: m.p.uid, d: m.d, v: m.v, color: m.p.color, name: m.p.name, sport: s.sport, pet: m.pet, look: m.look ?? lookVon(m.p) })), { id: 'me', ...(petNow() ? { pet: petNow() } : {}), d: s.dist, v: moving, color: a.profile?.color ?? '#d5dce8', name: 'Du', sport: s.sport, me: true, look: a.profile ? lookVon(a.profile) : gastLook(), cad: bike && moving ? c : null }];
+  const riders: Rider[] = [...(s.ghost ? [{ id: 'ghost', d: s.ghostDist, color: s.ghost.color, name: s.ghost.name, sport: s.sport, ghost: true, look: s.ghost.name === 'Deine Bestzeit' ? a.profile?.look : a.friends.find(f => f.name === s.ghost!.name && f.color === s.ghost!.color)?.look }] : []), ...mates.map(m => ({ id: m.p.uid, d: m.d, v: m.v, color: m.p.color, name: m.p.name, sport: s.sport, pet: m.pet, look: m.look ?? lookVon(m.p) })), { id: 'me', ...(petNow() ? { pet: petNow() } : {}), d: s.pos, v: moving, color: a.profile?.color ?? '#d5dce8', name: 'Du', sport: s.sport, me: true, look: a.profile ? lookVon(a.profile) : gastLook(), cad: bike && moving ? c : null }];
   const wide = useWide(), [dark, setDark] = useState(false); useEffect(() => { scrollTo(0, 0); }, []);
   const st = s.now;
   const most = bike ? trainer.maxG : s.maxSlope, over = !!t && (bike || most > 0) && !s.demo && dev.state === 'on' && (bike ? s.load : s.grade) > most + .5 && !(bike && target !== null), wantInc = !bike && t ? Math.round(Math.max(0, Math.min(most, s.grade)) * 2) / 2 : null, setInc = belt.incline;
@@ -205,11 +205,11 @@ function Cockpit() {
       {over && <p className="todo">{s.shifted !== null ? 'Mehr Widerstand schafft dein Trainer nicht. Schalte leichter.' : `${bike ? 'Dein Trainer' : 'Dein Band'} schafft höchstens ${num(most)} %`}</p>}
     </section>
     {dark && <Dark close={() => setDark(false)} />}
-    {t && dark && <div className="map" />}{t && !dark && <Scene name={s.route!.name} routeKey={s.route!.key} track={t} pins={pins} inset={wide ? 380 : 0} follow={{ d: s.dist, v: moving }} riders={riders} sport={s.sport} hud={hud} />}
+    {t && dark && <div className="map" />}{t && !dark && <Scene name={s.route!.name} routeKey={s.route!.key} track={t} pins={pins} inset={wide ? 380 : 0} follow={{ d: s.pos, v: moving }} riders={riders} sport={s.sport} hud={hud} />}
     <section className="under">
       <DebugBox small />
       {!wide && shifter}
-      {t && !wide && !dark && <Where name={s.route!.name} routeKey={s.route!.key} track={t} d={s.dist} />}
+      {t && !wide && !dark && <Where name={s.route!.name} routeKey={s.route!.key} track={t} d={s.pos} />}
       {(dev.state !== 'on' || bike && s.gears && clicker.state === 'busy' || s.autoPaused || s.status === 'paused' || trainer.error || trainer.taken || belt.error || belt.warn || s.demo) && <div className="notes">
         {s.demo && <span>Vorführung, {DEMO_SPEED}-mal so schnell. Wird nicht gespeichert.</span>}
         {dev.state !== 'on' && <span className="bad">{dev.text}. Die Zeit steht, bis die Verbindung wieder da ist.</span>}
@@ -220,10 +220,10 @@ function Cockpit() {
         {s.shifted !== null && clicker.state === 'busy' && <span>Der Click schläft. Drück eine Taste daran, dann verbindet er sich wieder.</span>}
         {bike && trainer.error && <><span className="bad">{trainer.error}</span>{trainer.log.length > 2 && <Protocol log={trainer.log} />}</>}{!bike && belt.error && <span className="bad">{belt.error}</span>}{!bike && belt.error && belt.log.length > 2 && <details className="proto"><summary>Protokoll</summary><pre>{belt.log.join('\n')}</pre></details>}</div>}
       {st && <div className="step"><b>{st.name}{bike && target !== null && `, ${target} Watt`}</b><strong>{time(Math.ceil(s.rest))}</strong><span>{s.hint}{!st.ladder && ` Noch ${time(s.workoutLeft)} insgesamt.`}</span><button className="btn small" onClick={() => s.skip()}>{st.ladder ? 'Ich kann nicht mehr' : 'Überspringen'}</button><Plan steps={s.steps} ftp={bike ? s.settings.ftp : 150} line={bike} pos={totalTime(s.steps.slice(0, s.step)) + st.s - s.rest} /></div>}
-      {t && <RideProfile track={t} pos={s.dist} others={runners}>{climb && (s.dist >= climb.from ? <span><b>Anstieg:</b> noch {km(climb.to - s.dist)} km und {num(interp(t.d, t.ele, climb.to) - s.ele)} Höhenmeter, im Schnitt {num(climb.avg, 1)} %</span> : <span><b>Nächster Anstieg</b> in {km(climb.from - s.dist)} km: {km(climb.to - climb.from)} km mit {num(climb.avg, 1)} %</span>)}
+      {t && <RideProfile track={t} pos={s.pos} others={runners}>{climb && (s.pos >= climb.from ? <span><b>Anstieg:</b> noch {km(climb.to - s.pos)} km und {num(interp(t.d, t.ele, climb.to) - s.ele)} Höhenmeter, im Schnitt {num(climb.avg, 1)} %</span> : <span><b>Nächster Anstieg</b> in {km(climb.from - s.pos)} km: {km(climb.to - climb.from)} km mit {num(climb.avg, 1)} %</span>)}
           {gap !== null && s.ghost && <span className="gap"><b>{gap >= 0 ? '−' : '+'}{time(Math.abs(gap))}</b> {gap >= 0 ? 'vor' : 'hinter'} {s.ghost.name}</span>}</RideProfile>}
       {!wide && manual}
-      <div className="bottom"><dl className="figs"><Fig k="Zeit" v={time(s.elapsed)} /><Fig k="Strecke" v={km(s.dist, 2)} u={t ? `von ${km(s.total)} km` : 'km'} /><Finish left={s.left} demo={s.demo} /><Fig k="Bergauf" v={num(s.up)} u="m" /></dl>
+      <div className="bottom"><dl className="figs"><Fig k="Zeit" v={time(s.elapsed)} /><Fig k="Strecke" v={km(s.dist, 2)} u={t ? s.laps ? `km, Runde ${s.laps + 1}` : `von ${km(s.total)} km` : 'km'} /><Finish left={s.left} demo={s.demo} /><Fig k="Bergauf" v={num(s.up)} u="m" /></dl>
         {wide && shifter}{wide && manual}<div className="row acts">{!wide && <button className="btn big" onClick={() => setDark(true)}>Abdunkeln</button>}{s.status === 'paused' ? <button className="btn main big" onClick={() => s.resume()}>Weiter</button> : <button className="btn big" onClick={() => s.pause()}>Pause</button>}<Confirm className="btn big" ask="Wirklich beenden?" first={bike ? undefined : () => s.pause()} run={() => { s.finish(); nav('/fahren'); }}>Beenden</Confirm></div></div>
     </section>
   </main>;

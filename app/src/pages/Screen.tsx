@@ -30,7 +30,7 @@ export function Screen() {
     <ol className="steps"><li>Öffne auf dem Handy <b>{location.host}</b>, am iPhone in der App Bluefy, unter Android in Chrome.</li><li>Melde dich dort mit demselben Konto an wie hier.</li><li>Wähl auf dem Handy die Strecke, verbinde die Geräte und starte.</li><li>Sperr das Handy nicht. Tippe stattdessen beim Training auf <b>Abdunkeln</b>, dann wird es schwarz und läuft weiter.</li></ol>
     <p role="status"><b>Wartet auf dein Handy.</b> Sobald du startest, erscheint hier die Karte.</p><Link to="/fahren">Doch an diesem Gerät starten</Link></main>;
   const { m, t: since } = got, age = (performance.now() - since) / 1000, bike = m.sport === 'bike', moving = m.status === 'running' && m.rolling && m.linked, lost = age > 15;
-  const v = moving && !lost ? m.v * (m.demo ? DEMO_SPEED : 1) : 0, t = track && track.key === key ? track.track : null, total = t ? length(t) : 0, d = Math.min(t ? total : Infinity, m.dist + v * Math.min(6, age));
+  const v = moving && !lost ? m.v * (m.demo ? DEMO_SPEED : 1) : 0, t = track && track.key === key ? track.track : null, total = t ? length(t) : 0, d = Math.min(t ? total : Infinity, m.dist - (m.lap ?? 0) * total + v * Math.min(6, age));
   // Freunde, die gerade dieselbe Strecke fahren oder laufen
   const mates = t ? a.liveNow.filter(l => l.routeKey === key && l.sport === m.sport).map(l => { const g = a.where(l, total); return { d: g.d, v: l.still ? 0 : g.v, p: a.who(l.uid), pet: l.pet, look: l.look }; }) : [];
   const color = m.target !== null ? zoneColor(m.target, session.settings.ftp) : gradeColor(m.grade);

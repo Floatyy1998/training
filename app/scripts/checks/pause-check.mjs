@@ -16,7 +16,7 @@ const row = p.locator('.device', { hasText: 'Pulsgurt' }); ok('Vor dem Verbinden
 await row.getByRole('button', { name: 'Verbinden', exact: true }).click(); await p.getByText('GURT-TEST').waitFor(); await run(2);
 ok('Pulsgurt zeigt gleich den gemessenen Wert', /^100 Schläge\/min$/.test(await beat()), await beat());
 await p.evaluate(() => { window.__hr = 143; }); await run(2); ok('Wert folgt dem Puls', /^143 /.test(await beat()), await beat());
-await p.evaluate(() => { window.__still = true; }); await run(6); ok('Ohne Signal steht es da', /Kein Signal/.test(await beat()), await beat());
+await p.evaluate(() => { window.__still = true; }); /* Der letzte Wert gilt 15 s weiter, siehe HR_FRESH */ await run(18); ok('Ohne Signal steht es da', /Kein Signal/.test(await beat()), await beat());
 await p.evaluate(() => { window.__still = false; }); await run(2); ok('Mit Signal wieder der Wert', /^143 /.test(await beat()), await beat());
 await p.screenshot({ path: process.env.TEMP + '/pulsgurt-anzeige.png' });
 // Training mit Plan: tritt man nicht, steht die Zeit

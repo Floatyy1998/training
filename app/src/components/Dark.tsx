@@ -20,7 +20,7 @@ export function Dark({ close }: { close: () => void }) {
   const n = Math.floor(Date.now() / 30000), x = (n * 7 % 5 - 2) * 9, y = (n * 11 % 7 - 3) * 11;
   return <div ref={box} className={'dark' + (seen || held || lost ? ' seen' : '')} role="dialog" aria-modal="true" aria-label="Dunkler Bildschirm" onPointerDown={show}>
     <div className="darknums" style={{ transform: `translate(${x}px,${y}px)` }}>
-      <strong>{s.sport === 'bike' ? `${s.power ?? '–'} W` : `${num(s.v * 3.6, 1)} km/h`}</strong><p>{time(s.elapsed)} und {km(s.dist, 2)} km</p>
+      <strong>{s.sport === 'bike' ? `${s.shownPower ?? '–'} W` : `${num(s.v * 3.6, 1)} km/h`}</strong><p>{time(s.elapsed)} und {km(s.dist, 2)} km</p>
       {s.shifted !== null && <p>Gang {s.shifted}</p>}
       {s.hr !== null && <p>Puls {s.hr}{max !== null && (zone ? `, Zone ${zone}` : ', unter Zone 1')}</p>}
       {lost ? <p className="bad" role="alert">Die Verbindung zum Gerät ist weg. Die Seite verbindet neu.</p> : s.status === 'paused' ? <p>Pause</p> : s.autoPaused && <p>Zeit steht</p>}</div>
